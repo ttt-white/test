@@ -6,6 +6,7 @@ interface Input {
   yaml: string
   steps: string
   expected: string
+  data?: string
 }
 type Fields = Record<string, unknown>
 const object = (value: unknown): value is Fields => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -61,7 +62,32 @@ export function fromSteps(row: Pick<Input, 'name' | 'steps' | 'expected'>) {
   const flow: Array<Record<string, string>> = lines.map((aiAct) => ({ aiAct }))
   if (row.expected.trim()) flow.push({ aiAssert: row.expected.trim() })
   if (!flow.length) flow.push({ aiAssert: '页面已经正常加载' })
-  return dump({ tasks: [{ name: row.name.trim() || '检查页面', flow }] }, { lineWidth: -1, noRefs: true })
+  return dump({ tasks: [{ name: row.name.trim() || '检查页面', flow }] }, { lineWidth: -1, noRefs: true, quotingType: '"' })
+}
+
+// Try to preserve the user's indentation and comments first. Validate the
+// result structurally, so a nested field or literal block is never mistaken
+// for the last task's flow. Inline documents can be expanded safely.
+export function appendYamlStep(source: string, marker: string) {
+  parseYaml(source)
+  const original = load(source, { schema: JSON_SCHEMA }) as { tasks: { flow: Fields[] }[] }
+  original.tasks.at(-1)!.flow.push({ aiAct: marker })
+  const indent = [...source.matchAll(/^([ \t]*)-\s+\S+/gm)].at(-1)?.[1]
+  if (indent !== undefined) {
+    const candidate = source.trimEnd() + '\n' + indent + '- aiAct: ' + JSON.stringify(marker) + '\n'
+    try {
+      if (JSON.stringify(load(candidate, { schema: JSON_SCHEMA })) === JSON.stringify(original)) {
+        parseYaml(candidate)
+        return candidate
+      }
+    } catch {
+      /* fall through to a canonical block layout */
+    }
+  }
+  if (/(^|\s)#/m.test(source)) throw Error('请先将最后一个任务的 flow 改为分行列表，避免插入时丢失 YAML 注释')
+  const next = dump(original, { lineWidth: -1, noRefs: true, quotingType: '"' })
+  parseYaml(next)
+  return next
 }
 
 export function parseYaml(source: string) {
@@ -107,6 +133,7 @@ export function parseYaml(source: string) {
     if (!URL.canParse(url) || !/^https?:\/\//i.test(url) || new URL(url).username || new URL(url).password)
       throw new Error('YAML 目标必须是不含账号密码的 HTTP 或 HTTPS 网址')
   }
+  if (url.includes('{{data.')) throw Error('数据变量仅用于操作和断言，入口网址请通过环境映射切换')
   if (!Array.isArray(data['tasks']) || !data['tasks'].length) throw new Error('tasks 应为非空任务列表')
   let model = false,
     steps = 0
@@ -141,7 +168,7 @@ export function parseYaml(source: string) {
 
 export function inspectYaml(row: Input) {
   const yaml = row.yaml.trim() ? row.yaml : fromSteps(row)
-  const plan = parseYaml(yaml)
+  const plan = row.data?.trim().startsWith('{') ? resolvedYaml(yaml, row.data) : parseYaml(yaml)
   return {
     yaml,
     url: plan.url || row.url,
@@ -155,4 +182,51 @@ export function executableYaml(source: string) {
   const { tasks } = parseYaml(source)
   // Serialize only validated tasks. Playwright owns navigation and output files.
   return dump({ tasks }, { lineWidth: -1, noRefs: true })
+}
+
+// Expand scalar action values after parsing. Dataset strings must never
+// become extra YAML actions, executable JavaScript or SDK environment lookups.
+export function resolvedYaml(source: string, raw?: string) {
+  const plan = parseYaml(source)
+  if (!raw) return plan
+  const values = JSON.parse(raw) as Fields
+  function resolve(value: unknown): unknown {
+    if (typeof value === 'string')
+      return value.replace(/\{\{data\.([^{}]+)\}\}/g, (_, key: string) => {
+        if (!Object.hasOwn(values, key)) throw Error('缺少数据列 ' + key)
+        return String(values[key])
+      })
+    if (Array.isArray(value)) return value.map(resolve)
+    if (object(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v)]))
+    return value
+  }
+  for (const task of plan.tasks)
+    for (const item of task.flow) {
+      if (Object.hasOwn(item, 'javascript') && String(item.javascript).includes('{{data.'))
+        throw Error('请使用 Playwright 脚本的 data 对象读取数据，YAML 的 javascript 不插入变量')
+    }
+  return { ...parseYaml(dump({ tasks: resolve(plan.tasks) }, { lineWidth: -1, noRefs: true })), url: plan.url }
+}
+export async function runYamlSteps(
+  source: string,
+  data: string | undefined,
+  step: (label: string, run: () => Promise<void>) => Promise<void>,
+  execute: (source: string) => Promise<unknown>,
+) {
+  const plan = resolvedYaml(source, data)
+  const run = async (tasks: typeof plan.tasks) => {
+    await execute(dump({ tasks }, { lineWidth: -1, noRefs: true }))
+  }
+  // Keep the SDK's task-level continuation and named result semantics intact.
+  if (plan.tasks.some((task) => task.continueOnError || task.flow.some((item: Fields) => Object.hasOwn(item, 'name')))) {
+    await step('YAML · ' + plan.tasks.map((t) => t.name).join('、') + '（' + plan.steps + ' 步，任务级记录）', () =>
+      run(plan.tasks),
+    )
+    return
+  }
+  for (const task of plan.tasks)
+    for (const [i, action] of task.flow.entries()) {
+      const kind = Object.keys(action).find((k) => actions.has(k)) ?? '操作'
+      await step('YAML · ' + task.name + ' · 第 ' + (i + 1) + ' 步 · ' + kind, () => run([{ ...task, flow: [action] }]))
+    }
 }

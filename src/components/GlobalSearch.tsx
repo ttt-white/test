@@ -26,7 +26,7 @@ const runStatus = {
   canceled: '已停止',
   interrupted: '已中断',
 }
-const browserNames: Record<string, string> = { headless: '无头', headed: '可视化', ego: 'ego lite' }
+const browserNames: Record<string, string> = { headless: '无头', headed: '可视化', ego: 'ego lite', api: '接口测试' }
 const pageSize = 30
 
 // Browser preview only has its own local test library, without service history.
@@ -53,7 +53,17 @@ function preview(lib: Workspace, args: SearchQuery): SearchPage {
           field: '网址',
           snippet: c.url.split(/[?#]/)[0] ?? '',
         },
-        [c.url, c.steps, c.expected, c.mode, c.yaml, c.script, c.egoScript],
+        [
+          c.url,
+          c.steps,
+          c.expected,
+          c.mode,
+          c.yaml,
+          c.script,
+          c.egoScript,
+          c.api?.method ?? '',
+          c.mode === 'api' ? '接口测试 HTTP' : '',
+        ],
       )
   const offset = args.offset ?? 0
   const nextOffset = Math.min(offset + pageSize, rows.length)

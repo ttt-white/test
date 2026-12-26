@@ -1,5 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { javascript } from '@codemirror/lang-javascript'
+import { json } from '@codemirror/lang-json'
 import { yaml } from '@codemirror/lang-yaml'
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
@@ -18,29 +19,31 @@ export default function ScriptEditor({
   onChange,
   readOnly = false,
   isYaml = false,
+  jsonLabel = '',
   ego = false,
 }: {
   value: string
   onChange?: (script: string) => void
   readOnly?: boolean
   isYaml?: boolean
+  jsonLabel?: string
   ego?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const update = useRef(onChange)
-  const initial = useRef(value)
+  const currentValue = useRef(value)
   useLayoutEffect(() => {
     update.current = onChange
   }, [onChange])
   useEffect(() => {
     if (!root.current) return
     const editor = new EditorView({
-      doc: initial.current,
+      doc: currentValue.current,
       parent: root.current,
       extensions: [
         lineNumbers(),
-        isYaml ? yaml() : javascript({ typescript: true }),
+        jsonLabel ? json() : isYaml ? yaml() : javascript({ typescript: true }),
         syntaxHighlighting(highlight),
         bracketMatching(),
         indentOnInput(),
@@ -50,16 +53,18 @@ export default function ScriptEditor({
         EditorView.lineWrapping,
         EditorView.editable.of(!readOnly),
         EditorView.contentAttributes.of({
-          'aria-label': readOnly ? '生成的脚本' : isYaml ? 'YAML 脚本' : ego ? 'ego lite 脚本' : 'Playwright 脚本',
+          'aria-label': jsonLabel || (readOnly ? '生成的脚本' : isYaml ? 'YAML 脚本' : ego ? 'ego lite 脚本' : 'Playwright 脚本'),
           spellcheck: 'false',
           tabindex: '0',
         }),
         placeholder(
-          isYaml
-            ? '请粘贴 Midscene YAML，或点击导入'
-            : ego
-              ? '例如 await page.click(\'role:button[name="提交"]\')'
-              : "例如 await page.getByRole('button', { name: '提交' }).click()",
+          jsonLabel
+            ? '请填写或粘贴 JSON'
+            : isYaml
+              ? '请粘贴 Midscene YAML，或点击导入'
+              : ego
+                ? '例如 await page.click(\'role:button[name="提交"]\')'
+                : "例如 await page.getByRole('button', { name: '提交' }).click()",
         ),
         keymap.of(readOnly ? [] : [...defaultKeymap, ...historyKeymap]),
         EditorView.updateListener.of((event) => {
@@ -72,8 +77,9 @@ export default function ScriptEditor({
       editor.destroy()
       view.current = null
     }
-  }, [readOnly, isYaml, ego])
+  }, [readOnly, isYaml, ego, jsonLabel])
   useLayoutEffect(() => {
+    currentValue.current = value
     const editor = view.current
     if (editor && editor.state.doc.toString() !== value)
       editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } })

@@ -44,7 +44,7 @@ export default defineConfig({
     },
     ...(stableChrome ? { channel: 'chrome' } : {}),
     navigationTimeout: 35_000,
-    video: process.env.WB_LOGIN_SOCKET ? 'off' : { mode: 'on', size, fps: 30 },
+    video: process.env.WB_LOGIN_SOCKET || process.env.WB_VIDEO === 'off' ? 'off' : { mode: 'on', size, fps: 30 },
     ...(headless ? { viewport: size, screen: size, deviceScaleFactor: 1 } : { viewport: null }),
   },
 })

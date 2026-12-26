@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,7 @@ type searchCache struct {
 type searchBucket struct {
 	kind  string
 	agent bool
+	brief bool
 }
 type searchField struct {
 	name, text, folded string
@@ -104,7 +106,7 @@ func (s Workspace) document(h SearchHit, mode string, agent bool) searchDocument
 		d.add("状态", status+" "+h.Status)
 	}
 	if mode != "" {
-		kind := map[string]string{"ai": "AI 操作 中文步骤", "script": "脚本", "smoke": "浏览器自检"}[mode]
+		kind := map[string]string{"ai": "AI 操作 中文步骤", "script": "脚本", "smoke": "浏览器自检", "api": "接口测试 HTTP"}[mode]
 		if mode == "script" && h.Kind == "run" && h.Browser != "ego" {
 			kind = "Playwright 脚本"
 		}
@@ -137,6 +139,11 @@ func (s Workspace) caseDocument(c TestCase, draft *Draft, agent bool) searchDocu
 	if agent && draft != nil {
 		return d
 	}
+	if c.Mode == "api" && c.API != nil && !agent {
+		d.add("方法", c.API.Method)
+		d.add("请求地址", apiSafeURL(c.URL))
+		return d
+	}
 	info := caseInfo(c, true)
 	for _, pair := range [][2]string{{"url", "网址"}, {"steps", "操作"}, {"expected", "预期"}, {"yaml", "YAML"}, {"script", "Playwright"}, {"egoScript", "ego lite"}} {
 		if value, ok := info[pair[0]].(string); ok {
@@ -159,7 +166,7 @@ func (s Workspace) caseDocument(c TestCase, draft *Draft, agent bool) searchDocu
 	}
 	return d
 }
-func (s Workspace) runDocuments(runs []Run, agent bool) []searchDocument {
+func (s Workspace) runDocuments(runs []Run, agent, brief bool) []searchDocument {
 	var docs []searchDocument
 	for _, r := range runs {
 		if agent && !s.canRead(r) {
@@ -183,8 +190,25 @@ func (s Workspace) runDocuments(runs []Run, agent bool) []searchDocument {
 					h.Browser = "headless"
 				}
 			}
+			if brief {
+				// Empty searches need no field index. Defer failure excerpts until
+				// after filtering and paging, even for very long step logs.
+				h.Title = label(h.Title)
+				h.Project = s.searchProject(h.ProjectID, agent)
+				h.Field, h.Snippet = "批次 ID", h.RunID
+				docs = append(docs, searchDocument{hit: h})
+				continue
+			}
 			d := s.document(h, c.Mode, agent)
 			if !agent {
+				if c.API != nil {
+					d.add("方法", c.API.Method)
+					d.add("请求地址", c.API.URL)
+					d.add("状态码", strconv.Itoa(c.API.Status))
+				}
+				d.add("套件", label(r.SuiteName))
+				d.add("环境", label(r.EnvironmentName))
+				d.add("实际站点", c.Origin)
 				d.add("模型", label(r.Model))
 				d.add("失败原因", mask(c.Error))
 				d.add("批次错误", mask(r.Error))
@@ -238,11 +262,22 @@ func (w *Workbench) searchDocuments(s Workspace, revision uint64, bucket searchB
 	agent := bucket.agent
 	switch bucket.kind {
 	case "run":
-		rows, err := w.History()
-		if err != nil {
+		if bucket.brief {
+			rows, err := w.summaries()
+			if err != nil {
+				return nil, errors.New("无法读取运行历史")
+			}
+			docs = s.runDocuments(rows, agent, true)
+			break
+		}
+		if err := w.walkHistory(false, func(row Run) {
+			docs = append(docs, s.runDocuments([]Run{row}, agent, false)...)
+		}); err != nil {
 			return nil, errors.New("无法读取运行历史")
 		}
-		docs = s.runDocuments(rows, agent)
+		slices.SortStableFunc(docs, func(a, b searchDocument) int {
+			return cmp.Or(cmp.Compare(b.hit.At, a.hit.At), cmp.Compare(b.hit.RunID, a.hit.RunID))
+		})
 	case "project":
 		for _, p := range s.Projects {
 			if !agent || s.grant(p.ID).Read {
@@ -251,7 +286,7 @@ func (w *Workbench) searchDocuments(s Workspace, revision uint64, bucket searchB
 		}
 	case "case":
 		for _, c := range s.Cases {
-			if !agent || s.grant(c.ProjectID).Read {
+			if !agent || c.Mode != "api" && s.grant(c.ProjectID).Read {
 				docs = append(docs, s.caseDocument(c, nil, agent))
 			}
 		}
@@ -406,7 +441,7 @@ func (w *Workbench) searchIn(q SearchQuery, agent bool, s Workspace, revision ui
 		}
 	}
 	if q.Kind == "" || q.Kind == "run" {
-		now := s.runDocuments(live, agent)
+		now := s.runDocuments(live, agent, false)
 		for i := range now {
 			add(&now[i])
 		}
@@ -415,7 +450,7 @@ func (w *Workbench) searchIn(q SearchQuery, agent bool, s Workspace, revision ui
 		if q.Kind != "" && q.Kind != kind {
 			continue
 		}
-		docs, err := w.searchDocuments(s, revision, searchBucket{kind: kind, agent: agent})
+		docs, err := w.searchDocuments(s, revision, searchBucket{kind: kind, agent: agent, brief: kind == "run" && len(words) == 0})
 		if err != nil {
 			return page, err
 		}
@@ -435,6 +470,36 @@ func (w *Workbench) searchIn(q SearchQuery, agent bool, s Workspace, revision ui
 	page.Hits = make([]SearchHit, 0, page.NextOffset-start)
 	for _, m := range found[start:page.NextOffset] {
 		page.Hits = append(page.Hits, m.result())
+	}
+	if len(words) == 0 {
+		// Only hydrate failures on this page. Read each distinct report once
+		// and apply the same whole-batch permission check as keyword search.
+		failures := map[string][]int{}
+		for i, h := range page.Hits {
+			if h.Kind == "run" && !active[h.RunID] && h.Status == "failed" {
+				failures[h.RunID] = append(failures[h.RunID], i)
+			}
+		}
+		for id, positions := range failures {
+			r, err := w.findRun(id)
+			if err != nil || agent && !s.canRead(r) {
+				continue
+			}
+			for _, i := range positions {
+				h := &page.Hits[i]
+				for _, c := range r.Cases {
+					if c.ID != h.CaseID {
+						continue
+					}
+					if !agent && c.Error != "" {
+						h.Field, h.Snippet = "失败原因", snippet(searchField{text: mask(c.Error)}, 0)
+					} else if reason, _ := classify(c, r.Error); reason != "" {
+						h.Field, h.Snippet = "失败分类", reason
+					}
+					break
+				}
+			}
+		}
 	}
 	return page, nil
 }

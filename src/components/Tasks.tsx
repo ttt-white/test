@@ -1,64 +1,64 @@
+import { APIResult } from './APIResult'
 import { browserLabel, dateText, desktop, duration, previewMessage, running } from '@/desktop'
+import { failedStep } from '@/lib/evidence'
+import { useHistoryPage, useRunDetail, type Paging } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import { Workbench, type Finding, type Run, type SearchHit, type TaskBoard } from '@/mygo'
-import { Activity, ChartNoAxesCombined, ChevronRight, Clipboard, RotateCcw, Square } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Results } from './Results'
-import { Confirm, Elapsed, IconButton, Picker, Status } from './shared'
+import {
+  Activity,
+  ChartNoAxesCombined,
+  ChevronRight,
+  Clipboard,
+  History,
+  Image,
+  LocateFixed,
+  RotateCcw,
+  Square,
+  Video,
+} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Repair } from './Repair'
+import { Insights } from './Insights'
+import { VisualDiff } from './VisualDiff'
+import { Pagination } from './Pagination'
+import { ReportViewer, Shot } from './ReportViewer'
+import { DetailedResults } from './Results'
+import { Segment, Elapsed, IconButton, Picker, Status } from './shared'
 import { Button } from './ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty'
 import { Spinner } from './ui/spinner'
 
-const sources: Record<string, string> = { desktop: '桌面端', e2e: 'E2E', cli: 'CLI', mcp: 'MCP' }
+const sources: Record<string, string> = { timed: '定时执行', desktop: '桌面端', e2e: 'E2E', cli: 'CLI', mcp: 'MCP' }
 function title(r: Run) {
+  if (r.suiteName) return r.suiteName + (r.parentID ? ' · 重跑' : '')
   return r.smoke
     ? '浏览器自检'
     : r.cases.length > 1
       ? r.cases[0]?.name + ' 等 ' + r.cases.length + ' 条'
       : r.cases[0]?.name || '测试批次'
 }
-interface Props {
+interface Props extends Paging {
   destination?: SearchHit | undefined
   board: TaskBoard
   history: Run[]
   onError: (e: unknown) => void
-  onRetry: (run: Run) => void
+  onDraft: (id: string) => void
+  onRetry: (run: Run, caseID?: string) => void
   onAnalyze: (id: string) => void
-  onTasks: (id: string) => void
+  onTasks: (id: string, caseID?: string, step?: number) => void
   selected: string
   onSelect: (id: string) => void
   onNotice: (message: string) => void
 }
-function Retry({ run, onRetry, onError }: Pick<Props, 'onRetry' | 'onError'> & { run: Run }) {
-  const [confirm, setConfirm] = useState(false)
-  const [pending, setPending] = useState(false)
+function Retry({ run, onRetry }: Pick<Props, 'onRetry'> & { run: Run }) {
   const count = run.cases.filter((c) => c.status === 'failed').length
   if (!count || running(run.status) || run.smoke) return null
-  async function retry() {
-    setPending(true)
-    try {
-      onRetry(await Workbench.retryFailed(run.id))
-    } catch (e) {
-      onError(e)
-    } finally {
-      setPending(false)
-    }
-  }
   return (
-    <>
-      <Button size="sm" disabled={pending} onClick={() => setConfirm(true)}>
-        {pending ? <Spinner /> : <RotateCcw />}仅重跑失败项 ({count})
-      </Button>
-      {confirm && (
-        <Confirm
-          title="重跑失败用例？"
-          description={`将使用当前保存的用例和模型，在${browserLabel(run)}模式下新建批次。请确认网站操作可以重复执行，AI 调用可能产生费用。`}
-          action="确认重跑"
-          onClose={() => setConfirm(false)}
-          onConfirm={() => void retry()}
-        />
-      )}
-    </>
+    <Button size="sm" onClick={() => onRetry(run)}>
+      <RotateCcw />
+      仅重跑失败项 ({count})
+    </Button>
   )
 }
 function NoRuns({ analysis = false }: { analysis?: boolean }) {
@@ -78,8 +78,20 @@ function NoRuns({ analysis = false }: { analysis?: boolean }) {
     </Empty>
   )
 }
-export function TaskCenter({ board, history, selected, onSelect, onError, onAnalyze, onRetry, onNotice, destination }: Props) {
-  const entries = [...board.active, ...history.filter((r) => !board.active.some((a) => a.id === r.id))]
+export function TaskCenter({
+  board,
+  history,
+  selected,
+  onSelect,
+  onError,
+  onAnalyze,
+  onRetry,
+  onNotice,
+  destination,
+  page,
+  paginate,
+}: Props) {
+  const entries = [...(page.offset ? [] : board.active), ...history.filter((r) => !board.active.some((a) => a.id === r.id))]
   const run = entries.find((r) => r.id === selected) ?? entries[0]
   const pending = board.active.reduce((n, r) => n + r.cases.filter((c) => c.status === 'pending').length, 0)
   return (
@@ -100,6 +112,25 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
         </span>
         <span className="console-hint">关闭窗口后，已提交的任务继续执行。</span>
       </div>
+      {!!board.notices?.length && (
+        <details className="surface timed-logs">
+          <summary>定时运行通知 · {board.notices.at(-1)?.text}</summary>
+          {board.notices
+            .slice()
+            .reverse()
+            .map((item, index) => (
+              <div className="console-actions" key={index}>
+                <small>{dateText(item.at)}</small>
+                <span>{item.text}</span>
+                {item.runID && (
+                  <Button size="xs" variant="link" onClick={() => onSelect(item.runID!)}>
+                    查看批次
+                  </Button>
+                )}
+              </div>
+            ))}
+        </details>
+      )}
       {!run ? (
         <NoRuns />
       ) : (
@@ -107,7 +138,7 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
           <section className="surface list-panel">
             <div className="list-top">
               <h2>
-                全部批次 <span className="total-count">{entries.length}</span>
+                全部批次 <span className="total-count">{page.total + board.active.length}</span>
               </h2>
             </div>
             <div className="case-rows">
@@ -139,6 +170,7 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
                 )
               })}
             </div>
+            <Pagination page={page} paginate={paginate} />
           </section>
           <div className="detail-column">
             <section className="surface batch-tools">
@@ -163,7 +195,7 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
                           测试分析
                         </Button>
                       )}
-                      <Retry key={run.id} run={run} onRetry={onRetry} onError={onError} />
+                      <Retry key={run.id} run={run} onRetry={onRetry} />
                     </>
                   )}
                 </div>
@@ -171,6 +203,7 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
               <div className="batch-meta">
                 <span>{sources[run.source ?? 'desktop']}</span>
                 <span>{dateText(run.started)}</span>
+                {run.environmentName && <span>{run.environmentName}</span>}
                 <code>{run.id}</code>
                 <IconButton
                   icon={Clipboard}
@@ -190,7 +223,7 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
                 )}
               </div>
             </section>
-            <Results key={run.id} run={run} destination={destination} />
+            <DetailedResults key={run.id} row={run} revision={board.revision} onError={onError} destination={destination} />
           </div>
         </div>
       )}
@@ -198,24 +231,101 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
   )
 }
 
-function Findings({ run, base, onError, onTasks }: { run: Run; base: string } & Pick<Props, 'onError' | 'onTasks'>) {
-  const [rows, setRows] = useState<Finding[]>()
+type Actions = Pick<Props, 'onTasks' | 'onError' | 'onRetry' | 'onDraft'>
+function Comparison({
+  run,
+  index,
+  previousID,
+  close,
+  onError,
+}: { run: Run; index: number; previousID: string; close: () => void } & Pick<Props, 'onError'>) {
+  const images = useRef<HTMLDivElement>(null)
+  const previous = useRunDetail(previousID, 0, onError)
+  const current = run.cases[index]!
+  const prior = previous?.cases.findIndex((c) => c.id === current.id) ?? -1
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => {
+        if (!v) close()
+      }}
+    >
+      <DialogContent className="preset-dialog compare-dialog">
+        <DialogHeader>
+          <DialogTitle>截图对照 · {current.name}</DialogTitle>
+          <DialogDescription>对比两次用例结束时的页面。点击图片可查看原图。</DialogDescription>
+        </DialogHeader>
+        <div className="compare-shots" ref={images}>
+          <section>
+            <h3>本次执行 · {dateText(run.started)}</h3>
+            <Shot runId={run.id} index={index} />
+          </section>
+          <section>
+            <h3>对照记录 {previous && '· ' + dateText(previous.started)}</h3>
+            {previous === null ? (
+              <p className="console-hint">无法读取对照记录</p>
+            ) : !previous ? (
+              <Spinner />
+            ) : previous.cases[prior]?.screenshot ? (
+              <Shot runId={previousID} index={prior} />
+            ) : (
+              <p className="console-hint">对照记录没有可用截图</p>
+            )}
+          </section>
+        </div>
+        {previous?.cases[prior]?.screenshot && <VisualDiff container={images} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+const filters = ['新增失败', '持续失败', '恢复通过', '首次执行', '全部']
+function priority(f: Finding) {
+  if (f.change === '新增失败') return 0
+  if (f.change === '持续失败') return 1
+  if (f.status === 'failed') return 2
+  return f.change === '恢复通过' ? 3 : 4
+}
+function Findings({ run, base, onError, onTasks, onRetry, onDraft }: { run: Run; base: string } & Actions) {
+  const [rows, setRows] = useState<Finding[] | null>()
+  const [attempt, retry] = useState(0)
+  const [filter, setFilter] = useState('全部')
+  const [repair, setRepair] = useState<number>()
+  const [video, setVideo] = useState<number>()
+  const [shots, setShots] = useState<{ index: number; previousID: string }>()
   useEffect(() => {
-    let canceled = false
+    let stale = false
     void Workbench.diagnose(run.id, base)
       .then((data) => {
-        if (!canceled) setRows(data)
+        if (!stale) setRows(data.slice().sort((a, b) => priority(a) - priority(b)))
       })
       .catch((e) => {
-        if (!canceled) {
-          setRows([])
+        if (!stale) {
+          setRows(null)
           onError(e)
         }
       })
     return () => {
-      canceled = true
+      stale = true
     }
-  }, [run.id, base, onError])
+  }, [run.id, base, onError, attempt])
+  if (rows === null)
+    return (
+      <section className="surface console-section">
+        <div className="console-actions">
+          <span>读取诊断记录失败</span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setRows(undefined)
+              retry((v) => v + 1)
+            }}
+          >
+            重新加载
+          </Button>
+        </div>
+      </section>
+    )
   if (!rows)
     return (
       <div className="loading">
@@ -223,13 +333,19 @@ function Findings({ run, base, onError, onTasks }: { run: Run; base: string } & 
         正在比较运行结果
       </div>
     )
-  const changes = ['新增失败', '持续失败', '恢复通过', '首次执行']
+  const byId = new Map(run.cases.map((c, i) => [c.id, i]))
+  const passed = rows.filter((f) => f.status === 'passed').length
+  const failed = rows.filter((f) => f.status === 'failed').length
+  const matches = rows.filter((f) => filter === '全部' || f.change === filter)
   return (
-    <section className="surface console-section">
+    <section className="surface console-section diagnosis">
       <div className="console-heading">
         <h2>
           <ChartNoAxesCombined />
-          用例对比
+          {title(run)}{' '}
+          <span className="console-hint">
+            {run.environmentName || (run.cases.some((c) => c.origin) ? '用例原址' : '历史站点未知')}
+          </span>
         </h2>
         <Button variant="ghost" size="sm" onClick={() => onTasks(run.id)}>
           查看报告
@@ -237,133 +353,254 @@ function Findings({ run, base, onError, onTasks }: { run: Run; base: string } & 
         </Button>
       </div>
       <div className="analysis-summary">
-        {changes.map((change) => (
-          <span key={change}>
-            {change} <b>{rows.filter((f) => f.change === change).length}</b>
+        <span>
+          共 <b>{rows.length}</b> 条
+        </span>
+        <span>
+          通过 <b>{passed}</b>
+        </span>
+        <span>
+          失败 <b>{failed}</b>
+        </span>
+        {passed + failed < rows.length && (
+          <span>
+            未完成 <b>{rows.length - passed - failed}</b>
           </span>
+        )}
+        <span>
+          通过率 <b>{((100 * passed) / Math.max(1, rows.length)).toFixed(1)}%</b>
+        </span>
+        <span>{duration(run.duration)}</span>
+        <span>{run.model || '免模型'}</span>
+      </div>
+      <div className="console-actions" role="group" aria-label="按变化筛选">
+        {filters.map((change) => (
+          <Button
+            key={change}
+            variant={filter === change ? 'secondary' : 'ghost'}
+            aria-pressed={change === filter}
+            size="sm"
+            onClick={() => setFilter(change)}
+          >
+            {change} {change === '全部' ? rows.length : rows.filter((f) => f.change === change).length}
+          </Button>
         ))}
       </div>
-      <div className="data-scroll">
-        <table className="data-table findings-table">
-          <thead>
-            <tr>
-              <th>用例 / 版本</th>
-              <th>结果</th>
-              <th>变化</th>
-              <th>耗时 / 变化</th>
-              <th>最近通过</th>
-              <th>失败分类与建议</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((f) => (
-              <tr key={f.caseId}>
-                <td>
-                  <strong>{f.name}</strong>
-                  <small>
-                    {f.version.slice(0, 8) || '旧版本'}
-                    {f.changed ? ' · 内容有变更' : ''}
-                  </small>
-                </td>
-                <td>
-                  <Status status={f.status} />
-                </td>
-                <td>
-                  {f.previousId ? (
-                    <Button size="sm" variant="link" title="查看对比批次" onClick={() => onTasks(f.previousId)}>
-                      {f.change}
-                    </Button>
-                  ) : (
-                    f.change
-                  )}
-                </td>
-                <td>
-                  {duration(f.duration)}
-                  {f.previousId && (
-                    <small className={f.delta > 0 ? 'console-negative' : 'console-positive'}>
-                      {f.delta > 0 ? '+' : f.delta < 0 ? '−' : ''}
-                      {duration(Math.abs(f.delta))}
-                    </small>
-                  )}
-                </td>
-                <td>
-                  {f.lastPassedId ? (
-                    <Button variant="link" size="sm" onClick={() => onTasks(f.lastPassedId)}>
-                      {dateText(f.lastPassedAt)}
-                    </Button>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-                <td>
-                  {f.failure ? (
-                    <>
-                      <strong className="console-negative">{f.failure}</strong>
-                      <small>{f.advice}</small>
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {!matches.length && <p className="console-hint">当前批次没有{filter}的用例</p>}
+      {matches.map((f) => {
+        const index = byId.get(f.caseId)
+        if (index === undefined) return null
+        const c = run.cases[index]!
+        const failure = failedStep(c)
+        return (
+          <article key={f.caseId} className="finding-row">
+            <div className="console-heading">
+              <h2>
+                <Status status={f.status} compact />
+                {f.name}
+              </h2>
+              <div className="console-actions">
+                {f.failure && <strong className="console-negative">{f.failure}</strong>}
+                {f.previousId ? (
+                  <Button
+                    size="xs"
+                    variant="link"
+                    title="查看对比基准中的同一用例"
+                    onClick={() => onTasks(f.previousId, f.caseId)}
+                  >
+                    {f.change}
+                  </Button>
+                ) : (
+                  <span className="console-hint">{f.change}</span>
+                )}
+              </div>
+            </div>
+            <div className="batch-meta">
+              {c.api ? (
+                <APIResult stats={c.api} />
+              ) : (
+                <>
+                  <span>{c.origin || '历史站点未知'}</span>
+                  <span>{c.mode === 'script' ? '脚本' : c.mode.toUpperCase()}</span>
+                </>
+              )}
+              <span>{f.version.slice(0, 8) || '旧版本'}</span>
+              {f.changed && <span className="change-warning">用例版本有变更</span>}
+              {f.modelChanged && <span className="change-warning">运行模型有变更</span>}
+              <span>{duration(f.duration)}</span>
+              {f.previousId && (
+                <span className={f.delta > 0 ? 'console-negative' : 'console-positive'}>
+                  {f.delta > 0 ? '+' : f.delta < 0 ? '−' : ''}
+                  {duration(Math.abs(f.delta))}
+                </span>
+              )}
+            </div>
+            {f.status === 'failed' && (
+              <div className="finding-failure">
+                <strong>
+                  {failure ? '第 ' + failure.index + ' 步 · ' + failure.step.text : '定位信息不足，无法确定具体失败步骤'}
+                </strong>
+                {c.error && <p>{c.error}</p>}
+                <small>{f.advice}</small>
+              </div>
+            )}
+            <div className="console-actions">
+              <Button variant="outline" size="sm" onClick={() => onTasks(run.id, c.id, failure?.index)}>
+                <LocateFixed />
+                {failure ? '定位步骤' : '用例详情'}
+              </Button>
+              {c.video && c.status === 'failed' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  title={failure ? '跳到失败前 3 秒' : '从头播放'}
+                  onClick={() => setVideo(index)}
+                >
+                  <Video />
+                  失败录屏
+                </Button>
+              )}
+              {f.lastPassedId && (
+                <Button size="sm" variant="ghost" onClick={() => onTasks(f.lastPassedId, c.id)}>
+                  <History />
+                  最近通过 · {dateText(f.lastPassedAt)}
+                </Button>
+              )}
+              {(base ? f.previousId : f.lastPassedId) && c.screenshot && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShots({ index, previousID: base ? f.previousId : f.lastPassedId })}
+                >
+                  <Image />
+                  {base ? '基准截图对照' : '截图对照'}
+                </Button>
+              )}
+              {c.status === 'failed' && c.mode !== 'api' && !c.id.startsWith('yaml-path-') && !c.id.startsWith('yaml-file-') && (
+                <Button size="sm" variant="ghost" onClick={() => setRepair(index)}>
+                  修复建议
+                </Button>
+              )}
+              {c.status === 'failed' && (
+                <Button size="sm" variant="ghost" onClick={() => onRetry(run, c.id)}>
+                  <RotateCcw />
+                  重跑
+                </Button>
+              )}
+            </div>
+          </article>
+        )
+      })}
       <p className="console-hint">
-        只比较用例
-        ID、浏览器和执行模式一致的记录。耗时按毫秒计算，已停止或中断的用例不会作为基准。分类来自错误信息，详情请查看原报告。
+        仅比较用例 ID、实际站点、浏览器和执行模式一致的记录。未完成的用例不作为基准。最近通过始终指本次执行之前的记录。
       </p>
+      {video !== undefined && (
+        <ReportViewer run={run} initial={{ kind: 'video', index: video }} close={() => setVideo(undefined)} />
+      )}
+      {repair !== undefined && <Repair run={run} index={repair} close={() => setRepair(undefined)} onDraft={onDraft} />}
+      {shots && <Comparison run={run} {...shots} close={() => setShots(undefined)} onError={onError} />}
     </section>
   )
 }
-export function TestAnalysis({ selected, history, onSelect, onRetry, onTasks, onError }: Props) {
-  const [base, setBase] = useState('auto')
-  const runs = history.filter((r) => !r.smoke)
-  const run = runs.find((r) => r.id === selected) ?? runs[0]
-  if (!run)
-    return (
-      <main className="console-page">
-        <NoRuns analysis />
-      </main>
-    )
-  const options = runs.map((r) => ({
+function runOption(r: Run) {
+  return {
     value: r.id,
-    label: dateText(r.started) + ' · ' + browserLabel(r, true) + ' · ' + title(r) + ' · ' + r.id.slice(0, 5),
-  }))
-  const comparable = runs.filter(
-    (r) =>
-      r.id !== run.id &&
-      r.browser === run.browser &&
-      r.cases.some((c) => run.cases.some((row) => row.id === c.id && row.mode === c.mode)),
+    label: [dateText(r.started), r.environmentName, browserLabel(r, true), title(r), r.id.slice(0, 5)]
+      .filter(Boolean)
+      .join(' · '),
+  }
+}
+function AnalysisRun({
+  row,
+  page,
+  paginate,
+  history,
+  onSelect,
+  onRetry,
+  onTasks,
+  onError,
+  board,
+  onDraft,
+}: Props & { row: Run }) {
+  const run = useRunDetail(row.id, board.revision, onError)
+  const [base, setBase] = useState('auto')
+  const baselines = useHistoryPage(board.revision, onError, true, row.id)
+  const options = [{ value: 'auto', label: '自动匹配最近记录' }, ...baselines.page.rows.map(runOption)]
+  const selected = options.some((o) => o.value === base) ? base : 'auto'
+  return (
+    <>
+      <section className="surface console-section analysis-filters">
+        <div className="analysis-picker">
+          <strong>分析批次</strong>
+          <Picker label="分析批次" value={row.id} options={history.map(runOption)} onChange={onSelect} />
+          <Pagination page={page} paginate={paginate} label="分析批次" />
+        </div>
+        <div className="analysis-picker">
+          <strong>对比基准</strong>
+          <Picker label="对比基准" value={selected} options={options} onChange={setBase} />
+          <Pagination
+            page={baselines.page}
+            paginate={(offset) => {
+              setBase('auto')
+              baselines.paginate(offset)
+            }}
+            label="对比基准"
+          />
+        </div>
+        <Retry run={row} onRetry={onRetry} />
+      </section>
+      {run === null ? (
+        <p className="console-hint">无法读取该批次，请刷新历史记录或选择其他批次。</p>
+      ) : run ? (
+        <Findings
+          key={row.id + selected}
+          run={run}
+          base={selected === 'auto' ? '' : selected}
+          onTasks={onTasks}
+          onError={onError}
+          onRetry={onRetry}
+          onDraft={onDraft}
+        />
+      ) : (
+        <div className="loading">
+          <Spinner />
+          正在读取批次
+        </div>
+      )}
+    </>
   )
-  const baselines = [
-    { value: 'auto', label: '自动匹配最近记录' },
-    ...options.filter((o) => comparable.some((r) => r.id === o.value)),
-  ]
-  const baseID = baselines.some((o) => o.value === base) ? base : 'auto'
+}
+export function TestAnalysis(props: Props) {
+  const [view, setView] = useState('diagnose')
+  const runs = props.history.filter((r) => !r.smoke)
+  const row = runs.find((r) => r.id === props.selected) ?? runs[0]
   return (
     <main className="console-page">
-      <section className="surface console-section analysis-filters">
-        <label>
-          分析批次
-          <Picker
-            label="分析批次"
-            value={run.id}
-            options={options}
-            onChange={(value) => {
-              onSelect(value)
-              setBase('auto')
-            }}
-          />
-        </label>
-        <label>
-          对比基准
-          <Picker label="对比基准" value={baseID} options={baselines} onChange={setBase} />
-        </label>
-        <Retry key={run.id} run={run} onRetry={onRetry} onError={onError} />
-      </section>
-      <Findings key={run.id + baseID} run={run} base={baseID === 'auto' ? '' : baseID} onTasks={onTasks} onError={onError} />
+      <Segment
+        label="分析类型"
+        options={[
+          { value: 'diagnose', label: '失败诊断' },
+          { value: 'flaky', label: '稳定性' },
+          { value: 'usage', label: 'AI 用量' },
+        ]}
+        value={view}
+        onChange={setView}
+      />
+      {view === 'diagnose' ? (
+        row ? (
+          <AnalysisRun {...props} row={row} key={row.id} />
+        ) : (
+          <NoRuns analysis />
+        )
+      ) : (
+        <Insights
+          key={view}
+          flaky={view === 'flaky'}
+          revision={props.board.revision}
+          onTasks={props.onTasks}
+          onError={props.onError}
+        />
+      )}
     </main>
   )
 }

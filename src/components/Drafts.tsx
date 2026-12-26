@@ -217,7 +217,8 @@ export default function Drafts({
                   {item.case.name}
                 </strong>
                 <small>
-                  {item.baseVersion ? '修改' : '新增'} · {item.source.toUpperCase()} · {dateText(item.created)}
+                  {item.baseVersion ? '修改' : '新增'} · {item.source === 'repair' ? '修复建议' : item.source.toUpperCase()} ·{' '}
+                  {dateText(item.created)}
                 </small>
               </button>
             </div>
@@ -232,7 +233,7 @@ export default function Drafts({
             </EmptyMedia>
             <EmptyTitle>暂无{states.find((s) => s.value === filter)?.label}草稿</EmptyTitle>
             <EmptyDescription>
-              {desktop ? 'Agent 提交的用例会先进入草稿箱，审核通过后才可执行。' : previewMessage}
+              {desktop ? '修复建议和 Agent 提交的用例会先进入草稿箱，审核通过后才可执行。' : previewMessage}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -276,6 +277,7 @@ export default function Drafts({
               接受只会更新用例库。请核对网址、操作及所有脚本，尤其是登录后的行为。{d.baseVersion && ' 原版本 ' + d.baseVersion}
             </p>
           )}
+          {d.advice && <p className="console-hint">{d.advice}</p>}
           {reviewable && view === 'edit' ? (
             <Editor row={row} change={(value) => setEdited((prev) => ({ ...prev, [d.id]: value }))} />
           ) : (

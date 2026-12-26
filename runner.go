@@ -17,48 +17,74 @@ import (
 )
 
 type Step struct {
-	Order int    `json:"order,omitempty"`
-	At    int64  `json:"at"`
-	Text  string `json:"text"`
+	Status   string `json:"status,omitempty"`
+	Duration int64  `json:"duration,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Order    int    `json:"order,omitempty"`
+	At       int64  `json:"at"`
+	Text     string `json:"text"`
 }
 type CaseResult struct {
-	ProjectID    string `json:"projectID,omitempty"`
-	Version      string `json:"version,omitempty"`
-	HasLogin     bool   `json:"hasLogin,omitempty"`
-	UsesAI       bool   `json:"usesAI,omitempty"`
-	UsesScript   bool   `json:"usesScript,omitempty"`
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	EgoSpace     int    `json:"egoSpace,omitempty"`
-	Status       string `json:"status"`
-	Started      int64  `json:"started"`
-	Duration     int64  `json:"duration"`
-	Steps        []Step `json:"steps"`
-	Error        string `json:"error"`
-	Screenshot   bool   `json:"screenshot"`
-	Mode         string `json:"mode"`
-	Generated    bool   `json:"generated"`
-	Video        string `json:"video"`
-	VideoStarted int64  `json:"videoStarted"`
+	API          *APIStats `json:"api,omitempty"`
+	BaseID       string    `json:"baseID,omitempty"`
+	Origin       string    `json:"origin,omitempty"`
+	SourceOrigin string    `json:"sourceOrigin,omitempty"`
+	FailedStep   int       `json:"failedStep,omitempty"`
+	FailureKind  string    `json:"failureKind,omitempty"`
+	Tokens       int64     `json:"tokens,omitempty"`
+	Replans      int       `json:"replans,omitempty"`
+	ProjectID    string    `json:"projectID,omitempty"`
+	Version      string    `json:"version,omitempty"`
+	HasLogin     bool      `json:"hasLogin,omitempty"`
+	UsesAI       bool      `json:"usesAI,omitempty"`
+	UsesScript   bool      `json:"usesScript,omitempty"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	EgoSpace     int       `json:"egoSpace,omitempty"`
+	Status       string    `json:"status"`
+	Started      int64     `json:"started"`
+	Duration     int64     `json:"duration"`
+	Steps        []Step    `json:"steps"`
+	Error        string    `json:"error"`
+	Screenshot   bool      `json:"screenshot"`
+	Mode         string    `json:"mode"`
+	Generated    bool      `json:"generated"`
+	Video        string    `json:"video"`
+	VideoStarted int64     `json:"videoStarted"`
 }
+
+func (c CaseResult) subject() string {
+	if c.BaseID != "" {
+		return c.BaseID
+	}
+	return c.ID
+}
+
 type Run struct {
-	Source      string       `json:"source,omitempty"`
-	ParentID    string       `json:"parentID,omitempty"`
-	RequestHash string       `json:"requestHash,omitempty"`
-	InputHash   string       `json:"inputHash,omitempty"`
-	Browser     string       `json:"browser"`
-	Workers     int          `json:"workers"`
-	ID          string       `json:"id"`
-	Started     int64        `json:"started"`
-	Duration    int64        `json:"duration"`
-	Status      string       `json:"status"`
-	Smoke       bool         `json:"smoke"`
-	Headless    bool         `json:"headless"`
-	Model       string       `json:"model"`
-	Cases       []CaseResult `json:"cases"`
-	Error       string       `json:"error"`
-	Report      bool         `json:"report"`
-	Replay      bool         `json:"replay"`
+	HasError        bool         `json:"hasError,omitempty"`
+	ModelKey        string       `json:"modelKey,omitempty"`
+	VideoPolicy     string       `json:"videoPolicy,omitempty"`
+	SuiteID         string       `json:"suiteID,omitempty"`
+	SuiteName       string       `json:"suiteName,omitempty"`
+	EnvironmentID   string       `json:"environmentID,omitempty"`
+	EnvironmentName string       `json:"environmentName,omitempty"`
+	Source          string       `json:"source,omitempty"`
+	ParentID        string       `json:"parentID,omitempty"`
+	RequestHash     string       `json:"requestHash,omitempty"`
+	InputHash       string       `json:"inputHash,omitempty"`
+	Browser         string       `json:"browser"`
+	Workers         int          `json:"workers"`
+	ID              string       `json:"id"`
+	Started         int64        `json:"started"`
+	Duration        int64        `json:"duration"`
+	Status          string       `json:"status"`
+	Smoke           bool         `json:"smoke"`
+	Headless        bool         `json:"headless"`
+	Model           string       `json:"model"`
+	Cases           []CaseResult `json:"cases"`
+	Error           string       `json:"error"`
+	Report          bool         `json:"report"`
+	Replay          bool         `json:"replay"`
 }
 
 func (r Run) snapshot() Run {
@@ -83,6 +109,10 @@ type task struct {
 }
 
 type event struct {
+	At           int64  `json:"at"`
+	Step         int    `json:"step"`
+	FailureKind  string `json:"failureKind"`
+	Replans      int    `json:"replans"`
 	Index        int    `json:"index"`
 	EgoSpace     int    `json:"egoSpace"`
 	Type         string `json:"type"`
@@ -127,6 +157,7 @@ func (w *Workbench) Stop() {
 	}
 }
 func (w *Workbench) shutdown() {
+	w.apiDebug.Range(func(_, v any) bool { v.(context.CancelFunc)(); return true })
 	w.runMu.Lock()
 	w.closing = true
 	if w.media != nil {
@@ -148,14 +179,20 @@ func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int)
 // Only trusted local clients can supply temporary overrides. Agent requests
 // always resolve a fresh, authorized snapshot of saved cases on the server.
 type launchOptions struct {
-	CLIEnv                                 cliEnvironment
-	IDs                                    []string
-	Browser, Source, Mode, Model, ParentID string
-	Files                                  []TestCase
-	Workers                                int
-	Smoke                                  bool
-	RequestHash, InputHash                 string
-	SmokeProject                           string
+	PreviousModelKey                                                              string
+	Timed                                                                         TimedSuite
+	ConfirmOrigins                                                                bool
+	SuiteID, EnvironmentID, SuiteName, EnvironmentName, PreviewKey, PreviousModel string
+	KeepOrigins                                                                   []string
+	RetryCases                                                                    map[string]CaseResult
+	CLIEnv                                                                        cliEnvironment
+	IDs                                                                           []string
+	Browser, Source, Mode, Model, ParentID                                        string
+	Files                                                                         []TestCase
+	Workers                                                                       int
+	Smoke                                                                         bool
+	RequestHash, InputHash                                                        string
+	SmokeProject                                                                  string
 }
 
 func (w *Workbench) submit(opts launchOptions) (Run, error) {
@@ -197,56 +234,35 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 	return w.launchWith(launchOptions{IDs: ids, Browser: browser, Smoke: smoke, Workers: workers, Source: "desktop", Model: ref}, logLine)
 }
 func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task, error) {
-	state := w.Library()
-	library := state.Cases
-	if opts.Files != nil {
-		library = opts.Files
+	w.mu.Lock()
+	state, generation := w.state, w.generation
+	w.mu.Unlock()
+	plan, err := w.prepareLaunch(state, &opts)
+	if err != nil {
+		return nil, err
 	}
-	if opts.Mode != "" {
-		library = slices.Clone(library)
-		for i := range library {
-			library[i].Mode = opts.Mode
+	// Legacy Start, RetryFailed and browser CLI entry points have no target
+	// confirmation. Never let one of them dispatch a saved HTTP operation.
+	if opts.Browser == "api" && (opts.Source != "desktop" || opts.PreviewKey == "") {
+		return nil, errors.New("请在桌面端预览接口目标地址并确认后运行")
+	}
+	if err = plan.preview.check(opts); err != nil {
+		return nil, err
+	}
+	if opts.Source == "timed" {
+		if !slices.Contains(state.Timed, opts.Timed) {
+			return nil, errConflict
 		}
-	}
-	browser, smoke, workers, ref := opts.Browser, opts.Smoke, opts.Workers, opts.Model
-	cases, err := pickCases(library, opts.IDs, smoke)
-	if err != nil {
-		return nil, err
-	}
-	if smoke {
-		cases[0].ProjectID = opts.SmokeProject
-	}
-	if browser != "headed" && browser != "headless" && browser != "ego" {
-		return nil, errors.New("请使用可视化、无头或 ego lite 浏览器模式")
-	}
-	requirements := make(map[string]caseRequirements)
-	needsModel, err := w.inspectCases(cases, requirements)
-	if err != nil {
-		return nil, err
-	}
-	isAgent := agentSource(opts.Source)
-	if isAgent {
-		if err = state.authorizeCases(cases, requirements, browser, smoke); err != nil {
+		if err = plan.preview.allowTimed(); err != nil {
 			return nil, err
 		}
 	}
+	cases, requirements, needsModel := plan.cases, plan.requirements, plan.needsModel
+	browser, smoke, workers, ref := opts.Browser, opts.Smoke, min(opts.Workers, len(cases)), opts.Model
+	isAgent := agentSource(opts.Source)
 	if browser == "ego" && egoBinary() == "" {
 		return nil, errors.New("未找到 ego-browser，请安装 ego lite 并启用 CLI 后重试")
 	}
-	for _, c := range cases {
-		if c.Mode == "script" {
-			if browser == "ego" && strings.TrimSpace(c.EgoScript) == "" {
-				return nil, fmt.Errorf("%s 缺少 ego lite 脚本，请填写后再运行，或切回 Playwright 浏览器", c.Name)
-			}
-			if browser != "ego" && strings.TrimSpace(c.Script) == "" {
-				return nil, fmt.Errorf("%s 缺少 Playwright 脚本，请填写后再运行，或选择 ego lite", c.Name)
-			}
-		}
-	}
-	if workers < 1 {
-		return nil, errors.New("并发数应为正整数")
-	}
-	workers = min(workers, len(cases))
 	var model connection
 	if !smoke && needsModel {
 		if ref == "" {
@@ -262,28 +278,38 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 		}
 	}
 	// Recheck under the workspace lock after potentially slow provider access.
-	if isAgent {
+	identity := modelIdentity(model.BaseURL, model.Protocol, model.Name, model.Family)
+	if isAgent || opts.PreviewKey != "" {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if err = w.state.authorizeCases(cases, requirements, browser, smoke); err != nil {
-			return nil, err
+		if isAgent {
+			if err = w.state.authorizeCases(plan.original, requirements, browser, smoke); err != nil {
+				return nil, err
+			}
+		}
+		if generation != w.generation || !isAgent && (model.Name != plan.preview.Model || identity != plan.preview.ModelKey) {
+			return nil, fmt.Errorf("%w，工作区或模型已变更，请重新预览", errConflict)
 		}
 	}
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
+	if opts.Source == "timed" && w.suiteBusy(opts.SuiteID) {
+		return nil, errConflict
+	}
 	if w.closing {
 		return nil, errors.New("工作台正在关闭")
 	}
 	workers = min(workers, w.slots.limit)
-	r := Run{Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
-	for _, c := range cases {
-		r.Cases = append(r.Cases, CaseResult{ID: c.ID, ProjectID: c.ProjectID, Version: caseVersion(c), HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
+	r := Run{ModelKey: identity, VideoPolicy: state.Video, SuiteID: opts.SuiteID, SuiteName: plan.preview.Suite, EnvironmentID: opts.EnvironmentID, EnvironmentName: plan.preview.Environment, Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
+	for i, c := range cases {
+		pc := plan.preview.Cases[i]
+		r.Cases = append(r.Cases, CaseResult{Origin: loginSite(c.URL), SourceOrigin: pc.Source, ID: pc.ID, BaseID: pc.BaseID, ProjectID: c.ProjectID, Version: pc.Version, HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
 	}
 	dir := filepath.Join(w.home, "runs", r.ID)
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err = writeJSON(filepath.Join(dir, "progress.json"), r); err == nil {
+	if err = writeJSON(filepath.Join(dir, "progress.json"), r); err == nil && browser != "api" {
 		err = writeJSON(filepath.Join(dir, "input.json"), cases)
 	}
 	if err != nil {
@@ -301,30 +327,67 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	}
 	w.tasks = append(w.tasks, t)
 	go func() {
-		err := w.runBatch(ctx, t, cases, model, logLine)
-		// Prepare derived files before taking the state lock. The UI can still
-		// read the latest progress while the merged report is being indexed.
-		replay := collectReplay(t.dir)
-		videos := prepareVideos(ctx, t.dir, len(t.run.Cases))
-		var recorded replayData
-		if replay && ctx.Err() == nil {
-			recorded, _ = w.readReplay(ctx, t.run.ID)
+		var err error
+		if browser == "api" {
+			err = w.runAPIBatch(ctx, t, cases)
+		} else {
+			err = w.runBatch(ctx, t, cases, model, logLine)
+			w.collectBrowserResults(ctx, t)
 		}
 		w.runMu.Lock()
-		t.run.Replay = replay
-		for i := range t.run.Cases {
-			t.run.Cases[i].Generated = recorded.script(i) != ""
-			t.run.Cases[i].Video = videos[i]
-		}
 		defer w.runMu.Unlock()
 		defer close(t.done)
 		defer cancel()
 		w.finish(t, err, ctx.Err() != nil)
+		if t.run.Source == "timed" {
+			count := 0
+			for _, c := range t.run.Cases {
+				if c.Status == "failed" {
+					count++
+				}
+			}
+			w.timedMessage(fmt.Sprintf("定时执行「%s」%s · 失败 %d/%d", t.run.SuiteName, statusName(t.run.Status), count, len(t.run.Cases)), t.run.ID)
+		}
 		w.tasks = slices.DeleteFunc(w.tasks, func(x *task) bool { return x == t })
 		w.revision.Add(1)
 		w.last = &t.run
 	}()
 	return t, nil
+}
+
+func (w *Workbench) collectBrowserResults(ctx context.Context, t *task) {
+	// Prepare derived files before taking the state lock. The UI can still
+	// read the latest progress while the merged report is being indexed.
+	replay := collectReplay(t.dir)
+	if t.run.VideoPolicy == "failed" || t.run.VideoPolicy == "off" {
+		w.runMu.Lock()
+		cases := slices.Clone(t.run.Cases)
+		w.runMu.Unlock()
+		for i, c := range cases {
+			if t.run.VideoPolicy == "off" || c.Status != "failed" {
+				for _, ext := range []string{"webm", "mp4"} {
+					_ = os.Remove(filepath.Join(t.dir, videoName(i, ext)))
+				}
+			}
+		}
+	}
+	videos := prepareVideos(ctx, t.dir, len(t.run.Cases))
+	var recorded replayData
+	if replay && ctx.Err() == nil {
+		recorded, _ = w.readReplay(ctx, t.run.ID)
+	}
+	w.runMu.Lock()
+	t.run.Replay = replay
+	for _, frame := range recorded.Frames {
+		if frame.Index >= 0 && frame.Index < len(t.run.Cases) && frame.Tokens > 0 {
+			t.run.Cases[frame.Index].Tokens += frame.Tokens
+		}
+	}
+	for i := range t.run.Cases {
+		t.run.Cases[i].Generated = recorded.script(i) != ""
+		t.run.Cases[i].Video = videos[i]
+	}
+	w.runMu.Unlock()
 }
 
 func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, model connection, logLine func(string)) (err error) {
@@ -334,16 +397,19 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, mod
 		return err
 	}
 	defer closeGate()
-	var extraEnv []string
+	extraEnv := []string{"WB_VIDEO=" + t.run.VideoPolicy}
 	if t.run.Browser == "ego" {
 		pool := newEgoPool(t.run.ID, t.run.Workers)
 		// The parent releases all owned spaces on partial startup, Stop and worker failure.
 		defer func() { t.cleanupErr = pool.finish() }()
-		extraEnv, err = pool.create(ctx)
+		poolEnv, err := pool.create(ctx)
+		extraEnv = append(extraEnv, poolEnv...)
 		if err != nil {
 			return err
 		}
-		extraEnv = append(extraEnv, egoRecordingEnv(ctx, t.run.Workers)...)
+		if t.run.VideoPolicy != "off" {
+			extraEnv = append(extraEnv, egoRecordingEnv(ctx, t.run.Workers)...)
+		}
 	}
 	extraEnv = append(extraEnv, "WB_SLOTS="+path, fmt.Sprintf("WB_OWNER_PID=%d", os.Getpid()))
 	logins, err := w.openLoginPipe(cases)
@@ -491,11 +557,30 @@ func (t *task) apply(e event) string {
 		e.Text = "开始执行"
 	case "step":
 		t.stepCount++
-		r.Steps = append(r.Steps, Step{At: now, Text: e.Text, Order: t.stepCount})
+		if e.At > 0 {
+			now = e.At
+		}
+		r.Steps = append(r.Steps, Step{At: now, Text: e.Text, Order: t.stepCount, Status: e.Status})
+	case "stepEnd":
+		if e.Step > 0 && e.Step <= len(r.Steps) {
+			step := &r.Steps[e.Step-1]
+			step.Duration = max(0, e.Duration)
+			step.Status = e.Status
+			step.Error = e.Text
+		}
+		return ""
 	case "end":
 		r.Duration = e.Duration
 		r.VideoStarted = e.VideoStarted
 		r.Status = e.Status
+		r.Replans = e.Replans
+		if e.Status == "failed" {
+			r.FailureKind = e.FailureKind
+			if e.Step > 0 && e.Step <= len(r.Steps) && r.Steps[e.Step-1].Status == "failed" {
+				r.FailedStep = e.Step
+			}
+		}
+		r.closeSteps()
 		r.Error = e.Text
 		r.Screenshot = fileExists(filepath.Join(t.dir, shotName(e.Index)))
 		e.Text = statusName(r.Status) + " " + e.Text
@@ -503,6 +588,16 @@ func (t *task) apply(e event) string {
 		return ""
 	}
 	return fmt.Sprintf("[%s] %s", r.Name, strings.TrimSpace(e.Text))
+}
+func (c *CaseResult) closeSteps() {
+	for i := range c.Steps {
+		if c.Steps[i].Status == "running" {
+			c.Steps[i].Status = "interrupted"
+			if c.Status == "canceled" {
+				c.Steps[i].Status = "canceled"
+			}
+		}
+	}
 }
 func (w *Workbench) finish(t *task, err error, canceled bool) {
 	r := &t.run
@@ -526,6 +621,7 @@ func (w *Workbench) finish(t *task, err error, canceled bool) {
 		} else if c.Status == "failed" {
 			failed = true
 		}
+		c.closeSteps()
 		if c.Status != "passed" {
 			r.Status = "failed"
 		}
@@ -553,6 +649,7 @@ func (w *Workbench) finish(t *task, err error, canceled bool) {
 	if err := writeJSON(filepath.Join(t.dir, "result.json"), r); err != nil {
 		r.Error += " 运行记录保存失败"
 	} else {
+		w.indexRun(*r)
 		_ = os.Remove(filepath.Join(t.dir, "progress.json"))
 	}
 }

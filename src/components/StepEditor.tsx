@@ -1,4 +1,4 @@
-import { Workbench, type Run, type TestCase } from '@/mygo'
+import { Workbench, type LatestCase, type TestCase } from '@/mygo'
 import { Clipboard, CodeXml, FileCode, Sparkles } from 'lucide-react'
 import { lazy, Suspense, useRef, useState } from 'react'
 import examples from '../../e2e/examples.json'
@@ -19,17 +19,15 @@ interface Props {
   ego: boolean
   draft: TestCase
   edit: (draft: TestCase) => void
-  runs: Run[]
+  latest: LatestCase | undefined
   onError: (e: unknown) => void
 }
-export function StepEditor({ ego, draft, edit, runs, onError }: Props) {
+export function StepEditor({ ego, draft, edit, latest, onError }: Props) {
   const [confirm, setConfirm] = useState<'generated' | 'sample' | null>(null)
   const [reading, setReading] = useState(false)
   const [copied, setCopied] = useState(false)
   const numbers = useRef<HTMLDivElement>(null)
-  const source = runs.find(
-    (r) => r.replay && r.cases.some((c) => c.id === draft.id && c.status === 'passed' && (c.generated || !c.mode)),
-  )
+  const source = latest?.scriptRun ? latest : undefined
   const builtIn = examples.find((c) => c.id === draft.id && c.url === draft.url)
   const scriptKey = ego ? 'egoScript' : 'script'
   const body = draft[scriptKey]
@@ -41,12 +39,7 @@ export function StepEditor({ ego, draft, edit, runs, onError }: Props) {
     setReading(true)
     try {
       const code =
-        which === 'generated' && source
-          ? await Workbench.generatedScript(
-              source.id,
-              source.cases.findIndex((c) => c.id === draft.id),
-            )
-          : sample
+        which === 'generated' && source ? await Workbench.generatedScript(source.scriptRun, source.scriptIndex) : sample
       edit({ ...draft, mode: 'script', [scriptKey]: code })
     } catch (e) {
       onError(e)

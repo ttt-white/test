@@ -52,7 +52,7 @@ export async function connectEgo(slot: number, base: string) {
     server.close()
     rmSync(folder, { recursive: true, force: true })
   }
-  const recording = recordEgoVideo(base + '.mp4', env)
+  const recording = process.env.WB_VIDEO === 'off' ? null : recordEgoVideo(base + '.mp4', env)
   let id = 0
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>()
   const disconnected = () => {
@@ -66,7 +66,7 @@ export async function connectEgo(slot: number, base: string) {
   incoming.on('line', (line) => {
     const event = JSON.parse(line)
     if (event.frame) {
-      recording.push(event.frame, event.at)
+      recording?.push(event.frame, event.at)
       return
     }
     const waiter = pending.get(event.id)
@@ -102,7 +102,7 @@ export async function connectEgo(slot: number, base: string) {
         clearTimeout(kill)
         socket.destroy()
       }
-      return (await recording.finish()) ? recording.startedAt : 0
+      return recording && (await recording.finish()) ? recording.startedAt : 0
     },
   }
 }

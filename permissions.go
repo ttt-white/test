@@ -113,6 +113,9 @@ func (s Workspace) authorizeCases(cases []TestCase, reqs map[string]caseRequirem
 		if smoke && browser != "ego" && c.ProjectID == "" {
 			continue
 		}
+		if c.Mode == "api" {
+			return denied("接口用例仅支持本机执行")
+		}
 		if !smoke {
 			current, ok := s.caseByID(c.ID)
 			if !ok || current != c {
@@ -143,7 +146,7 @@ func (s Workspace) canReadDraft(d Draft) bool {
 }
 
 func (s Workspace) canRead(r Run) bool {
-	if !s.Agent.Enabled || len(r.Cases) == 0 {
+	if !s.Agent.Enabled || len(r.Cases) == 0 || r.Browser == "api" {
 		return false
 	}
 	for _, c := range r.Cases {
@@ -155,7 +158,7 @@ func (s Workspace) canRead(r Run) bool {
 			return false
 		}
 		if !r.Smoke {
-			if current, ok := s.caseByID(c.ID); ok && !s.grant(current.ProjectID).Read {
+			if current, ok := s.caseByID(c.subject()); ok && !s.grant(current.ProjectID).Read {
 				return false
 			}
 		}
@@ -173,7 +176,7 @@ func (s Workspace) canStop(r Run) error {
 		if err := s.grant(c.ProjectID).checkRun(r.Browser, c.UsesAI, c.HasLogin, c.UsesScript); err != nil {
 			return err
 		}
-		if current, ok := s.caseByID(c.ID); ok && current.ProjectID != c.ProjectID {
+		if current, ok := s.caseByID(c.subject()); ok && current.ProjectID != c.ProjectID {
 			if err := s.grant(current.ProjectID).checkRun(r.Browser, c.UsesAI, c.HasLogin, c.UsesScript); err != nil {
 				return err
 			}

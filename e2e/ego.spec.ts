@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
+import { saveTraffic, type Traffic } from './api-flow'
 import { configureAgent } from './agent'
 import { connectEgo, egoAgent } from './ego'
 import { type NativeChoice } from './native-select'
 import { isTodoExample } from './todo'
-import { executableYaml, parseYaml } from './yaml'
+import { runYamlSteps } from './yaml'
 
 const dir = process.env.WB_DIR!
 type Case = {
@@ -21,6 +22,7 @@ type Case = {
   yaml: string
   egoScript: string
   hasLogin?: boolean
+  data?: string
 }
 const rows: Case[] = JSON.parse(readFileSync(join(dir, 'input.json'), 'utf8'))
 
@@ -40,7 +42,7 @@ async function selfCheck(client: Awaited<ReturnType<typeof connectEgo>>) {
     const addr = server.address()
     if (!addr || typeof addr === 'string') throw Error('无法启动本机自检页面')
     await test.step('在独立空间打开本机测试页', () => client.call('open', { url: 'http://127.0.0.1:' + addr.port + '/' }))
-    await client.call('record').catch(() => {})
+    if (process.env.WB_VIDEO !== 'off') await client.call('record').catch(() => {})
     await test.step('输入文字，点击添加并验证结果', () =>
       client.call('script', {
         code: `
@@ -70,6 +72,11 @@ for (const [index, row] of rows.entries()) {
     const info = test.info()
     const client = await connectEgo(info.parallelIndex, join(dir, 'case-' + index))
     let opened = false
+    let observing = false
+    async function watch() {
+      if (process.env.WB_API_FLOW === '1')
+        observing = await client.call<boolean>('watchCalls', { url: row.url }).catch(() => false)
+    }
     let agent: ReturnType<typeof egoAgent> | undefined
     try {
       if (row.mode === 'smoke') return await selfCheck(client)
@@ -79,25 +86,30 @@ for (const [index, row] of rows.entries()) {
         agent = egoAgent(client, index, title)
         configureAgent(agent, (request) => client.call<NativeChoice | null>('select', request))
       }
+      if (!row.hasLogin) await watch()
       const isolated = isTodoExample(row)
       const titlePrefix = isolated ? '使用独立待办列表打开 ' : '打开 '
       await test.step(titlePrefix + row.url, () => client.call('open', { url: row.url, isolated }))
       if (row.hasLogin) {
         await test.step('网站登录 · 使用本机钥匙串', () =>
           client.call('login', { socket: process.env.WB_LOGIN_SOCKET, id: row.id, url: row.url, index }))
+        await watch()
       }
       opened = true
-      await client.call('record').catch(() => {})
+      if (process.env.WB_VIDEO !== 'off') await client.call('record').catch(() => {})
       if (!agent) {
         const code = stripTypeScriptTypes(row.egoScript)
-        await test.step('执行 ego lite 脚本及断言', () => client.call('script', { code }))
+        await test.step('执行 ego lite 脚本及断言', () =>
+          client.call('script', { code, data: row.data ? JSON.parse(row.data) : undefined }))
         return
       }
       const activeAgent = agent
       if (row.mode === 'yaml') {
-        const plan = parseYaml(row.yaml)
-        await test.step('YAML · ' + plan.tasks.map((task) => task.name).join('、') + '（' + plan.steps + ' 步）', () =>
-          activeAgent.runYaml(executableYaml(row.yaml)),
+        await runYamlSteps(
+          row.yaml,
+          row.data,
+          (text, run) => test.step(text, run),
+          (source) => activeAgent.runYaml(source),
         )
       } else {
         for (const step of row.steps
@@ -114,10 +126,11 @@ for (const [index, row] of rows.entries()) {
           if (agent.reportFile) info.annotations.push({ type: 'MIDSCENE_DUMP_ANNOTATION', description: agent.reportFile })
         }
       } finally {
+        if (observing) saveTraffic(dir, index, await client.call<Traffic>('finishCalls').catch(() => undefined))
         if (opened) await client.screenshot().catch(() => {})
         const videoStarted = await client.close()
         if (videoStarted) info.annotations.push({ type: 'workbench:video-start', description: String(videoStarted) })
-        else if (opened || row.mode === 'smoke')
+        else if (process.env.WB_VIDEO !== 'off' && (opened || row.mode === 'smoke'))
           await test.step('未生成连续录屏，请检查 FFmpeg 或 ego lite 录屏支持', async () => {})
       }
     }

@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -45,28 +43,32 @@ func collectReplay(dir string) bool {
 	}
 	return false
 }
-func (w *Workbench) History() ([]Run, error) {
+func (w *Workbench) History() ([]Run, error) { return w.scanHistory(false) }
+func (w *Workbench) scanHistory(summary bool) ([]Run, error) {
+	runs := []Run{}
+	if err := w.walkHistory(summary, func(r Run) { runs = append(runs, r) }); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(runs, byStart)
+	return runs, nil
+}
+
+// Full-text indexing only holds a single unmasked report at a time.
+func (w *Workbench) walkHistory(summary bool, visit func(Run)) error {
 	root := filepath.Join(w.home, "runs")
 	dirs, err := os.ReadDir(root)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	runs := []Run{}
 	for _, dir := range dirs {
 		if !dir.IsDir() {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(root, dir.Name(), "result.json"))
-		if err != nil {
-			continue
-		}
-		var r Run
-		if json.Unmarshal(data, &r) == nil && r.ID == dir.Name() {
-			runs = append(runs, r)
+		if r, ok := readHistoryRow(filepath.Join(root, dir.Name()), summary); ok {
+			visit(r)
 		}
 	}
-	slices.SortFunc(runs, func(a, b Run) int { return cmp.Compare(b.Started, a.Started) })
-	return runs, nil
+	return nil
 }
 func (w *Workbench) artifact(id, kind string, index int) (string, error) {
 	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
@@ -100,17 +102,34 @@ func (w *Workbench) artifact(id, kind string, index int) (string, error) {
 	return path, nil
 }
 
+func (c CaseResult) failedStep() *Step {
+	if n := c.FailedStep; c.Status == "failed" && n > 0 && n <= len(c.Steps) && c.Steps[n-1].Status == "failed" {
+		return &c.Steps[n-1]
+	}
+	return nil
+}
+
 var report = template.Must(template.New("report").Funcs(template.FuncMap{
+	"failedStep": CaseResult.failedStep,
+	"stepNumber": func(i int) int { return i + 1 },
+	"caseError": func(c CaseResult) bool {
+		step := c.failedStep()
+		return c.Error != "" && (c.API != nil || step == nil || step.Error != c.Error)
+	},
 	"status": statusName, "time": func(ms int64) string { return time.UnixMilli(ms).Format("2006-01-02 15:04:05") },
 	"seconds": func(ms int64) string { return fmt.Sprintf("%.2f 秒", float64(ms)/1000) }, "shot": shotName, "video": videoName,
 }).Parse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Midscene · 测试报告</title>
 <style>body{font:15px/1.65 system-ui,sans-serif;background:#f6f7fa;color:#192031;max-width:880px;margin:48px auto;padding:0 18px;overflow-wrap:anywhere}article{background:white;border:1px solid #e0e4ee;padding:18px 26px;border-radius:16px;margin:18px 0}h2{margin:0;font-size:18px}a{color:#5444db}time,small{font-size:13px;color:#707589}p{margin:6px 0}.passed{color:#058558}.failed{color:#b52f44}img{max-width:100%;border:1px solid #eee;border-radius:9px}summary{cursor:pointer;margin:12px 0}</style>
-<main><small>MIDSCENE　/　{{time .Started}}</small><h1>{{if .Smoke}}浏览器自检{{else}}浏览器自动化测试{{end}} · <span class="{{.Status}}">{{status .Status}}</span></h1>
-<p>{{if .Model}}{{.Model}}{{else}}无模型调用{{end}}　/　{{if eq .Browser "ego"}}ego lite{{else if .Headless}}无头 1920 × 1080{{else}}可视化窗口{{end}}　/　{{seconds .Duration}}{{if gt .Workers 1}}　/　并行 {{.Workers}} 条{{end}}</p>
+<main><small>MIDSCENE　/　{{time .Started}}</small><h1>{{if .Smoke}}浏览器自检{{else if eq .Browser "api"}}接口测试{{else}}浏览器自动化测试{{end}} · <span class="{{.Status}}">{{status .Status}}</span></h1>
+<p>{{if .Model}}{{.Model}}{{else}}无模型调用{{end}}　/　{{if eq .Browser "api"}}HTTP{{else if eq .Browser "ego"}}ego lite{{else if .Headless}}无头 1920 × 1080{{else}}可视化窗口{{end}}　/　{{seconds .Duration}}{{if gt .Workers 1}}　/　并行 {{.Workers}} 条{{end}}</p>
+{{if .SuiteName}}<p>套件 · {{.SuiteName}}</p>{{end}}{{if .EnvironmentName}}<p>环境 · {{.EnvironmentName}}</p>{{end}}
 {{if .Replay}}<a href="midscene.html">打开 Midscene 详细回放 →</a>{{end}}
 {{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
 {{range $i,$case:=.Cases}}<article><h2>{{.Name}} {{if eq .Mode "script"}}· {{if eq $.Browser "ego"}}ego lite{{else}}Playwright{{end}} 脚本{{else if eq .Mode "yaml"}}· YAML{{end}}　<span class="{{.Status}}">{{status .Status}}</span>　<small>{{seconds .Duration}}</small></h2>
-{{range .Steps}}<p><time>{{time .At}}</time>　{{.Text}}</p>{{end}}{{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
+{{if .API}}<p>{{.API.Method}} {{.API.URL}}　{{if .API.Status}}HTTP {{.API.Status}}{{else}}未收到响应{{end}} · {{.API.Elapsed}} ms · {{.API.Bytes}} B</p>{{else if .Origin}}<small>{{.Origin}}</small>{{end}}
+{{range $j,$step:=.Steps}}<p><time>{{time .At}}</time>　{{if and (eq $case.FailedStep (stepNumber $j)) (failedStep $case)}}<strong class="failed">失败位置 · 第 {{stepNumber $j}} 步</strong>{{else}}第 {{stepNumber $j}} 步{{end}} · {{.Text}} {{if .Status}}<small class="{{.Status}}">{{status .Status}} · {{seconds .Duration}}</small>{{end}}{{if .Error}} <span class="failed">{{.Error}}</span>{{end}}</p>{{end}}
+{{if and (eq .Status "failed") (not (failedStep .))}}<p>定位信息不足，无法确定具体失败步骤。</p>{{end}}
+{{if caseError .}}<p class="failed">{{if and .API .FailureKind}}{{.FailureKind}} · {{end}}{{.Error}}</p>{{end}}
 {{if .Video}}<details><summary>连续录屏</summary><video controls playsinline preload="metadata" style="width:100%" src="{{video $i .Video}}"></video></details>{{end}}
 {{if .Screenshot}}<details><summary>页面截图</summary><a href="{{shot $i}}"><img src="{{shot $i}}" alt="{{.Name}} 页面截图"></a></details>{{end}}</article>{{end}}</main></html>`))
 

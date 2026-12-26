@@ -193,6 +193,7 @@ func (w *Workbench) recoverRuns() error {
 			if c.Status == "running" || c.Status == "pending" {
 				run.Cases[i].Status = "interrupted"
 			}
+			run.Cases[i].closeSteps()
 			run.Cases[i].Screenshot = fileExists(filepath.Join(dir, shotName(i)))
 		}
 		if run.Browser == "ego" && egoBinary() != "" {

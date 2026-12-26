@@ -117,7 +117,7 @@ func (d *Desktop) cli(args []string) error {
 		if *smoke || *list || *check || len(ids) > 0 || (*mode != "" && *mode != "yaml") {
 			return errors.New("--yaml 仅可与 --url、--browser、--headless、--model、--workers 或 --mode yaml 搭配")
 		}
-		for i, path := range yamlFiles {
+		for _, path := range yamlFiles {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
@@ -125,7 +125,14 @@ func (d *Desktop) cli(args []string) error {
 			if len(data) > 512*1024 || strings.TrimSpace(string(data)) == "" {
 				return fmt.Errorf("%s 为空或超过 512 KB", filepath.Base(path))
 			}
-			id := fmt.Sprintf("yaml-file-%d", i+1)
+			absolute, err := filepath.Abs(path)
+			if err != nil {
+				return err
+			}
+			id := "yaml-path-" + digest(absolute)[:24]
+			if slices.Contains(ids, id) {
+				return errors.New("同一个 YAML 文件不能重复提交")
+			}
 			files = append(files, TestCase{ID: id, Name: filepath.Base(path), Mode: "yaml", URL: *target, YAML: string(data)})
 			ids = append(ids, id)
 		}

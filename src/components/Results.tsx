@@ -1,4 +1,6 @@
 import { browserLabel, dateText, duration, runLabel, running, timeText } from '@/desktop'
+import { failedStep, separateCaseError } from '@/lib/evidence'
+import { useRunDetail, type Paging } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import type { Run, SearchHit } from '@/mygo'
 import {
@@ -16,10 +18,14 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { explainFailure } from '../../e2e/failures'
+import { ReportExport } from './ReportExport'
+import { APIResult } from './APIResult'
+import { Pagination } from './Pagination'
 import type { Panel, ReportPage } from './ReportViewer'
 import { Elapsed, Message, Status } from './shared'
 import { Button } from './ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty'
+import { Spinner } from './ui/spinner'
 
 const ReportViewer = lazy(() => import('./ReportViewer').then((m) => ({ default: m.ReportViewer })))
 function IdleGraphic() {
@@ -48,8 +54,9 @@ interface ResultProps {
   onHistory?: () => void
   onSmoke?: () => void
   headless?: boolean
+  api?: boolean
 }
-export function Results({ run, onHistory, onSmoke, headless, destination }: ResultProps) {
+export function Results({ run, onHistory, onSmoke, headless, destination, api }: ResultProps) {
   const target = destination?.runId === run?.id ? destination : undefined
   const view = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -83,6 +90,8 @@ export function Results({ run, onHistory, onSmoke, headless, destination }: Resu
       {run ? (
         <div className="run-info">
           <div className="result-meta">
+            {run.suiteName && <span>{run.suiteName}</span>}
+            <span>{run.environmentName || (run.cases.some((c) => c.origin) ? '用例原址' : '')}</span>
             <span>{runLabel(run)}</span>
             <span>{browserLabel(run)}</span>
             <span>
@@ -90,6 +99,7 @@ export function Results({ run, onHistory, onSmoke, headless, destination }: Resu
               {running(run.status) ? <Elapsed start={run.started} /> : duration(run.duration)}
             </span>
             <div className="report-links">
+              {!running(run.status) && <ReportExport id={run.id} />}
               {run.report && (
                 <Button size="sm" variant="outline" onClick={() => open('report')}>
                   <FileText data-icon="inline-start" />
@@ -145,29 +155,57 @@ export function Results({ run, onHistory, onSmoke, headless, destination }: Resu
                 <summary>
                   <ChevronRight />
                   <strong>{c.name}</strong>
+                  {c.api && (
+                    <small>
+                      {c.api.method}
+                      {c.api.status ? ' · ' + c.api.status : ''}
+                    </small>
+                  )}
                   {c.mode === 'script' && <small>脚本</small>}
                   {c.mode === 'yaml' && <small>YAML</small>}
                   <Status status={c.status} />
                   <span>{c.status === 'running' ? <Elapsed start={c.started} /> : c.duration > 0 && duration(c.duration)}</span>
                 </summary>
                 <div className="step-log">
+                  {c.api ? <APIResult stats={c.api} /> : c.origin && <p className="console-hint">{c.origin}</p>}
                   {c.steps.map((s, j) => (
-                    <div key={j} className={cn(target?.caseId === c.id && target.step === j + 1 && 'search-step')}>
+                    <div
+                      key={j}
+                      className={cn(
+                        'step-result',
+                        failedStep(c)?.index === j + 1 && 'failed-step',
+                        target?.caseId === c.id &&
+                          (target.step || (target.field.startsWith('失败') && failedStep(c)?.index)) === j + 1 &&
+                          'search-step',
+                      )}
+                    >
                       <time>{timeText(s.at)}</time>
-                      <span>{s.text}</span>
+                      <span className="step-content">
+                        {j + 1}. {s.text}
+                        {s.error && <small className="failure-text">{s.error}</small>}
+                      </span>
+                      {s.status && (
+                        <span className="step-time">
+                          <Status status={s.status} compact />
+                          {s.status === 'running' ? <Elapsed start={s.at} /> : duration(s.duration ?? 0)}
+                        </span>
+                      )}
                     </div>
                   ))}
-                  {c.error && (
+                  {c.status === 'failed' && !failedStep(c) && (
+                    <p className="console-hint">定位信息不足，无法确定具体失败步骤。</p>
+                  )}
+                  {separateCaseError(c) && (
                     <p
                       className={cn('failure-text', target?.caseId === c.id && target.field.startsWith('失败') && 'search-step')}
                     >
-                      {explainFailure(c.error)}
+                      {c.api ? [c.failureKind, c.error].filter(Boolean).join(' · ') : explainFailure(c.error)}
                     </p>
                   )}
-                  {c.video && run.cases.length > 1 && (
+                  {c.video && (run.cases.length > 1 || c.status === 'failed') && (
                     <Button variant="link" size="sm" onClick={() => open('video', i)}>
                       <Video data-icon="inline-start" />
-                      查看录屏
+                      {failedStep(c) ? '失败录屏' : '查看录屏'}
                     </Button>
                   )}
                   {c.generated && (
@@ -193,9 +231,13 @@ export function Results({ run, onHistory, onSmoke, headless, destination }: Resu
           <EmptyHeader>
             <EmptyTitle>等待运行</EmptyTitle>
             <EmptyDescription>
-              {headless ? '无头模式 · 1920 × 1080' : '点击「运行用例」后，在这里查看执行日志和报告。'}
+              {api
+                ? '点击「运行接口」后，在这里查看断言结果和报告。'
+                : headless
+                  ? '无头模式 · 1920 × 1080'
+                  : '点击「运行用例」后，在这里查看执行日志和报告。'}
             </EmptyDescription>
-            {onSmoke && (
+            {onSmoke && !api && (
               <Button variant="link" size="sm" onClick={onSmoke}>
                 <MonitorCheck data-icon="inline-start" />
                 免密钥浏览器自检
@@ -213,22 +255,51 @@ export function Results({ run, onHistory, onSmoke, headless, destination }: Resu
     </section>
   )
 }
+export function DetailedResults({
+  row,
+  revision,
+  onError,
+  destination,
+}: {
+  row: Run
+  revision: number
+  onError: (e: unknown) => void
+  destination?: SearchHit | undefined
+}) {
+  const detail = useRunDetail(running(row.status) ? '' : row.id, revision, onError)
+  const run = running(row.status) ? row : detail
+  if (run === null) return <Message>无法读取该批次。请刷新历史记录或选择其他批次。</Message>
+  return run ? (
+    <Results key={row.id} run={run} destination={destination} />
+  ) : (
+    <div className="loading">
+      <Spinner />
+      正在读取批次
+    </div>
+  )
+}
 export function HistoryView({
   destination,
-  history,
-  current,
+  history: entries,
+  selectedID,
+  onSelect,
+  page,
+  paginate,
+  revision,
+  onError,
   onAnalyze,
   onTasks,
-}: {
+}: Paging & {
   destination?: SearchHit | undefined
   history: Run[]
-  current: Run | null
+  selectedID: string
+  onSelect: (id: string) => void
+  revision: number
+  onError: (e: unknown) => void
   onAnalyze: (id: string) => void
   onTasks: (id: string) => void
 }) {
-  const [id, setId] = useState(destination?.runId ?? '')
-  const entries = current && running(current.status) ? [current, ...history.filter((h) => h.id !== current.id)] : history
-  const selected = entries.find((h) => h.id === id) ?? entries[0]
+  const selected = entries.find((h) => h.id === selectedID) ?? entries[0]
   if (!selected)
     return (
       <main className="single-view">
@@ -248,7 +319,7 @@ export function HistoryView({
       <section className="surface list-panel">
         <div className="list-top">
           <h2>
-            运行记录 <span className="total-count">{entries.length}</span>
+            运行记录 <span className="total-count">{page.total}</span>
           </h2>
         </div>
         <div className="case-rows">
@@ -257,25 +328,28 @@ export function HistoryView({
               key={r.id}
               type="button"
               className={cn('history-entry', r.id === selected.id && 'active')}
-              onClick={() => setId(r.id)}
+              onClick={() => onSelect(r.id)}
             >
               <span>
                 <strong>
-                  {r.smoke
-                    ? '浏览器自检'
-                    : r.cases.length > 1
-                      ? `${r.workers > 1 ? '并行测试' : '批量测试'} · ${r.cases.length} 条`
-                      : r.cases[0]?.name}
+                  {r.suiteName ||
+                    (r.smoke
+                      ? '浏览器自检'
+                      : r.cases.length > 1
+                        ? `${r.workers > 1 ? '并行测试' : '批量测试'} · ${r.cases.length} 条`
+                        : r.cases[0]?.name)}
                 </strong>
                 <Status compact status={r.status} />
               </span>
               <small>
+                {r.environmentName && r.environmentName + ' · '}
                 {dateText(r.started)}
                 <span>{browserLabel(r, true)}</span>
               </small>
             </button>
           ))}
         </div>
+        <Pagination page={page} paginate={paginate} />
       </section>
       <div className="detail-column">
         <div className="surface batch-tools console-heading">
@@ -291,7 +365,7 @@ export function HistoryView({
             )}
           </div>
         </div>
-        <Results key={selected.id} run={selected} destination={destination} />
+        <DetailedResults key={selected.id} row={selected} revision={revision} onError={onError} destination={destination} />
       </div>
     </main>
   )

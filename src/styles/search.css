@@ -260,14 +260,11 @@
   .rail .search-launch {
     position: absolute;
     z-index: 1;
-    right: calc(12.5% + 24px);
-    bottom: 3px;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    margin: 0;
     height: 29px;
-  }
-  .rail .help-btn {
-    right: calc(12.5% - 6px);
-    width: 29px;
-    transform: none;
   }
   .rail .rail-bottom [data-slot='button'] {
     height: 29px;

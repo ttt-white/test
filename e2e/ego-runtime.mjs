@@ -23,7 +23,31 @@ const refOperations = new Set([
   'waitForSelector',
 ])
 
-async function capture(page, send) {
+// The video and call observers share ego's single event queue. Consume each
+// event once, in the assigned task space only. No event payload is forwarded.
+async function observeNetwork(page, url) {
+  const { flowCollector } = await import('./api-flow.ts')
+  const flow = flowCollector(url)
+  await page.cdp('Network.enable', { maxPostDataSize: 0 })
+  let offset
+  function consume(method, params) {
+    if (method === 'Network.requestWillBeSent') {
+      offset ??= (params.wallTime - params.timestamp) * 1000
+      const at = Math.round(params.wallTime * 1000)
+      if (params.redirectResponse) {
+        flow.finish(params.requestId, params.redirectResponse.status, at)
+        return
+      }
+      const req = params.request
+      flow.start(params.requestId, params.type, req.method, req.url, !!req.hasPostData, at)
+    } else if (method === 'Network.responseReceived' || method === 'Network.loadingFailed') {
+      flow.finish(params.requestId, params.response?.status || 0, Math.round(params.timestamp * 1000 + (offset || 0)))
+    }
+  }
+  return { consume, traffic: flow.traffic }
+}
+
+async function capture(page, send, observe) {
   // page.screenshot() is for individual PNGs. CDP supplies frames between
   // actions, including scrolling, transitions and edits during long scripts.
   await page.cdp('Page.startScreencast', { format: 'jpeg', quality: 82, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 })
@@ -40,6 +64,7 @@ async function capture(page, send) {
   }
   async function drain() {
     for (const { method, params } of await page.events()) {
+      observe(method, params)
       if (method !== 'Page.screencastFrame') continue
       await page.cdp('Page.screencastFrameAck', { sessionId: params.sessionId })
       const at = params.metadata.timestamp || Date.now() / 1000
@@ -87,7 +112,11 @@ async function capture(page, send) {
       await page.cdp('Page.stopScreencast')
     }
   }
-  return { page: guarded, stop }
+  return { page: guarded, stop, async flush() {
+    await pending
+    if (!polling) await drain()
+    else await pending
+  } }
 }
 
 async function perform(page, op, args) {
@@ -156,11 +185,11 @@ async function perform(page, op, args) {
     case 'script': {
       // Local, explicitly authored ego scripts run as a function body. No
       // Playwright API or agent-generated code is executed in this runtime.
-      const execute = new Script('(async (page, assert) => {\n' + args.code + '\n})', {
+      const execute = new Script('(async (page, assert' + (args.data ? ', data' : '') + ') => {\n' + args.code + '\n})', {
         filename: 'ego-script.js',
         lineOffset: -1,
       }).runInThisContext()
-      await execute(page, assert)
+      await execute(page, assert, args.data)
       return
     }
     default:
@@ -175,6 +204,12 @@ export async function serve(page, socketPath, parallel) {
   }
   const messages = createInterface({ input: socket, crlfDelay: Infinity })
   let recording
+  let network
+  const observe = (method, params) => network?.consume(method, params)
+  async function drainNetwork() {
+    if (recording) return recording.flush()
+    for (const { method, params } of await page.events()) observe(method, params)
+  }
   let focusEmulated = false
   let todoScript
   try {
@@ -187,8 +222,21 @@ export async function serve(page, socketPath, parallel) {
           send({ id })
           break
         }
+        if (op === 'watchCalls') {
+          await page.events()
+          network = await observeNetwork(page, args.url)
+          send({ id, result: true })
+          continue
+        }
+        if (op === 'finishCalls') {
+          await drainNetwork()
+          send({ id, result: network?.traffic })
+          network = undefined
+          await page.cdp('Network.disable').catch(() => {})
+          continue
+        }
         if (op === 'record') {
-          recording = await capture(page, send)
+          recording = await capture(page, send, observe)
           send({ id })
           continue
         }
@@ -211,6 +259,7 @@ export async function serve(page, socketPath, parallel) {
           if (!todoScript) throw Error('无法初始化独立的 TodoMVC 测试列表')
         }
         const result = await perform(recording?.page ?? page, op, args)
+        if (network && !recording) await drainNetwork().catch(() => {})
         if (scope && !(await page.evaluate((id) => window.__midsceneTodoScope === id, scope)))
           throw Error('TodoMVC 未启用独立待办列表，已停止本条用例以保护原有数据')
         send({ id, result })
@@ -220,6 +269,7 @@ export async function serve(page, socketPath, parallel) {
     }
   } finally {
     if (recording) await recording.stop().catch(() => {})
+    if (network) await page.cdp('Network.disable').catch(() => {})
     if (todoScript) await page.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: todoScript }).catch(() => {})
     if (focusEmulated) await page.cdp('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {})
     socket.end()

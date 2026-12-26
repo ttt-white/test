@@ -7,13 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // Only this explicitly typed facade is bound to the desktop. Dialogs and
 // media stay in the UI process. All mutable workspace state lives in service.
 type Desktop struct {
-	client *localClient
-	media  *Workbench
+	captures sync.Map
+	client   *localClient
+	media    *Workbench
 }
 
 func (d *Desktop) invoke(op string, in desktopArgs) error {
@@ -96,6 +98,10 @@ func (d *Desktop) Search(query SearchQuery) (SearchPage, error) {
 			return page, err
 		}
 	}
+	// A legacy service cannot update this process's in-memory run index.
+	if (query.Kind == "" || query.Kind == "run") && strings.TrimSpace(query.Query) == "" {
+		d.media.invalidateSummaries()
+	}
 	return d.media.searchIn(query, false, s, board.Revision, board.Active)
 }
 func (d *Desktop) Start(ids []string, browser string, smoke bool, workers int) (Run, error) {
@@ -168,4 +174,79 @@ func (d *Desktop) Setup() (Setup, error) {
 		command = "/usr/bin/env " + prefix + command
 	}
 	return Setup{Codex: "codex mcp add midscene -- " + command, Claude: "claude mcp add --transport stdio midscene -- " + command, MCP: string(data), CLI: "cd " + quoteShell(filepath.Clean(d.client.root)) + " && " + prefix + "pnpm agent doctor --json"}, nil
+}
+func (d *Desktop) SaveSuite(row Suite) (Suite, error) {
+	return localCall[Suite](d.client, "saveSuite", desktopArgs{Suite: row})
+}
+func (d *Desktop) DeleteSuite(id string) error { return d.invoke("deleteSuite", desktopArgs{ID: id}) }
+func (d *Desktop) SaveEnvironment(row SiteEnvironment) (SiteEnvironment, error) {
+	return localCall[SiteEnvironment](d.client, "saveEnvironment", desktopArgs{Environment: row})
+}
+func (d *Desktop) DeleteEnvironment(id string) error {
+	return d.invoke("deleteEnvironment", desktopArgs{ID: id})
+}
+func (d *Desktop) PreviewRun(in LaunchRequest) (RunPreview, error) {
+	return localCall[RunPreview](d.client, "previewRun", desktopArgs{Request: in})
+}
+func (d *Desktop) StartRun(in LaunchRequest) (Run, error) {
+	return localCall[Run](d.client, "startRun", desktopArgs{Request: in})
+}
+func (d *Desktop) RunDetail(id string) (Run, error) {
+	return localCall[Run](d.client, "run", desktopArgs{ID: id})
+}
+func (d *Desktop) HistoryPage(q HistoryQuery) (HistoryPage, error) {
+	page, err := localCall[HistoryPage](d.client, "historyPage", desktopArgs{History: q})
+	if errors.Is(err, errServiceUpgrade) && d.media != nil {
+		q.Refresh = true
+		return d.media.historyPage(q)
+	}
+	return page, err
+}
+func (d *Desktop) RecentResults() (RecentResults, error) {
+	recent, err := localCall[RecentResults](d.client, "recentResults", desktopArgs{})
+	if errors.Is(err, errServiceUpgrade) && d.media != nil {
+		d.media.invalidateSummaries()
+		return d.media.recentResults()
+	}
+	return recent, err
+}
+func (d *Desktop) SaveRunSettings(settings RunSettings) error {
+	return d.invoke("runSettings", desktopArgs{RunSettings: settings})
+}
+func (d *Desktop) VideoUsage(before int64, passedOnly bool) (VideoUsage, error) {
+	return localCall[VideoUsage](d.client, "videoUsage", desktopArgs{Before: before, PassedOnly: passedOnly})
+}
+func (d *Desktop) CleanVideos(before int64, passedOnly bool, previewKey string) (VideoUsage, error) {
+	return localCall[VideoUsage](d.client, "cleanVideos", desktopArgs{Before: before, PassedOnly: passedOnly, Key: previewKey})
+}
+func (d *Desktop) Insights(q InsightQuery) (InsightPage, error) {
+	return localCall[InsightPage](d.client, "insights", desktopArgs{Insights: q})
+}
+func (d *Desktop) SaveSharedStep(row SharedStep) (SharedStep, error) {
+	return localCall[SharedStep](d.client, "saveShared", desktopArgs{Shared: row})
+}
+func (d *Desktop) DeleteSharedStep(id string) error {
+	return d.invoke("deleteShared", desktopArgs{ID: id})
+}
+func (d *Desktop) CaseVersions(id string) ([]CaseRevision, error) {
+	return localCall[[]CaseRevision](d.client, "versions", desktopArgs{ID: id})
+}
+
+func (d *Desktop) PreviewAPIDocument(source, raw string) (APIDocument, error) {
+	return localCall[APIDocument](d.client, "api.document", desktopArgs{ID: source, BaseID: raw})
+}
+func (d *Desktop) ImportAPICases(input APIImport) (APIImportResult, error) {
+	return localCall[APIImportResult](d.client, "api.import", desktopArgs{APIImport: input})
+}
+func (d *Desktop) ManageAPISecret(ref APISecretRef, action, value string) (bool, error) {
+	return localCall[bool](d.client, "api.secret", desktopArgs{APISecret: ref, Action: action, Key: value})
+}
+func (d *Desktop) PreviewAPIRequest(input APIDebugInput) (APITarget, error) {
+	return localCall[APITarget](d.client, "api.target", desktopArgs{APIDebug: input})
+}
+func (d *Desktop) SendAPIRequest(input APIDebugInput) (APIResponse, error) {
+	return localCall[APIResponse](d.client, "api.debug", desktopArgs{APIDebug: input})
+}
+func (d *Desktop) CancelAPIRequest(id string) error {
+	return d.invoke("api.cancel", desktopArgs{ID: id})
 }

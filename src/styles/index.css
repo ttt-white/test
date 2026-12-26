@@ -4,6 +4,8 @@
 @import './workbench.css';
 @import './agent.css';
 @import './search.css';
+@import './regression.css';
+@import './api.css';
 
 @custom-variant dark (&:is(.dark *));
 

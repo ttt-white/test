@@ -10,6 +10,10 @@ import (
 )
 
 type Draft struct {
+	RepairRun  string `json:"repairRun,omitempty"`
+	RepairCase string `json:"repairCase,omitempty"`
+	Advice     string `json:"advice,omitempty"`
+
 	ID          string   `json:"id"`
 	Source      string   `json:"source"`
 	Created     int64    `json:"created"`
@@ -56,6 +60,9 @@ func (s Workspace) validateBase(c TestCase, version string) error {
 func (w *Workbench) validateDrafts(rows []TestCase) error {
 	for i := range rows {
 		c := &rows[i]
+		if c.Mode == "api" || c.API != nil {
+			return denied("不支持接口测试草稿")
+		}
 		if c.Mode == "" || strings.TrimSpace(c.Name) == "" || c.Mode == "yaml" && strings.TrimSpace(c.YAML) == "" {
 			return errors.New("请填写草稿名称、执行模式和对应内容")
 		}
@@ -84,7 +91,7 @@ func (w *Workbench) submitDrafts(source string, items []draftInput) ([]Draft, er
 		if item.CaseID != "" {
 			var ok bool
 			c, ok = s.caseByID(item.CaseID)
-			if !ok || c.ProjectID != item.ProjectID {
+			if !ok || c.Mode == "api" || c.ProjectID != item.ProjectID {
 				return nil, denied("用例所属项目")
 			}
 		}
@@ -177,7 +184,7 @@ func (w *Workbench) review(items []ReviewItem, action string) error {
 		if c.ID != d.Case.ID || c.ProjectID != d.Case.ProjectID {
 			return errors.New("请勿变更草稿的原用例和项目组")
 		}
-		if err := next.validateBase(c, d.BaseVersion); err != nil {
+		if err := next.validateReview(c, d.BaseVersion, d.Source); err != nil {
 			return err
 		}
 		c.HasLogin = d.Case.HasLogin

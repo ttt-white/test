@@ -1,0 +1,324 @@
+/* HTTP editor and the import preview share the workbench's semantic colors. */
+.api-method,
+.case-row .api-method {
+  color: var(--sky);
+  font:
+    600 12px ui-monospace,
+    monospace;
+}
+.api-method[data-method='GET'] {
+  color: var(--pass);
+}
+.api-method[data-method='POST'],
+.api-method[data-method='PATCH'] {
+  color: var(--warn);
+}
+.api-method[data-method='DELETE'] {
+  color: var(--fail);
+}
+.api-required,
+.case-link .api-needed {
+  color: var(--warn);
+  font-size: 12px;
+}
+.api-options,
+.api-secret,
+.api-caption,
+.api-import-filter,
+.api-import-filter label,
+.api-options label,
+.api-stats {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+  color: var(--shade);
+  font-size: 12px;
+}
+.editor-panel {
+  container: editor / inline-size;
+}
+.api-editor,
+.api-fields,
+.api-response {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.api-editor {
+  font-size: 13px;
+}
+.api-request-line {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  align-items: center;
+}
+.api-request-line .picker[data-slot],
+.api-request-line input,
+.api-target,
+.api-stats code {
+  font-family: ui-monospace, Menlo, monospace;
+}
+.api-request-line .picker[data-slot] {
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--soft);
+}
+.api-options .picker[data-slot],
+.api-caption .picker[data-slot] {
+  width: auto;
+  max-width: 100%;
+  height: 29px;
+  font-size: 12px;
+}
+.api-options label input[data-slot] {
+  width: 82px;
+  height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.api-warning {
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-radius: 6px;
+  line-height: 1.6;
+  font-size: 12px;
+  padding: 5px 9px;
+  overflow-wrap: anywhere;
+}
+.api-caption strong,
+.api-stats b {
+  font-size: 13px;
+  color: var(--foreground);
+  font-weight: 550;
+}
+.api-caption span,
+.api-fields p,
+.api-note {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.api-caption > button:last-child {
+  margin-left: auto;
+}
+.api-caption input,
+.api-secret input,
+.api-import-filter input {
+  flex: 1 1 125px;
+  min-width: 0;
+}
+.api-fields {
+  background: var(--code);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  gap: 8px;
+}
+.api-fields .script-editor .cm-editor {
+  height: clamp(150px, 23vh, 330px);
+}
+.api-entry {
+  display: grid;
+  grid-template-columns: 18px minmax(75px, 1fr) minmax(90px, 1.7fr) 32px;
+  gap: 7px;
+  align-items: center;
+}
+.api-entry.api-check {
+  grid-template-columns: 18px 165px minmax(90px, 1fr) 32px;
+}
+.api-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.api-values input {
+  flex: 1 1 100px;
+}
+.api-entry input,
+.api-secret input,
+.api-caption input {
+  background: var(--card);
+}
+.api-entry input[readonly] {
+  background: var(--muted);
+  color: var(--shade);
+}
+.api-entry [data-slot='checkbox']::after {
+  inset-inline: -5px;
+}
+.api-response {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.api-response pre,
+.api-target {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--shade);
+}
+.api-response pre,
+.api-review .api-target {
+  background: var(--code);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px;
+  max-height: 320px;
+  overflow: auto;
+  min-width: 0;
+}
+.api-response pre:focus-visible {
+  outline: 2px solid var(--ring);
+}
+.api-review[data-slot='dialog-content'] {
+  width: min(520px, calc(100vw - 24px));
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.api-stats {
+  font-variant-numeric: tabular-nums;
+  gap: 5px 12px;
+  overflow-wrap: anywhere;
+}
+.api-stats code {
+  flex: 1 1 200px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.step-log .api-stats,
+.report-summary .api-stats {
+  background: var(--code);
+  border-radius: 7px;
+  padding: 8px 10px;
+  margin: 5px 0;
+}
+.api-import.preset-dialog {
+  gap: 11px;
+}
+.api-import-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 10px;
+}
+.api-import-filter {
+  gap: 12px;
+  margin-left: 8px;
+}
+.api-import-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: auto;
+  min-height: 125px;
+  max-height: 40dvh;
+}
+.api-import-list label {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  cursor: pointer;
+}
+.api-import-list section > label:first-child {
+  padding: 7px 9px;
+  background: var(--muted);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.api-import-list section > label:first-child small {
+  color: var(--muted-foreground);
+}
+.api-import-list .api-operation {
+  display: grid;
+  grid-template-columns: 16px 61px minmax(80px, 1.5fr) minmax(70px, 1fr);
+  padding: 8px 10px 8px 24px;
+  gap: 5px 10px;
+  border-top: 1px solid var(--line);
+}
+.api-operation .api-method {
+  white-space: nowrap;
+}
+.api-operation code,
+.api-operation small {
+  font-size: 12px;
+}
+.api-operation small {
+  grid-column: 3/-1;
+}
+.api-operation:hover,
+.api-operation:focus-within {
+  background: var(--soft);
+}
+.api-import-list .api-note {
+  padding: 12px;
+}
+.api-editor .segmented,
+.api-import .segmented,
+.step-heading .segmented {
+  flex-wrap: wrap;
+}
+@container editor (max-width:495px) {
+  .step-heading .segmented [data-slot='toggle-group-item'],
+  .api-editor .segmented [data-slot='toggle-group-item'] {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  .step-heading .segmented svg {
+    display: none;
+  }
+  .api-response > .api-caption:first-child {
+    gap: 5px;
+  }
+  .api-response .api-stats {
+    gap: 6px;
+  }
+  .api-entry.api-check {
+    grid-template-columns: 18px minmax(0, 1fr) 32px;
+  }
+  .api-values {
+    grid-column: 2/4;
+  }
+  .api-check > button:last-of-type {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .api-request-line {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+  .api-request-line > input {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .api-request-line > [data-slot='button'] {
+    justify-self: end;
+  }
+}
+@media (max-width: 560px) {
+  .api-import .segmented svg {
+    display: none;
+  }
+  .api-import-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .api-import-list .api-operation {
+    padding-inline: 10px;
+    grid-template-columns: 16px 55px minmax(0, 1fr);
+  }
+  .api-operation > .api-operation-name {
+    grid-column: 3/-1;
+  }
+  .api-import.preset-dialog {
+    gap: 9px;
+  }
+}

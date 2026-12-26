@@ -1,4 +1,6 @@
+import { APIResult } from './APIResult'
 import { browserLabel, dateText, duration, errorText, timeText } from '@/desktop'
+import { evidenceOffset, failedStep, separateCaseError } from '@/lib/evidence'
 import { Workbench, type Run } from '@/mygo'
 import { ArrowLeft, Clipboard, CodeXml, Film, Image as ImageIcon, Video, ZoomIn, ZoomOut } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
@@ -21,6 +23,10 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
   const count = (s: string) => run.cases.filter((c) => c.status === s).length
   return (
     <div className="report-summary">
+      <p className="console-hint">
+        {run.suiteName && run.suiteName + ' · '}
+        {run.environmentName || (run.cases.some((c) => c.origin) ? '用例原址' : run.smoke ? '本地自检' : '历史站点未知')}
+      </p>
       <div className="report-counts">
         <span>
           共 <b>{run.cases.length}</b> 条
@@ -54,25 +60,39 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
             <span>
               {run.smoke
                 ? '浏览器自检'
-                : item.mode === 'script'
-                  ? run.browser === 'ego'
-                    ? 'ego lite 脚本'
-                    : 'Playwright 脚本'
-                  : item.mode === 'yaml'
-                    ? 'Midscene YAML'
-                    : 'AI 操作'}
+                : item.mode === 'api'
+                  ? '接口测试'
+                  : item.mode === 'script'
+                    ? run.browser === 'ego'
+                      ? 'ego lite 脚本'
+                      : 'Playwright 脚本'
+                    : item.mode === 'yaml'
+                      ? 'Midscene YAML'
+                      : 'AI 操作'}
             </span>
             <span>{duration(item.duration)}</span>
           </header>
+          {item.api ? <APIResult stats={item.api} /> : item.origin && <p className="console-hint">{item.origin}</p>}
           <ol>
             {item.steps.map((step, i) => (
               <li key={i}>
                 <time>{timeText(step.at)}</time>
-                {step.text}
+                {step.text}{' '}
+                {step.status && (
+                  <>
+                    <Status status={step.status} /> {duration(step.duration ?? 0)}
+                  </>
+                )}
+                {step.error && <p className="failure-text">{step.error}</p>}
               </li>
             ))}
           </ol>
-          {item.error && <p className="failure-text">{explainFailure(item.error)}</p>}
+          {item.status === 'failed' && !failedStep(item) && <p className="console-hint">定位信息不足，无法确定具体失败步骤。</p>}
+          {separateCaseError(item) && (
+            <p className="failure-text">
+              {item.api ? [item.failureKind, item.error].filter(Boolean).join(' · ') : explainFailure(item.error)}
+            </p>
+          )}
           <footer>
             {item.screenshot && (
               <Button size="sm" variant="outline" onClick={() => open({ kind: 'screenshot', index })}>
@@ -104,7 +124,7 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
     </div>
   )
 }
-function Shot({ runId, index }: { runId: string; index: number }) {
+export function Shot({ runId, index }: { runId: string; index: number }) {
   const [src, setSrc] = useState('')
   const [error, setError] = useState('')
   const [zoom, setZoom] = useState(false)
@@ -197,6 +217,7 @@ function Media({
   // ego lite starts recording after navigation. Match steps to this case's
   // first encoded frame even when pages load at very different speeds.
   const origin = item?.videoStarted || steps[0]?.at || 0
+  const seek = item ? evidenceOffset(item) : undefined
   const offsets = steps.map((step) => Math.max(0, (step.at - origin) / 1000))
   const active = offsets.reduce((last, offset, i) => (offset <= time ? i : last), 0)
   return (
@@ -226,13 +247,32 @@ function Media({
               autoPlay
               muted
               playsInline
-              onLoadedMetadata={() => setReady(true)}
+              onLoadedMetadata={(e) => {
+                if (seek !== undefined) {
+                  const player = e.currentTarget
+                  player.currentTime = Number.isFinite(player.duration)
+                    ? Math.min(seek, Math.max(0, player.duration - 0.1))
+                    : seek
+                }
+                setReady(true)
+              }}
               onError={() => setError('当前浏览器无法播放录屏，请检查视频文件或安装 FFmpeg 后重新录制。')}
               onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
               onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
               aria-label="浏览器连续录屏"
             />
             <div className="recording-controls">
+              {seek !== undefined && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (video.current) video.current.currentTime = seek
+                  }}
+                >
+                  失败前 3 秒
+                </Button>
+              )}
               <span>跳转到步骤</span>
               <select
                 aria-label="跳转到步骤"

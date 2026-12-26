@@ -1,5 +1,4 @@
 import { dateText, desktop, previewMessage } from '@/desktop'
-import { workerLimit } from '@/lib/concurrency'
 import { projectOptions, projectPath } from '@/lib/projects'
 import {
   Workbench,
@@ -15,7 +14,6 @@ import { useEffect, useState } from 'react'
 import { Message, Picker, Segment } from './shared'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
-import { Input } from './ui/input'
 import { Spinner } from './ui/spinner'
 
 const permissions = [
@@ -194,11 +192,9 @@ export default function AgentAccess({ library: lib, board, onError, onNotice, re
     workers: stored?.workers || board.limit,
   }
   const [edit, setEdit] = useState<AgentSettings | null>(null)
-  const [workers, setWorkers] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const settings = edit ?? defaults
-  const n = workerLimit(workers ?? String(settings.workers))
-  const dirty = !!edit || workers !== null
+  const dirty = !!edit
   const options = projectOptions(lib.projects)
   function update(id: string, rule: ProjectGrant | null) {
     const grants = settings.grants.filter((r) => r.projectId !== id)
@@ -206,14 +202,13 @@ export default function AgentAccess({ library: lib, board, onError, onNotice, re
     setEdit({ ...settings, grants })
   }
   async function save() {
-    if (!n || !desktop) return
+    if (!desktop) return
     setSaving(true)
     try {
-      await Workbench.configure({ ...settings, workers: n })
+      await Workbench.configure({ ...settings, workers: board.limit })
       await refresh()
       setEdit(null)
-      setWorkers(null)
-      onNotice('已保存授权与全局并行数')
+      onNotice('已保存项目授权')
     } catch (e) {
       onError(e)
     } finally {
@@ -236,13 +231,12 @@ export default function AgentAccess({ library: lib, board, onError, onNotice, re
                 disabled={saving}
                 onClick={() => {
                   setEdit(null)
-                  setWorkers(null)
                 }}
               >
                 撤销更改
               </Button>
             )}
-            <Button size="sm" disabled={!desktop || !n || saving || !dirty} onClick={() => void save()}>
+            <Button size="sm" disabled={!desktop || saving || !dirty} onClick={() => void save()}>
               {saving ? <Spinner /> : <Save />}保存设置
             </Button>
           </div>
@@ -256,19 +250,6 @@ export default function AgentAccess({ library: lib, board, onError, onNotice, re
               onCheckedChange={(enabled) => setEdit({ ...settings, enabled })}
             />
             开启 Agent 接入
-          </label>
-          <label>
-            全局并行数
-            <Input
-              type="number"
-              min={1}
-              step={1}
-              aria-label="全局并行数"
-              aria-invalid={!n}
-              disabled={!desktop || saving}
-              value={workers ?? String(settings.workers)}
-              onChange={(e) => setWorkers(e.target.value)}
-            />
           </label>
           <span>
             连接 <b>{board.connections}</b>
@@ -284,7 +265,8 @@ export default function AgentAccess({ library: lib, board, onError, onNotice, re
           </span>
         </div>
         <p className="console-hint">
-          全局并行数由桌面端、CLI 和 MCP 共享。关闭接入后，已提交任务继续运行，可在任务中心停止。连接数包含桌面端。
+          全局并行数在「运行设置」调整，由桌面端、CLI 和 MCP
+          共享。关闭接入后，已提交任务继续运行，可在任务中心停止。连接数包含桌面端。
         </p>
         <div className="rules-heading">
           <h3>项目授权</h3>

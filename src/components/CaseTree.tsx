@@ -1,3 +1,4 @@
+import { apiPending } from '@/lib/api'
 import { host } from '@/desktop'
 import type { Branch } from '@/lib/projects'
 import { cn } from '@/lib/utils'
@@ -9,6 +10,7 @@ import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
 
 interface Props {
+  apiOnly: boolean
   root: Branch
   current: string | undefined
   checked: Set<string>
@@ -24,6 +26,7 @@ interface Props {
 }
 
 export function CaseTree({
+  apiOnly,
   root,
   current,
   checked,
@@ -89,7 +92,7 @@ export function CaseTree({
                   entries(child, depth + 1)
                 ) : (
                   <button className="empty-group" disabled={saving} onClick={() => newCase(p.id)}>
-                    在此组新建用例
+                    {apiOnly ? '在此组新建接口' : '在此组新建用例'}
                   </button>
                 ))}
             </div>
@@ -98,7 +101,15 @@ export function CaseTree({
         {branch.cases.map((row) => {
           const result = recent.get(row.id)
           const space = result?.status === 'running' && result.egoSpace
-          const mode = row.mode === 'script' ? '脚本' : row.mode === 'yaml' ? 'YAML' : 'AI'
+          const pending = apiPending(row)
+          const mode =
+            row.mode === 'api'
+              ? (row.api?.method ?? 'HTTP')
+              : row.mode === 'script'
+                ? '脚本'
+                : row.mode === 'yaml'
+                  ? 'YAML'
+                  : 'AI'
           return (
             <div key={row.id} data-case={row.id} className={cn('case-row', current === row.id && 'active')} style={style}>
               <Checkbox
@@ -109,13 +120,26 @@ export function CaseTree({
               <button
                 className="case-link"
                 aria-current={current === row.id ? 'true' : undefined}
-                title={row.name + ' · ' + mode + ' · ' + host(row.url)}
+                title={
+                  row.name +
+                  ' · ' +
+                  mode +
+                  ' · ' +
+                  (row.mode === 'api' ? row.url.split('?')[0] : host(row.url)) +
+                  (pending ? ' · ' + pending : '')
+                }
                 disabled={saving}
                 onClick={() => request(row)}
               >
                 <strong>{row.name}</strong>
-                {space ? <small className="text-primary">空间 {space}</small> : <small>{mode}</small>}
-                {result && <Status compact status={result.status} />}
+                {space ? (
+                  <small className="text-primary">空间 {space}</small>
+                ) : (
+                  <small className={row.mode === 'api' ? 'api-method' : undefined} data-method={mode}>
+                    {mode}
+                  </small>
+                )}
+                {pending ? <small className="api-needed">待补充</small> : result && <Status compact status={result.status} />}
               </button>
             </div>
           )

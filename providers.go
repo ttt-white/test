@@ -186,6 +186,11 @@ func (w *Workbench) DeleteProvider(id string) error {
 }
 
 func nodeBinary() string {
+	if exe, err := os.Executable(); err == nil {
+		if dir := packagedRuntime(exe); dir != "" {
+			return filepath.Join(dir, "bin", "node")
+		}
+	}
 	if n, err := exec.LookPath("node"); err == nil {
 		return n
 	}

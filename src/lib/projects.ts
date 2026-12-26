@@ -1,5 +1,28 @@
 import type { Project, TestCase } from '../mygo'
 
+export type CaseSection = 'cases' | 'api'
+export function caseSection(row: Pick<TestCase, 'mode'>): CaseSection {
+  return row.mode === 'api' ? 'api' : 'cases'
+}
+
+// The two menus share the project hierarchy. Keep empty groups available for
+// new cases, but hide branches that only contain cases from the other menu.
+export function sectionLibrary(projects: Project[], all: TestCase[], section: CaseSection) {
+  const cases = all.filter((c) => caseSection(c) === section)
+  const parents = new Map(projects.map((p) => [p.id, p.parentID]))
+  const occupied = new Set([...parents.values(), ...all.map((c) => c.projectID)])
+  const visible = new Set<string>()
+  function include(id?: string) {
+    while (id && !visible.has(id)) {
+      visible.add(id)
+      id = parents.get(id)
+    }
+  }
+  for (const c of cases) include(c.projectID)
+  for (const p of projects) if (!occupied.has(p.id)) include(p.id)
+  return { cases, projects: projects.filter((p) => visible.has(p.id)) }
+}
+
 export function projectPath(projects: Project[], id: string) {
   return walkParents(new Map(projects.map((p) => [p.id, p])), id)
 }
@@ -51,24 +74,30 @@ export function projectTree(projects: Project[], cases: TestCase[], query = ''):
     rows.get(parent)!.push(c)
   }
   const matches = (s: string) => s.toLowerCase().includes(keyword)
+  const terms = keyword.split(/\s+/)
   function branch(project: Project, all: boolean): Branch {
     const children = (groups.get(project.id) ?? []).flatMap((p) => {
       const matched = all || matches(p.name)
       const child = branch(p, matched)
       return matched || child.ids.length || child.children.length ? [child] : []
     })
-    const selected = (rows.get(project.id) ?? []).filter(
-      (c) => all || [c.name, c.url, c.steps, c.expected, c.script, c.egoScript, c.yaml].some(matches),
-    )
+    const selected = (rows.get(project.id) ?? []).filter((c) => {
+      if (all) return true
+      if (c.mode === 'api') {
+        const text = [c.name, c.url, c.api?.method, '接口测试 HTTP'].join(' ').toLowerCase()
+        return terms.every((term) => text.includes(term))
+      }
+      return [c.name, c.url, c.steps, c.expected, c.script, c.egoScript, c.yaml].some(matches)
+    })
     const ids = [...children.flatMap((child) => child.ids), ...selected.map((c) => c.id)]
     return { project, children, cases: selected, ids }
   }
   return branch({ id: '', name: '', parentID: '' }, !keyword)
 }
 
-export function readCollapsed(): string[] {
+export function readCollapsed(key: string): string[] {
   try {
-    const ids: unknown = JSON.parse(localStorage.getItem('midscene.collapsedProjects') || '[]')
+    const ids: unknown = JSON.parse(localStorage.getItem(key) || '[]')
     return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
   } catch {
     return []

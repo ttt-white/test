@@ -78,13 +78,19 @@ func runInfo(r Run, detailed bool) agentReply {
 		summary["parentId"] = r.ParentID
 	}
 	counts := map[string]int{"passed": 0, "failed": 0, "canceled": 0, "running": 0, "pending": 0, "interrupted": 0}
-	cases := make([]agentReply, 0, len(r.Cases))
+	var cases []agentReply
+	if detailed {
+		cases = make([]agentReply, 0, len(r.Cases))
+	}
 	for _, c := range r.Cases {
 		counts[c.Status]++
 		if !detailed {
 			continue
 		}
 		info := agentReply{"caseId": c.ID, "projectId": c.ProjectID, "name": label(c.Name), "status": c.Status, "duration": c.Duration, "mode": c.Mode, "version": c.Version, "stepCount": len(c.Steps)}
+		if c.BaseID != "" {
+			info["baseCaseId"] = c.BaseID
+		}
 		if c.Status == "failed" {
 			info["failure"], info["advice"] = classify(c, r.Error)
 		}
@@ -94,7 +100,7 @@ func runInfo(r Run, detailed bool) agentReply {
 		summary["cases"] = cases
 	}
 	summary["counts"] = counts
-	if r.Error != "" {
+	if r.Error != "" || r.HasError {
 		summary["notice"] = "批次有异常，请在桌面端查看完整报告"
 	}
 	return summary
@@ -195,7 +201,7 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 			}
 			count := 0
 			for _, c := range s.Cases {
-				if s.within(c.ProjectID, p.ID) && s.grant(c.ProjectID).Read {
+				if c.Mode != "api" && s.within(c.ProjectID, p.ID) && s.grant(c.ProjectID).Read {
 					count++
 				}
 			}
@@ -207,7 +213,7 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 	case "list_cases":
 		search := strings.ToLower(strings.TrimSpace(in.Search))
 		for _, c := range s.Cases {
-			if s.grant(c.ProjectID).Read && s.within(c.ProjectID, in.ProjectID) && strings.Contains(strings.ToLower(label(c.Name)+" "+c.ID), search) {
+			if c.Mode != "api" && s.grant(c.ProjectID).Read && s.within(c.ProjectID, in.ProjectID) && strings.Contains(strings.ToLower(label(c.Name)+" "+c.ID), search) {
 				items = append(items, caseInfo(c, false))
 				addProject(c.ProjectID)
 			}
@@ -215,7 +221,7 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 		return pageOf(items, in, "cases"), nil
 	case "get_case":
 		c, ok := s.caseByID(in.CaseID)
-		if !ok || !s.grant(c.ProjectID).Read {
+		if !ok || c.Mode == "api" || !s.grant(c.ProjectID).Read {
 			return nil, denied("用例查询授权")
 		}
 		addProject(c.ProjectID)
@@ -301,7 +307,7 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 	case "get_screenshot":
 		for index, c := range r.Cases {
 			if c.ID == in.CaseID && c.Screenshot && s.grant(c.ProjectID).Screenshot {
-				if current, ok := s.caseByID(c.ID); ok && !s.grant(current.ProjectID).Screenshot {
+				if current, ok := s.caseByID(c.subject()); ok && !s.grant(current.ProjectID).Screenshot {
 					break
 				}
 				path, e := w.artifact(r.ID, "screenshot", index)
@@ -366,7 +372,7 @@ func (w *Workbench) submitAgent(source string, in agentInput, addProject func(st
 			}
 			if in.ProjectID != "" {
 				for _, c := range s.Cases {
-					if s.within(c.ProjectID, in.ProjectID) {
+					if c.Mode != "api" && s.within(c.ProjectID, in.ProjectID) {
 						o.IDs = append(o.IDs, c.ID)
 					}
 				}
@@ -375,7 +381,7 @@ func (w *Workbench) submitAgent(source string, in agentInput, addProject func(st
 	}
 	for _, id := range o.IDs {
 		c, ok := s.caseByID(id)
-		if !ok || !s.grant(c.ProjectID).Read {
+		if !ok || c.Mode == "api" || !s.grant(c.ProjectID).Read {
 			return Run{}, denied("所选全部用例的项目授权")
 		}
 		addProject(c.ProjectID)

@@ -9,9 +9,25 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// A portable build keeps its private runner next to the app resources. A
+// source checkout remains the fallback for development and standard builds.
+func packagedRuntime(exe string) string {
+	if filepath.Base(filepath.Dir(exe)) != "MacOS" {
+		return ""
+	}
+	dir := filepath.Join(filepath.Dir(exe), "..", "Resources", "runner")
+	if fileExists(filepath.Join(dir, "bin", "node")) && fileExists(filepath.Join(dir, "e2e", "playwright.config.ts")) {
+		return dir
+	}
+	return ""
+}
+
 // A development or local build bundle may be launched outside a shell.
 func projectRoot() string {
 	exe, _ := os.Executable()
+	if root := packagedRuntime(exe); root != "" {
+		return root
+	}
 	cwd, _ := os.Getwd()
 	for _, path := range []string{filepath.Dir(exe), cwd} {
 		for dir := path; dir != "" && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
@@ -51,6 +67,9 @@ func main() {
 		log.Fatal(err)
 	}
 	root := projectRoot()
+	if exe, err := os.Executable(); err == nil && packagedRuntime(exe) != "" {
+		_ = os.Setenv("PLAYWRIGHT_BROWSERS_PATH", filepath.Join(root, "browsers"))
+	}
 	client := &localClient{root: root, home: home}
 	defer client.close()
 	app := &Desktop{client: client, media: &Workbench{root: root, home: home}}
@@ -89,7 +108,7 @@ func main() {
 		// Also cover the sandboxed replay frame, whose events don't reach the page.
 		win.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
 	})
-	mygo.App.OnQuit(func() { client.close(); app.media.shutdown() })
+	mygo.App.OnQuit(func() { app.closeCaptures(); client.close(); app.media.shutdown() })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

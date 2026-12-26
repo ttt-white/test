@@ -22,17 +22,19 @@ import (
 var examples []byte
 
 type TestCase struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	Steps     string `json:"steps"`
-	Expected  string `json:"expected"`
-	Mode      string `json:"mode"`
-	Script    string `json:"script"`
-	EgoScript string `json:"egoScript"`
-	YAML      string `json:"yaml"`
-	HasLogin  bool   `json:"hasLogin,omitempty"`
-	ProjectID string `json:"projectID,omitempty"`
+	API       *APIRequest `json:"api,omitempty"`
+	Data      string      `json:"data,omitempty"`
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	URL       string      `json:"url"`
+	Steps     string      `json:"steps"`
+	Expected  string      `json:"expected"`
+	Mode      string      `json:"mode"`
+	Script    string      `json:"script"`
+	EgoScript string      `json:"egoScript"`
+	YAML      string      `json:"yaml"`
+	HasLogin  bool        `json:"hasLogin,omitempty"`
+	ProjectID string      `json:"projectID,omitempty"`
 }
 
 type Model struct {
@@ -51,12 +53,18 @@ type Provider struct {
 }
 
 type Workspace struct {
-	Agent     AgentSettings `json:"agent,omitempty"`
-	Drafts    []Draft       `json:"drafts,omitempty"`
-	Projects  []Project     `json:"projects"`
-	Cases     []TestCase    `json:"cases"`
-	Providers []Provider    `json:"providers"`
-	Selected  string        `json:"selected"`
+	Timed        []TimedSuite      `json:"timed,omitempty"`
+	Versions     []CaseRevision    `json:"versions,omitempty"`
+	SharedSteps  []SharedStep      `json:"sharedSteps,omitempty"`
+	Video        string            `json:"video,omitempty"`
+	Suites       []Suite           `json:"suites,omitempty"`
+	Environments []SiteEnvironment `json:"environments,omitempty"`
+	Agent        AgentSettings     `json:"agent,omitempty"`
+	Drafts       []Draft           `json:"drafts,omitempty"`
+	Projects     []Project         `json:"projects"`
+	Cases        []TestCase        `json:"cases"`
+	Providers    []Provider        `json:"providers"`
+	Selected     string            `json:"selected"`
 }
 
 type keyStore interface {
@@ -66,24 +74,29 @@ type keyStore interface {
 }
 
 type Workbench struct {
-	root, home  string
-	store       keyStore
-	mu          sync.Mutex
-	state       Workspace
-	replayMu    sync.Mutex
-	runMu       sync.Mutex
-	tasks       []*task
-	slots       scheduler
-	requests    sync.Mutex
-	revision    atomic.Uint64
-	searchIndex searchCache
-	clients     atomic.Int64
-	auditMu     sync.Mutex
-	audit       []AuditEntry
-	last        *Run
-	closing     bool
-	media       *http.Server
-	mediaBase   string
+	timedNotices []TimedNotice // guarded by runMu
+	apiDebug     sync.Map      // desktop debug request ID -> context.CancelFunc
+	runIndex     historyIndex
+	videoMu      sync.Mutex
+	root, home   string
+	store        keyStore
+	mu           sync.Mutex
+	state        Workspace
+	generation   uint64 // incremented on workspace writes, guarded by mu
+	replayMu     sync.Mutex
+	runMu        sync.Mutex
+	tasks        []*task
+	slots        scheduler
+	requests     sync.Mutex
+	revision     atomic.Uint64
+	searchIndex  searchCache
+	clients      atomic.Int64
+	auditMu      sync.Mutex
+	audit        []AuditEntry
+	last         *Run
+	closing      bool
+	media        *http.Server
+	mediaBase    string
 }
 
 func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
@@ -124,6 +137,7 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 		if w.state.Cases[i].Mode == "" {
 			w.state.Cases[i].Mode = "ai"
 		}
+		w.state.Cases[i].normalizeAPI()
 	}
 	w.slots.limit = w.state.Agent.limit()
 	w.revision.Store(1)
@@ -155,10 +169,12 @@ func writeJSON(path string, value any) error {
 	return writeAtomic(path, data)
 }
 func (w *Workbench) save(next Workspace) error {
+	w.captureChanges(&next)
 	if err := writeJSON(w.path(), next); err != nil {
 		return fmt.Errorf("保存失败：%w", err)
 	}
 	w.state = next
+	w.generation++
 	w.revision.Add(1)
 	return nil
 }
@@ -174,6 +190,9 @@ func httpURL(raw string) error {
 	return nil
 }
 func (c *TestCase) validate() error {
+	if _, err := dataRows(c.Data); err != nil {
+		return err
+	}
 	c.Name = strings.TrimSpace(c.Name)
 	c.URL = strings.TrimSpace(c.URL)
 	c.Steps = strings.TrimSpace(c.Steps)
@@ -181,6 +200,15 @@ func (c *TestCase) validate() error {
 	if c.Mode == "" {
 		c.Mode = "ai"
 	}
+	if c.Mode == "api" {
+		c.normalizeAPI()
+		if c.Name == "" {
+			return errors.New("请填写用例名称")
+		}
+		_, err := c.prepareAPI(false)
+		return err
+	}
+	c.API = nil
 	if c.Mode == "yaml" {
 		if strings.TrimSpace(c.YAML) == "" && c.Steps == "" && c.Expected == "" {
 			return errors.New("请填写 YAML 脚本")
@@ -188,7 +216,7 @@ func (c *TestCase) validate() error {
 		return nil
 	}
 	if c.Mode != "ai" && c.Mode != "script" {
-		return errors.New("请选择 AI、Playwright 或 YAML 模式")
+		return errors.New("请选择 AI、脚本、YAML 或接口测试模式")
 	}
 	if c.Mode == "script" {
 		if c.Name == "" || (strings.TrimSpace(c.Script) == "" && strings.TrimSpace(c.EgoScript) == "") {
@@ -242,6 +270,9 @@ func (w *Workbench) saveCase(c TestCase, change *LoginChange) (TestCase, error) 
 	c.HasLogin = prev.HasLogin
 	if change != nil {
 		c.HasLogin = !change.Remove
+	}
+	if c.Mode == "api" && c.HasLogin {
+		return TestCase{}, errors.New("请先移除网站账号，再切换为接口测试")
 	}
 	next.Cases[i] = c
 	if err := w.commitLogin(next, prev, c, change); err != nil {

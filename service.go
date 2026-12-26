@@ -25,7 +25,10 @@ const idleTimeout = 60 * time.Second
 
 // Revision 2 adds permission-aware search and invocation-scoped e2e settings.
 // An attached development client can outlive a hot reload of the app.
-const serviceRevision = 2
+// Revision 3 adds saved suites and checked run requests.
+// Revision 4 adds desktop-only HTTP cases and document import.
+// Revision 5 adds atomic desktop case imports.
+const serviceRevision = 5
 
 var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
 
@@ -138,12 +141,15 @@ func runService(root, home string, store keyStore) error {
 }
 
 type localClient struct {
-	direct     *Workbench // in-process test host
-	e2e        bool       // keep invocation-specific model overrides out of a new server
-	legacy     atomic.Bool
-	root, home string
-	mu         sync.Mutex
-	client     *rpc.Client
+	direct        *Workbench // in-process test host
+	e2e           bool       // keep invocation-specific model overrides out of a new server
+	legacy        atomic.Bool
+	preSuites     atomic.Bool
+	preAPI        atomic.Bool
+	preCaseImport atomic.Bool
+	root, home    string
+	mu            sync.Mutex
+	client        *rpc.Client
 }
 
 func (c *localClient) close() {
@@ -171,7 +177,10 @@ func (c *localClient) dial() (*rpc.Client, error) {
 		return nil, errors.New("后台版本不一致，请等待旧服务退出")
 	}
 	_ = conn.SetDeadline(time.Time{})
-	c.legacy.Store(reply.Revision < serviceRevision)
+	c.legacy.Store(reply.Revision < 2)
+	c.preSuites.Store(reply.Revision < 3)
+	c.preAPI.Store(reply.Revision < 4)
+	c.preCaseImport.Store(reply.Revision < 5)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -273,6 +282,21 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	if err != nil {
 		return err
 	}
+	if c.preCaseImport.Load() && op == "importCases" {
+		return errServiceUpgrade
+	}
+	if c.preAPI.Load() {
+		args, _ := in.(desktopArgs)
+		if strings.HasPrefix(op, "api.") || args.Case.Mode == "api" || args.Suite.Browser == "api" || args.Request.Browser == "api" {
+			return errServiceUpgrade
+		}
+	}
+	if c.preSuites.Load() {
+		switch op {
+		case "setTimedSuite", "checkTimedSuites", "suggestRepair", "repairDraft", "previewBackup", "restoreAssets", "saveShared", "deleteShared", "versions", "historyPage", "recentResults", "insights", "runSettings", "videoUsage", "cleanVideos", "saveSuite", "deleteSuite", "saveEnvironment", "deleteEnvironment", "previewRun", "startRun":
+			return errServiceUpgrade
+		}
+	}
 	if c.legacy.Load() {
 		// Never emulate an Agent search via the unrestricted desktop API or
 		// let an older server silently ignore caller-specific model settings.
@@ -350,6 +374,23 @@ func (s *workspaceService) Call(req LocalRequest, res *LocalReply) error {
 }
 
 type desktopArgs struct {
+	CaseBundle              CaseBundle
+	Timed                   TimedSuite
+	Enabled                 bool
+	Backup                  string
+	RestoreSettings         bool
+	APIImport               APIImport
+	APIDebug                APIDebugInput
+	APISecret               APISecretRef
+	Shared                  SharedStep
+	Insights                InsightQuery
+	History                 HistoryQuery
+	RunSettings             RunSettings
+	Before                  int64
+	PassedOnly              bool
+	Suite                   Suite
+	Environment             SiteEnvironment
+	Request                 LaunchRequest
 	ID, BaseID, Key, Action string
 	IDs                     []string
 	Options                 launchOptions
@@ -366,9 +407,71 @@ type desktopArgs struct {
 func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	ctx := context.Background()
 	switch op {
+	case "api.document":
+		return readAPIDocument(ctx, a.ID, a.BaseID)
+	case "api.import":
+		return w.importAPI(a.APIImport)
+	case "importCases":
+		return w.importCases(a.CaseBundle, a.Enabled, a.ID)
+	case "api.secret":
+		return w.apiSecret(a.APISecret, a.Action, a.Key)
+	case "api.target":
+		_, target, err := w.apiDebugTarget(a.APIDebug)
+		return target, err
+	case "api.debug":
+		return w.debugAPI(a.APIDebug)
+	case "api.cancel":
+		w.stopDebugAPI(a.ID)
+		return nil, nil
+	case "setTimedSuite":
+		return nil, w.setTimedSuite(a.Timed, a.Enabled)
+	case "checkTimedSuites":
+		return nil, w.checkTimedSuites(time.Now())
+	case "suggestRepair":
+		return w.suggestRepair(a.ID, a.BaseID)
+	case "repairDraft":
+		return w.repairDraft(a.ID, a.BaseID, a.Key, a.Action)
+	case "previewBackup", "restoreAssets":
+		return w.restoreAssets(a.Backup, a.Key, op == "restoreAssets", a.RestoreSettings)
+	case "saveShared":
+		return w.saveShared(a.Shared)
+	case "deleteShared":
+		return nil, w.deleteShared(a.ID)
+	case "versions":
+		return w.versions(a.ID), nil
+	case "insights":
+		return w.insights(a.Insights)
+	case "historyPage":
+		return w.historyPage(a.History)
+	case "recentResults":
+		return w.recentResults()
+	case "runSettings":
+		return nil, w.saveRunSettings(a.RunSettings)
+	case "videoUsage", "cleanVideos":
+		return w.videos(a.Before, a.PassedOnly, op == "cleanVideos", a.Key)
+	case "saveSuite":
+		return w.saveSuite(a.Suite)
+	case "deleteSuite":
+		return nil, w.removePreset(a.ID, false)
+	case "saveEnvironment":
+		return w.saveEnvironment(a.Environment)
+	case "deleteEnvironment":
+		return nil, w.removePreset(a.ID, true)
+	case "previewRun":
+		return w.preview(a.Request)
+	case "startRun":
+		if a.Request.PreviewKey == "" {
+			return nil, errors.New("请先预览运行条件")
+		}
+		opts, err := w.requestOptions(a.Request)
+		if err != nil {
+			return nil, err
+		}
+		return w.submit(opts)
 	case "library":
 		s := w.Library()
 		s.Drafts = nil
+		s.Versions = nil
 		return s, nil
 	case "current":
 		return w.Current(), nil

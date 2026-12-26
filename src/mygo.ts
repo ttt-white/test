@@ -4,6 +4,112 @@ import { bind } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface APIAssertion {
+  kind: string;
+  path: string;
+  value: string;
+  disabled?: boolean;
+}
+
+export interface APICheck {
+  text: string;
+  passed: boolean;
+  error: string;
+}
+
+export interface APIDebugInput {
+  id: string;
+  case: TestCase;
+  environmentID: string;
+  previewKey: string;
+}
+
+export interface APIDocument {
+  title: string;
+  version: string;
+  baseURL: string;
+  operations: APIOperation[];
+}
+
+export interface APIImport {
+  projectID: string;
+  baseURL: string;
+  operations: APIOperation[];
+}
+
+export interface APIImportResult {
+  added: number;
+  skipped: number;
+  pending: number;
+  firstID: string;
+}
+
+export interface APIOperation {
+  name: string;
+  tag: string;
+  path: string;
+  baseURL?: string;
+  request: APIRequest;
+  issue?: string;
+  pending?: string;
+}
+
+export interface APIParam {
+  in: string;
+  name: string;
+  value: string;
+  required?: boolean;
+  disabled?: boolean;
+}
+
+/** A case carries the authentication scheme, never the credential. */
+export interface APIRequest {
+  method: string;
+  params: APIParam[];
+  body: string;
+  bodyRequired?: boolean;
+  requiredFields?: string[];
+  auth: string;
+  authHeader: string;
+  timeoutMs: number;
+  assertions: APIAssertion[];
+}
+
+export interface APIResponse {
+  stats: APIStats;
+  checks: APICheck[];
+  headers: string;
+  body: string;
+  error: string;
+  failureKind: string;
+}
+
+export interface APISecretRef {
+  projectID: string;
+  origin: string;
+  auth: string;
+  authHeader: string;
+}
+
+/**
+ * APIStats is safe to persist. The response body and headers only exist on
+ * the explicit desktop debug path, outside reports, task snapshots and logs.
+ */
+export interface APIStats {
+  method: string;
+  url: string;
+  status: number;
+  elapsed: number;
+  bytes: number;
+}
+
+export interface APITarget {
+  url: string;
+  method: string;
+  write: boolean;
+  previewKey: string;
+}
+
 export interface AgentSettings {
   enabled: boolean;
   workers: number;
@@ -18,7 +124,37 @@ export interface AuditEntry {
   outcome: string;
 }
 
+export interface BackupPreview {
+  group: string;
+  projects: number;
+  cases: number;
+  suites: number;
+  missing: number;
+  steps: number;
+  environments: number;
+  settings: RunSettings;
+  previewKey: string;
+}
+
+/**
+ * CaseBundle contains just the selected definitions and their dependencies.
+ * File IDs are local references, never IDs to update in the destination.
+ */
+export interface CaseBundle {
+  projects: Project[];
+  cases: TestCase[];
+  sharedSteps: SharedStep[];
+}
+
 export interface CaseResult {
+  api?: APIStats;
+  baseID?: string;
+  origin?: string;
+  sourceOrigin?: string;
+  failedStep?: number;
+  failureKind?: string;
+  tokens?: number;
+  replans?: number;
   projectID?: string;
   version?: string;
   hasLogin?: boolean;
@@ -39,6 +175,13 @@ export interface CaseResult {
   videoStarted: number;
 }
 
+/** Revisions hold editable content only. LoginChange is never persisted here. */
+export interface CaseRevision {
+  at: number;
+  version: string;
+  case: TestCase;
+}
+
 export interface Check {
   name: string;
   passed: boolean;
@@ -47,6 +190,9 @@ export interface Check {
 }
 
 export interface Draft {
+  repairRun?: string;
+  repairCase?: string;
+  advice?: string;
   id: string;
   source: string;
   created: number;
@@ -65,6 +211,7 @@ export interface EnvInfo {
 }
 
 export interface Finding {
+  modelChanged?: boolean;
   caseId: string;
   name: string;
   status: string;
@@ -100,6 +247,80 @@ export interface Frame {
   y: number;
 }
 
+export interface HistoryPage {
+  rows: Run[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface HistoryQuery {
+  offset: number;
+  anchor?: string;
+  baselineFor?: string;
+  testsOnly?: boolean;
+  refresh?: boolean;
+}
+
+export interface InsightPage {
+  rows: InsightRow[];
+  total: number;
+  offset: number;
+  limit: number;
+  summary: InsightRow;
+}
+
+export interface InsightQuery {
+  group: string;
+  days: number;
+  offset: number;
+}
+
+export interface InsightRow {
+  name: string;
+  caseID?: string;
+  runID: string;
+  lastAt: number;
+  origin?: string;
+  version?: string;
+  browser?: string;
+  mode?: string;
+  model?: string;
+  executions: number;
+  failed: number;
+  switches: number;
+  duration: number;
+  tokens: number;
+  metered: number;
+  replans: number;
+}
+
+/**
+ * Keep the latest status and successful script reference for every case even
+ * when the user is browsing a different page. Preserve original case indices.
+ */
+export interface LatestCase {
+  case: CaseResult;
+  scriptRun: string;
+  scriptIndex: number;
+}
+
+/**
+ * LaunchRequest can only select saved content. The backend resolves every
+ * case, login flag, destination and retry snapshot again at submission.
+ */
+export interface LaunchRequest {
+  suiteID?: string;
+  caseIDs?: string[];
+  browser?: string;
+  workers?: number;
+  /** Empty uses the suite default. "original" explicitly opts out of mapping. */
+  environmentID?: string;
+  keepOrigins?: string[];
+  retryID?: string;
+  previewKey?: string;
+}
+
 /**
  * LoginChange is write-only. It is never a field of TestCase, Workspace or Run.
  * Target is the address shown when the credentials were entered, before any
@@ -115,6 +336,23 @@ export interface LoginChange {
 export interface Model {
   id: string;
   family: string;
+}
+
+export interface PreviewCase {
+  unknownOrigin?: boolean;
+  method?: string;
+  write?: boolean;
+  baseID?: string;
+  id: string;
+  name: string;
+  mode: string;
+  url: string;
+  source: string;
+  version: string;
+  login: boolean;
+  usesAI: boolean;
+  changed: boolean;
+  issue?: string;
 }
 
 export interface Project {
@@ -146,6 +384,28 @@ export interface Provider {
   models: Model[];
 }
 
+export interface RecentResults {
+  cases: LatestCase[];
+  suites: Run[];
+  latestID: string;
+  latestWebID?: string;
+  latestAPIID?: string;
+}
+
+/**
+ * The source is always a saved local case. Error text and page evidence are
+ * presented for review, never copied into runnable code by the workbench.
+ */
+export interface RepairSuggestion {
+  case: TestCase;
+  baseVersion: string;
+  browser: string;
+  field: string;
+  advice: string;
+  earlier?: string;
+  changed: boolean;
+}
+
 /**
  * Review is a single workspace transaction. The desktop may edit the content
  * but never the original target, project, version or login configuration.
@@ -156,6 +416,13 @@ export interface ReviewItem {
 }
 
 export interface Run {
+  hasError?: boolean;
+  modelKey?: string;
+  videoPolicy?: string;
+  suiteID?: string;
+  suiteName?: string;
+  environmentID?: string;
+  environmentName?: string;
   source?: string;
   parentID?: string;
   requestHash?: string;
@@ -173,6 +440,26 @@ export interface Run {
   error: string;
   report: boolean;
   replay: boolean;
+}
+
+export interface RunPreview {
+  modelIssue?: string;
+  modelKey?: string;
+  modelChanged?: boolean;
+  cases: PreviewCase[];
+  unmapped: string[];
+  suite: string;
+  environment: string;
+  browser: string;
+  workers: number;
+  model: string;
+  previousModel: string;
+  previewKey: string;
+}
+
+export interface RunSettings {
+  workers: number;
+  video: string;
 }
 
 export interface SearchHit {
@@ -219,13 +506,49 @@ export interface Setup {
   cli: string;
 }
 
+export interface SharedStep {
+  id: string;
+  name: string;
+  kind: string;
+  body: string;
+}
+
+export interface SiteEnvironment {
+  id: string;
+  name: string;
+  mappings: SiteMapping[];
+}
+
+export interface SiteMapping {
+  from: string;
+  to: string;
+}
+
 export interface Step {
+  status?: string;
+  duration?: number;
+  error?: string;
   order?: number;
   at: number;
   text: string;
 }
 
+/**
+ * A suite is an ordered list of references. Moving or editing a case never
+ * changes membership. A missing ID is retained until explicitly removed.
+ */
+export interface Suite {
+  id: string;
+  name: string;
+  caseIDs: string[];
+  browser: string;
+  workers: number;
+  environmentID: string;
+}
+
 export interface TaskBoard {
+  hasTimed?: boolean;
+  notices?: TimedNotice[];
   active: Run[];
   used: number;
   limit: number;
@@ -235,6 +558,8 @@ export interface TaskBoard {
 }
 
 export interface TestCase {
+  api?: APIRequest;
+  data?: string;
   id: string;
   name: string;
   url: string;
@@ -248,7 +573,40 @@ export interface TestCase {
   projectID?: string;
 }
 
+export interface TimedNotice {
+  at: number;
+  text: string;
+  runID?: string;
+}
+
+/**
+ * Desktop-only recurring suite configuration. No background agent, task or
+ * system registration is installed. A window has to be open at the due minute.
+ */
+export interface TimedSuite {
+  suiteID: string;
+  frequency: string;
+  at: string;
+  previewKey: string;
+  lastSlot?: string;
+  paused?: string;
+}
+
+export interface VideoUsage {
+  previewKey: string;
+  files: number;
+  bytes: number;
+  eligible: number;
+  reclaimable: number;
+}
+
 export interface Workspace {
+  timed?: TimedSuite[];
+  versions?: CaseRevision[];
+  sharedSteps?: SharedStep[];
+  video?: string;
+  suites?: Suite[];
+  environments?: SiteEnvironment[];
   agent?: AgentSettings;
   drafts?: Draft[];
   projects: Project[];
@@ -265,39 +623,78 @@ export interface Workspace {
  */
 export const Workbench = {
   audit: bind<[], AuditEntry[]>("Workbench.Audit", () => []),
+  backupAssets: bind<[], boolean>("Workbench.BackupAssets", () => []),
   board: bind<[], TaskBoard>("Workbench.Board", () => []),
+  cancelAPIRequest: bind<[string], void>("Workbench.CancelAPIRequest", (id: string) => [id]),
+  /**
+   * Run recording in the UI process. A fresh, unauthenticated browser owns the
+   * recorder. No saved login data or model configuration is passed to it.
+   */
+  captureActions: bind<[string, string], string>("Workbench.CaptureActions", (id: string, rawURL: string) => [id, rawURL]),
+  caseVersions: bind<[string], CaseRevision[]>("Workbench.CaseVersions", (id: string) => [id]),
   checkEnvironment: bind<[], Check[]>("Workbench.CheckEnvironment", () => []),
   checkMCP: bind<[], string>("Workbench.CheckMCP", () => []),
   checkModel: bind<[Provider, string, Model], Check[]>("Workbench.CheckModel", (p: Provider, key: string, m: Model) => [p, key, m]),
+  checkTimedSuites: bind<[], void>("Workbench.CheckTimedSuites", () => []),
+  cleanVideos: bind<[number, boolean, string], VideoUsage>("Workbench.CleanVideos", (before: number, passedOnly: boolean, previewKey: string) => [before, passedOnly, previewKey]),
   configure: bind<[AgentSettings], void>("Workbench.Configure", (settings: AgentSettings) => [settings]),
   current: bind<[], Run | null>("Workbench.Current", () => []),
   deleteCase: bind<[string], void>("Workbench.DeleteCase", (id: string) => [id]),
+  deleteEnvironment: bind<[string], void>("Workbench.DeleteEnvironment", (id: string) => [id]),
   deleteProject: bind<[string], void>("Workbench.DeleteProject", (id: string) => [id]),
   deleteProvider: bind<[string], void>("Workbench.DeleteProvider", (id: string) => [id]),
+  deleteSharedStep: bind<[string], void>("Workbench.DeleteSharedStep", (id: string) => [id]),
+  deleteSuite: bind<[string], void>("Workbench.DeleteSuite", (id: string) => [id]),
   detectProtocol: bind<[Provider, string, string], Check[]>("Workbench.DetectProtocol", (p: Provider, key: string, modelID: string) => [p, key, modelID]),
   diagnose: bind<[string, string], Finding[]>("Workbench.Diagnose", (id: string, baseID: string) => [id, baseID]),
   drafts: bind<[], Draft[]>("Workbench.Drafts", () => []),
+  endCapture: bind<[string], void>("Workbench.EndCapture", (id: string) => [id]),
   environment: bind<[], EnvInfo>("Workbench.Environment", () => []),
+  /** The same encoder prepares the file for a browser download and a native save. */
+  exportCases: bind<[string, string], boolean>("Workbench.ExportCases", (format: string, content: string) => [format, content]),
+  exportReport: bind<[string, string], boolean>("Workbench.ExportReport", (id: string, format: string) => [id, format]),
   exportYAML: bind<[string, string], boolean>("Workbench.ExportYAML", (name: string, source: string) => [name, source]),
   fetchModels: bind<[Provider, string], string[]>("Workbench.FetchModels", (p: Provider, key: string) => [p, key]),
   frameImage: bind<[string, string], string>("Workbench.FrameImage", (id: string, image: string) => [id, image]),
   generatedScript: bind<[string, number], string>("Workbench.GeneratedScript", (id: string, index: number) => [id, index]),
   history: bind<[], Run[]>("Workbench.History", () => []),
+  historyPage: bind<[HistoryQuery], HistoryPage>("Workbench.HistoryPage", (q: HistoryQuery) => [q]),
+  importAPICases: bind<[APIImport], APIImportResult>("Workbench.ImportAPICases", (input: APIImport) => [input]),
+  importCases: bind<[CaseBundle, boolean, string], string>("Workbench.ImportCases", (bundle: CaseBundle, separate: boolean, projectID: string) => [bundle, separate, projectID]),
   initializeLimit: bind<[number], void>("Workbench.InitializeLimit", (workers: number) => [workers]),
+  insights: bind<[InsightQuery], InsightPage>("Workbench.Insights", (q: InsightQuery) => [q]),
   library: bind<[], Workspace>("Workbench.Library", () => []),
+  manageAPISecret: bind<[APISecretRef, string, string], boolean>("Workbench.ManageAPISecret", (ref: APISecretRef, action: string, value: string) => [ref, action, value]),
   mediaURL: bind<[string, string, number], string>("Workbench.MediaURL", (id: string, kind: string, index: number) => [id, kind, index]),
   moveCases: bind<[string[], string], void>("Workbench.MoveCases", (ids: string[], projectID: string) => [ids, projectID]),
+  previewAPIDocument: bind<[string, string], APIDocument>("Workbench.PreviewAPIDocument", (source: string, raw: string) => [source, raw]),
+  previewAPIRequest: bind<[APIDebugInput], APITarget>("Workbench.PreviewAPIRequest", (input: APIDebugInput) => [input]),
+  previewBackup: bind<[string], BackupPreview>("Workbench.PreviewBackup", (source: string) => [source]),
+  previewRun: bind<[LaunchRequest], RunPreview>("Workbench.PreviewRun", (in_: LaunchRequest) => [in_]),
+  recentResults: bind<[], RecentResults>("Workbench.RecentResults", () => []),
+  repairDraft: bind<[string, string, string, string], Draft>("Workbench.RepairDraft", (runID: string, caseID: string, version: string, body: string) => [runID, caseID, version, body]),
   replay: bind<[string], Frame[]>("Workbench.Replay", (id: string) => [id]),
+  restoreAssets: bind<[string, string, boolean], BackupPreview>("Workbench.RestoreAssets", (source: string, previewKey: string, settings: boolean) => [source, previewKey, settings]),
   retryFailed: bind<[string], Run>("Workbench.RetryFailed", (id: string) => [id]),
   review: bind<[ReviewItem[], string], void>("Workbench.Review", (items: ReviewItem[], action: string) => [items, action]),
+  runDetail: bind<[string], Run>("Workbench.RunDetail", (id: string) => [id]),
   saveCase: bind<[TestCase], TestCase>("Workbench.SaveCase", (c: TestCase) => [c]),
   saveCaseWithLogin: bind<[TestCase, LoginChange], TestCase>("Workbench.SaveCaseWithLogin", (c: TestCase, change: LoginChange) => [c, change]),
+  saveEnvironment: bind<[SiteEnvironment], SiteEnvironment>("Workbench.SaveEnvironment", (row: SiteEnvironment) => [row]),
   saveProject: bind<[Project, string], Project>("Workbench.SaveProject", (p: Project, wrapID: string) => [p, wrapID]),
   saveProvider: bind<[Provider, string], Provider>("Workbench.SaveProvider", (p: Provider, key: string) => [p, key]),
+  saveRunSettings: bind<[RunSettings], void>("Workbench.SaveRunSettings", (settings: RunSettings) => [settings]),
+  saveSharedStep: bind<[SharedStep], SharedStep>("Workbench.SaveSharedStep", (row: SharedStep) => [row]),
+  saveSuite: bind<[Suite], Suite>("Workbench.SaveSuite", (row: Suite) => [row]),
   screenshot: bind<[string, number], string>("Workbench.Screenshot", (id: string, index: number) => [id, index]),
   search: bind<[SearchQuery], SearchPage>("Workbench.Search", (query: SearchQuery) => [query]),
   selectModel: bind<[string], void>("Workbench.SelectModel", (ref: string) => [ref]),
+  sendAPIRequest: bind<[APIDebugInput], APIResponse>("Workbench.SendAPIRequest", (input: APIDebugInput) => [input]),
+  setTimedSuite: bind<[TimedSuite, boolean], void>("Workbench.SetTimedSuite", (config: TimedSuite, enabled: boolean) => [config, enabled]),
   setup: bind<[], Setup>("Workbench.Setup", () => []),
   start: bind<[string[], string, boolean, number], Run>("Workbench.Start", (ids: string[], browser: string, smoke: boolean, workers: number) => [ids, browser, smoke, workers]),
+  startRun: bind<[LaunchRequest], Run>("Workbench.StartRun", (in_: LaunchRequest) => [in_]),
   stopRun: bind<[string], void>("Workbench.StopRun", (id: string) => [id]),
+  suggestRepair: bind<[string, string], RepairSuggestion>("Workbench.SuggestRepair", (runID: string, caseID: string) => [runID, caseID]),
+  videoUsage: bind<[number, boolean], VideoUsage>("Workbench.VideoUsage", (before: number, passedOnly: boolean) => [before, passedOnly]),
 } as const;

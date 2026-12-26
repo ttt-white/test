@@ -1,10 +1,28 @@
-import { deleteCase } from '@/desktop'
+import { deleteCase, errorText } from '@/desktop'
+import { newAPI } from '@/lib/api'
 import { workerLimit } from '@/lib/concurrency'
+import { batchResults } from '@/lib/evidence'
 import { projectOptions, projectPath, projectTree, readCollapsed } from '@/lib/projects'
-import type { CaseResult, LoginChange, Project, Run, SearchHit, TestCase, Workspace } from '@/mygo'
-import { ClipboardList, Copy, FilePenLine, FilePlus2, FolderPlus, Globe, Plus, Save, Search, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import type { CaseResult, LatestCase, LoginChange, Project, Run, SearchHit, TestCase, Workspace } from '@/mygo'
+import {
+  Braces,
+  ClipboardList,
+  Copy,
+  Download,
+  FilePenLine,
+  FilePlus2,
+  FolderPlus,
+  Globe,
+  Import,
+  Plus,
+  Save,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { parseYaml } from '../../e2e/yaml'
+import { CaseTools } from './CaseTools'
 import { CaseTree } from './CaseTree'
 import { LoginEditor } from './LoginEditor'
 import { ProjectDialog, type ProjectAction } from './ProjectDialog'
@@ -18,13 +36,26 @@ import { Field, FieldGroup, FieldLabel } from './ui/field'
 import { Input } from './ui/input'
 import { Separator } from './ui/separator'
 
+const APIEditor = lazy(() => import('./APIEditor'))
+const APIImportDialog = lazy(() => import('./APIImportDialog'))
+const CaseFileDialog = lazy(() => import('./CaseFileDialog'))
 interface Props {
+  suites: NonNullable<Workspace['suites']>
+  environments: NonNullable<Workspace['environments']>
+  apiEnvironment: string
+  onAPIEnvironment: (id: string) => void
+  onNotice: (text: string) => void
+  apiOnly: boolean
+  shared: NonNullable<Workspace['sharedSteps']>
   destination?: SearchHit | undefined
   globalLimit: number
   ego: boolean
   workers: number
   onWorkers: (n: number) => void
   projects: Project[]
+  visibleProjects: Project[]
+  otherDraftProject: string
+  copyVersion: ((row: TestCase) => void) | null
   cases: TestCase[]
   draft: TestCase | null
   edit: (c: TestCase | null) => void
@@ -37,6 +68,8 @@ interface Props {
   onCheck: Dispatch<SetStateAction<string[]>>
   current: Run | null
   history: Run[]
+  latest: LatestCase[]
+  onSuite: () => void
   onError: (e: unknown) => void
   onHistory: () => void
   onSmoke: () => void
@@ -77,12 +110,22 @@ function WorkerInput({ workers, onWorkers, busy }: Pick<Props, 'workers' | 'onWo
   )
 }
 export function Cases({
+  suites,
+  environments,
+  apiEnvironment,
+  onAPIEnvironment,
+  onNotice,
+  apiOnly,
+  shared,
   destination,
   globalLimit,
   ego,
   workers,
   onWorkers,
   projects,
+  visibleProjects,
+  otherDraftProject,
+  copyVersion,
   cases,
   draft,
   edit,
@@ -95,21 +138,28 @@ export function Cases({
   onCheck,
   current,
   history,
+  latest,
+  onSuite,
   onError,
   onHistory,
   onSmoke,
   headless,
   busy,
 }: Props) {
+  const [selectedOnly, setSelectedOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [confirm, setConfirm] = useState<'delete' | TestCase | null>(null)
   const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [fileAction, setFileAction] = useState<'import' | 'export'>()
+  const [importProject, setImportProject] = useState<string>()
   const search = useRef<HTMLInputElement>(null)
   const name = useRef<HTMLInputElement>(null)
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
+  const collapsedKey = apiOnly ? 'midscene.api.collapsedProjects' : 'midscene.collapsedProjects'
   const [collapsed, setCollapsed] = useState(() => {
     const path = projectPath(projects, destination?.projectId ?? '')
-    return readCollapsed().filter((id) => !path.some((p) => p.id === id))
+    return readCollapsed(collapsedKey).filter((id) => !path.some((p) => p.id === id))
   })
   const effectiveWorkers = Math.min(workers, globalLimit)
   useEffect(() => {
@@ -121,14 +171,23 @@ export function Cases({
     row?.querySelector<HTMLButtonElement>('.project-toggle,.case-link')?.focus({ preventScroll: true })
   }, [destination])
   const [foldedMatches, setFoldedMatches] = useState<string[]>([])
-  const tree = useMemo(() => projectTree(projects, cases, query), [projects, cases, query])
+  const showSelected = selectedOnly && checked.length > 0
+  const tree = useMemo(() => {
+    const ids = new Set(checked)
+    return showSelected
+      ? projectTree(
+          visibleProjects,
+          cases.filter((c) => ids.has(c.id)),
+        )
+      : projectTree(visibleProjects, cases, query)
+  }, [visibleProjects, cases, query, showSelected, checked])
   const options = useMemo(() => [{ value: 'root', label: '未分组' }, ...projectOptions(projects)], [projects])
   function updateCollapsed(ids: string[]) {
     setCollapsed(ids)
-    localStorage.setItem('midscene.collapsedProjects', JSON.stringify(ids))
+    localStorage.setItem(collapsedKey, JSON.stringify(ids))
   }
   function toggle(id: string) {
-    const searchMode = !!query.trim()
+    const searchMode = !!query.trim() || showSelected
     const old = searchMode ? foldedMatches : collapsed
     const next = old.includes(id) ? old.filter((item) => item !== id) : [...old, id]
     if (searchMode) setFoldedMatches(next)
@@ -137,6 +196,7 @@ export function Cases({
   function reveal(id: string, groups = projects) {
     const path = projectPath(groups, id)
     updateCollapsed(collapsed.filter((item) => !path.some((p) => p.id === item)))
+    setSelectedOnly(false)
     setQuery('')
   }
   const checkedIDs = new Set(checked)
@@ -150,9 +210,18 @@ export function Cases({
   }
   const count = tree.ids.filter((id) => checkedIDs.has(id)).length
   const recent = new Map<string, CaseResult>()
-  for (const run of current ? [current, ...history] : history) {
+  // During execution group rows within one batch before choosing the newest
+  // result. A pinned report can be older than the most recent completed run.
+  for (const run of history) {
     if (run.smoke) continue
-    for (const c of run.cases) if (!recent.has(c.id)) recent.set(c.id, c)
+    for (const [id, result] of batchResults(run.cases)) if (!recent.has(id)) recent.set(id, result)
+  }
+  for (const row of latest) {
+    const id = row.case.baseID || row.case.id
+    if (!recent.has(id)) recent.set(id, row.case)
+  }
+  if (current && !current.smoke) {
+    for (const [id, result] of batchResults(current.cases)) if (!recent.has(id)) recent.set(id, result)
   }
   async function persist(row: TestCase, change = login) {
     if (saving) return
@@ -187,6 +256,7 @@ export function Cases({
     edit(c)
     if (!c.id) {
       onCheck([])
+      setSelectedOnly(false)
       setQuery('')
       requestAnimationFrame(() => name.current?.focus())
     }
@@ -199,6 +269,18 @@ export function Cases({
     }
     open(c)
   }
+  function deletionNotice() {
+    if (!draft?.id) return '尚未保存的内容将被丢弃。'
+    const names = suites.filter((suite) => suite.caseIDs.includes(draft.id)).map((suite) => suite.name)
+    const effects = draft.hasLogin ? '同时移除钥匙串中的网站账号和密码。' : ''
+    const history = effects + '已有的运行记录仍会保留。'
+    if (!names.length) return history
+    const list = names
+      .slice(0, 3)
+      .map((name) => '「' + name + '」')
+      .join('、')
+    return list + (names.length > 3 ? '等 ' : '共 ') + names.length + ' 个套件会出现失效用例，移除失效项后才能运行。' + history
+  }
   async function remove() {
     if (!draft) return
     try {
@@ -206,9 +288,9 @@ export function Cases({
         await deleteCase(draft.id)
         onCheck((v) => v.filter((x) => x !== draft.id))
       }
-      const next = await onRefresh()
+      await onRefresh()
       onLogin(null)
-      edit(next.cases[0] ?? null)
+      edit(null)
     } catch (e) {
       onError(e)
     }
@@ -218,13 +300,40 @@ export function Cases({
     onCheck((old) => (value ? [...new Set([...old, ...ids])] : old.filter((id) => !targets.has(id))))
   }
   const editingProject = projectAction && 'project' in projectAction ? projectAction.project : null
-  const newCase = (id = draft?.projectID || '') => request({ ...fresh, projectID: id })
+  const newCase = (id = draft?.projectID || '') =>
+    request({ ...fresh, projectID: id, ...(apiOnly ? { mode: 'api', api: newAPI() } : {}) })
+  async function afterCaseImport(firstID: string, message: string) {
+    // The write has already succeeded. A failed refresh should never offer
+    // to resubmit the same import, or replace a draft or pending login.
+    try {
+      const data = await onRefresh()
+      // A portable file can mix web and API cases. Only open a newly imported
+      // row from this menu, even when the first row belongs to the other one.
+      const existing = new Set(cases.map((c) => c.id))
+      const first = firstID && data.cases.find((c) => (c.mode === 'api') === apiOnly && !existing.has(c.id))
+      if (first) {
+        reveal(first.projectID || '', data.projects)
+        if (!dirty) {
+          onCheck([])
+          open(first)
+        }
+        requestAnimationFrame(() => {
+          document.querySelector('[data-case="' + CSS.escape(first.id) + '"]')?.scrollIntoView({ block: 'nearest' })
+        })
+      } else if (firstID) {
+        message += apiOnly ? ' · 请在「测试用例」查看' : ' · 请在「接口测试」查看'
+      }
+      onNotice(message + (dirty ? ' · 已保留当前编辑' : ''))
+    } catch (e) {
+      onError(message + '，刷新列表失败，请重新打开工作台。' + errorText(e))
+    }
+  }
   return (
     <main className="workspace-layout">
-      <section className="surface list-panel project-list" aria-label="用例列表">
+      <section className="surface list-panel project-list" aria-label={apiOnly ? '接口列表' : '用例列表'}>
         <div className="list-top">
           <h2>
-            用例 <span className="total-count">{cases.length}</span>
+            {apiOnly ? '接口' : '用例'} <span className="total-count">{cases.length}</span>
           </h2>
           <Button
             size="xs"
@@ -242,15 +351,32 @@ export function Cases({
             新建
           </Button>
         </div>
+        <div className="case-file-actions">
+          {apiOnly && (
+            <Button size="xs" variant="secondary" onClick={() => setImporting(true)} disabled={busy || saving}>
+              <Import data-icon="inline-start" />
+              导入接口
+            </Button>
+          )}
+          <Button size="xs" variant="outline" onClick={() => setFileAction('import')} disabled={busy || saving}>
+            <Upload data-icon="inline-start" />
+            导入用例
+          </Button>
+          <Button size="xs" variant="outline" onClick={() => setFileAction('export')} disabled={busy || saving || !cases.length}>
+            <Download data-icon="inline-start" />
+            导出用例
+          </Button>
+        </div>
         <div className="search-box">
           <Search />
           <Input
             type="search"
             ref={search}
-            value={query}
+            value={showSelected ? '' : query}
             aria-label="搜索用例"
-            placeholder="搜索项目组或用例"
+            placeholder={apiOnly ? '搜索名称、方法或路径' : '搜索名称、网址或步骤'}
             onChange={(e) => {
+              setSelectedOnly(false)
               setQuery(e.target.value)
               setFoldedMatches([])
             }}
@@ -267,7 +393,14 @@ export function Cases({
           />
           <label htmlFor="select-all">全选</label>
           {checked.length > 0 && (
-            <button className="clear-selection" aria-label={`清空已选 (${checked.length})`} onClick={() => onCheck([])}>
+            <button
+              className="clear-selection"
+              aria-label={`清空已选 (${checked.length})`}
+              onClick={() => {
+                setSelectedOnly(false)
+                onCheck([])
+              }}
+            >
               清空
             </button>
           )}
@@ -280,16 +413,36 @@ export function Cases({
               移动
             </button>
           )}
-          <WorkerInput key={ego ? 'ego' : 'chromium'} workers={workers} onWorkers={onWorkers} busy={busy} />
+          <WorkerInput key={apiOnly ? 'api' : ego ? 'ego' : 'chromium'} workers={workers} onWorkers={onWorkers} busy={busy} />
         </div>
+        {!!checked.length && (
+          <div className="selection-summary">
+            <Button
+              variant="ghost"
+              size="xs"
+              aria-pressed={showSelected}
+              onClick={() => {
+                setFoldedMatches([])
+                setSelectedOnly(!showSelected)
+              }}
+            >
+              {showSelected ? '返回全部用例' : '查看全部已选'} · {checked.length}
+            </Button>
+            {checked.length > count && <span>隐藏 {checked.length - count}</span>}
+            <Button variant="outline" size="xs" disabled={busy || saving} onClick={onSuite}>
+              保存为套件
+            </Button>
+          </div>
+        )}
         <div className="case-rows project-tree">
           <CaseTree
+            apiOnly={apiOnly}
             root={tree}
             recent={recent}
             current={draft?.id}
             checked={checkedIDs}
             select={select}
-            collapsed={query.trim() ? foldedMatches : collapsed}
+            collapsed={query.trim() || showSelected ? foldedMatches : collapsed}
             toggle={toggle}
             request={request}
             newCase={newCase}
@@ -300,11 +453,11 @@ export function Cases({
           {!tree.children.length && !tree.cases.length && (
             <Empty>
               <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <ClipboardList />
-                </EmptyMedia>
-                <EmptyTitle>{query ? '没有匹配的用例' : '暂无用例'}</EmptyTitle>
-                <EmptyDescription>{query ? '试试其他名称或网址' : '点击新建添加测试用例'}</EmptyDescription>
+                <EmptyMedia variant="icon">{apiOnly ? <Braces /> : <ClipboardList />}</EmptyMedia>
+                <EmptyTitle>{query ? '没有匹配的用例' : apiOnly ? '暂无接口' : '暂无用例'}</EmptyTitle>
+                <EmptyDescription>
+                  {query ? '试试其他名称或网址' : apiOnly ? '新建请求或导入接口文档' : '新建或从文件导入测试用例'}
+                </EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
@@ -316,7 +469,7 @@ export function Cases({
                 ? '已选 1 条 · 单条运行'
                 : `已选 ${checked.length} 条 · ${effectiveWorkers > 1 ? `最多并行 ${Math.min(effectiveWorkers, checked.length)} 条` : '顺序执行'}`
               : '未勾选时运行当前用例'}
-            {workers > globalLimit && <small className="worker-cap">全局上限 {globalLimit} 条，可在 Agent 接入中调整</small>}
+            {workers > globalLimit && <small className="worker-cap">全局上限 {globalLimit} 条，可在运行设置中调整</small>}
           </span>
         </div>
       </section>
@@ -326,7 +479,7 @@ export function Cases({
             <div className="panel-heading">
               <h2>
                 <FilePenLine />
-                {draft.id ? '用例详情' : '新建用例'}
+                {apiOnly ? (draft.id ? '接口详情' : '新建接口') : draft.id ? '用例详情' : '新建用例'}
                 {dirty ? <span className="unsaved">未保存</span> : <Status status={recent.get(draft.id)?.status ?? 'idle'} />}
               </h2>
               <div className="action-group">
@@ -359,7 +512,7 @@ export function Cases({
               </div>
             </div>
             <FieldGroup className="case-form" key={draft.id}>
-              <div className="case-meta">
+              <div className={draft.mode === 'api' ? 'api-meta' : 'case-meta'}>
                 <Field>
                   <div className="case-target-title project-field">
                     <FieldLabel htmlFor="case-name">用例名称</FieldLabel>
@@ -379,56 +532,116 @@ export function Cases({
                     onChange={(e) => edit({ ...draft, name: e.target.value })}
                   />
                 </Field>
-                <Field>
-                  <div className="case-target-title">
-                    <FieldLabel htmlFor="case-url">目标网址{yamlTarget && <span>YAML</span>}</FieldLabel>
-                    <LoginEditor
-                      url={yamlTarget || draft.url}
-                      savedURL={cases.find((c) => c.id === draft.id && c.hasLogin)?.url ?? ''}
-                      change={login}
-                      onChange={onLogin}
-                      disabled={saving || busy}
-                    />
-                  </div>
-                  <div className="url-input">
-                    <Globe />
-                    <Input
-                      id="case-url"
-                      type="url"
-                      spellCheck={false}
-                      placeholder="https://example.com"
-                      readOnly={!!yamlTarget}
-                      value={yamlTarget || draft.url}
-                      onChange={(e) => edit({ ...draft, url: e.target.value })}
-                    />
-                  </div>
-                </Field>
+                {draft.mode !== 'api' && (
+                  <Field>
+                    <div className="case-target-title">
+                      <FieldLabel htmlFor="case-url">目标网址{yamlTarget && <span>YAML</span>}</FieldLabel>
+                      <LoginEditor
+                        url={yamlTarget || draft.url}
+                        savedURL={cases.find((c) => c.id === draft.id && c.hasLogin)?.url ?? ''}
+                        change={login}
+                        onChange={onLogin}
+                        disabled={saving || busy}
+                      />
+                    </div>
+                    <div className="url-input">
+                      <Globe />
+                      <Input
+                        id="case-url"
+                        type="url"
+                        spellCheck={false}
+                        placeholder="https://example.com"
+                        readOnly={!!yamlTarget}
+                        value={yamlTarget || draft.url}
+                        onChange={(e) => edit({ ...draft, url: e.target.value })}
+                      />
+                    </div>
+                  </Field>
+                )}
               </div>
-              <StepEditor
-                ego={ego}
+              <CaseTools
+                copyVersion={copyVersion}
+                loginPending={!!login}
                 draft={draft}
                 edit={edit}
-                runs={current ? [current, ...history] : history}
-                onError={onError}
+                shared={shared}
+                refresh={onRefresh}
+                ego={ego}
+                busy={busy || saving}
               />
+              {apiOnly ? (
+                <Suspense fallback={null}>
+                  <APIEditor
+                    draft={draft}
+                    edit={edit}
+                    request={draft.api ?? newAPI()}
+                    environments={environments}
+                    environment={apiEnvironment}
+                    setEnvironment={onAPIEnvironment}
+                    busy={busy || saving}
+                  />
+                </Suspense>
+              ) : (
+                <StepEditor
+                  ego={ego}
+                  draft={draft}
+                  edit={edit}
+                  latest={latest.find((r) => (r.case.baseID || r.case.id) === draft.id)}
+                  onError={onError}
+                />
+              )}
             </FieldGroup>
           </section>
         ) : (
           <section className="surface">
             <Empty>
               <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <FilePlus2 />
-                </EmptyMedia>
-                <EmptyTitle>创建第一条用例</EmptyTitle>
-                <EmptyDescription>输入网址、操作步骤和预期结果即可开始。</EmptyDescription>
+                <EmptyMedia variant="icon">{apiOnly ? <Braces /> : <FilePlus2 />}</EmptyMedia>
+                <EmptyTitle>{apiOnly ? '创建第一个接口' : '创建第一条用例'}</EmptyTitle>
+                <EmptyDescription>
+                  {apiOnly
+                    ? '手动填写请求地址和参数，或从 OpenAPI、Swagger 文档批量导入。'
+                    : '输入网址、操作步骤和预期结果即可开始。'}
+                </EmptyDescription>
               </EmptyHeader>
-              <Button onClick={() => newCase()}>新建用例</Button>
+              <Button onClick={() => newCase()}>{apiOnly ? '新建接口' : '新建用例'}</Button>
             </Empty>
           </section>
         )}
-        <Results key={current?.id} run={current} onHistory={onHistory} onSmoke={onSmoke} headless={headless} />
+        <Results api={apiOnly} key={current?.id} run={current} onHistory={onHistory} onSmoke={onSmoke} headless={headless} />
       </div>
+      {fileAction && (
+        <Suspense fallback={null}>
+          <CaseFileDialog
+            action={fileAction}
+            apiOnly={apiOnly}
+            source={{ cases, projects, sharedSteps: shared }}
+            currentID={draft?.id || ''}
+            checked={checked}
+            dirty={dirty}
+            onNotice={onNotice}
+            onImported={afterCaseImport}
+            close={() => setFileAction(undefined)}
+          />
+        </Suspense>
+      )}
+      {apiOnly && importing && (
+        <Suspense fallback={null}>
+          <APIImportDialog
+            projects={projects}
+            projectID={
+              importProject !== undefined && (!importProject || projects.some((p) => p.id === importProject))
+                ? importProject
+                : draft?.projectID || ''
+            }
+            close={() => setImporting(false)}
+            onImport={({ firstID, added, skipped, pending }, project) => {
+              setImportProject(project)
+              return afterCaseImport(firstID, `已导入 ${added} 个接口 · 跳过 ${skipped} 个 · 待补充 ${pending} 个`)
+            }}
+          />
+        </Suspense>
+      )}
       {projectAction && (
         <ProjectDialog
           key={projectAction.type}
@@ -439,6 +652,7 @@ export function Cases({
           canDelete={
             !!editingProject &&
             editingProject.id !== draft?.projectID &&
+            editingProject.id !== otherDraftProject &&
             !projects.some((p) => p.parentID === editingProject.id) &&
             !cases.some((c) => c.projectID === editingProject.id)
           }
@@ -458,13 +672,7 @@ export function Cases({
       {confirm && (
         <Confirm
           title={confirm === 'delete' ? (draft?.id ? '删除此用例？' : '放弃新建用例？') : '放弃未保存的更改？'}
-          description={
-            confirm === 'delete'
-              ? draft?.hasLogin
-                ? '同时移除钥匙串中的网站账号和密码。已有的运行记录仍会保留。'
-                : '移除当前用例后，已有的运行记录仍会保留。'
-              : '切换用例将丢失当前修改。'
-          }
+          description={confirm === 'delete' ? deletionNotice() : '切换用例将丢失当前修改。'}
           action={confirm === 'delete' ? '确认移除' : '放弃并切换'}
           onClose={() => setConfirm(null)}
           onConfirm={() => {

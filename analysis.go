@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,12 +10,14 @@ import (
 )
 
 type TaskBoard struct {
-	Active      []Run  `json:"active"`
-	Used        int    `json:"used"`
-	Limit       int    `json:"limit"`
-	Connections int64  `json:"connections"`
-	Revision    uint64 `json:"revision"`
-	Pending     int    `json:"pending"`
+	HasTimed    bool          `json:"hasTimed,omitempty"`
+	Notices     []TimedNotice `json:"notices,omitempty"`
+	Active      []Run         `json:"active"`
+	Used        int           `json:"used"`
+	Limit       int           `json:"limit"`
+	Connections int64         `json:"connections"`
+	Revision    uint64        `json:"revision"`
+	Pending     int           `json:"pending"`
 }
 
 func (w *Workbench) board() TaskBoard {
@@ -29,7 +30,7 @@ func (w *Workbench) board() TaskBoard {
 	}
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
-	b := TaskBoard{Active: []Run{}, Used: w.slots.used, Limit: w.slots.limit, Connections: w.clients.Load(), Revision: w.revision.Load(), Pending: pending}
+	b := TaskBoard{HasTimed: slices.ContainsFunc(s.Timed, func(x TimedSuite) bool { return x.Paused == "" }), Notices: slices.Clone(w.timedNotices), Active: []Run{}, Used: w.slots.used, Limit: w.slots.limit, Connections: w.clients.Load(), Revision: w.revision.Load(), Pending: pending}
 	for i := len(w.tasks) - 1; i >= 0; i-- {
 		b.Active = append(b.Active, w.tasks[i].run.snapshot())
 	}
@@ -47,11 +48,8 @@ func (w *Workbench) findRun(id string) (Run, error) {
 	w.runMu.Unlock()
 	if filepath.IsLocal(id) && filepath.Base(id) == id && id != "." {
 		dir := filepath.Join(w.home, "runs", id)
-		file := filepath.Join(dir, "result.json")
-		if st, err := os.Lstat(dir); err == nil && st.IsDir() && fileExists(file) {
-			b, err := os.ReadFile(file)
-			var r Run
-			if err == nil && json.Unmarshal(b, &r) == nil && r.ID == id {
+		if st, err := os.Lstat(dir); err == nil && st.IsDir() {
+			if r, ok := readHistoryRow(dir, false); ok {
 				return r, nil
 			}
 		}
@@ -60,12 +58,18 @@ func (w *Workbench) findRun(id string) (Run, error) {
 }
 func (w *Workbench) allRuns() ([]Run, error) {
 	active := w.board().Active
-	history, err := w.History()
+	history, err := w.summaries()
 	if err != nil {
 		return nil, err
 	}
+	// A batch may finish while the index is being loaded. Compare only
+	// against the live IDs, not every historical row appended so far.
+	live := make(map[string]bool, len(active))
+	for _, r := range active {
+		live[r.ID] = true
+	}
 	for _, r := range history {
-		if !slices.ContainsFunc(active, func(x Run) bool { return x.ID == r.ID }) {
+		if !live[r.ID] {
 			active = append(active, r)
 		}
 	}
@@ -74,23 +78,32 @@ func (w *Workbench) allRuns() ([]Run, error) {
 }
 func complete(r Run) bool { return r.Status != "running" && r.Status != "stopping" }
 func (w *Workbench) retryOptions(r Run, source string) (launchOptions, error) {
+	return w.retrySelection(r, source, nil)
+}
+func (w *Workbench) retrySelection(r Run, source string, ids []string) (launchOptions, error) {
 	if !complete(r) || r.Smoke {
 		return launchOptions{}, errors.New("请选择已结束的用例批次")
 	}
 	s := w.Library()
-	opts := launchOptions{Source: source, Browser: r.Browser, Workers: max(1, r.Workers), ParentID: r.ID}
+	opts := launchOptions{SuiteID: r.SuiteID, SuiteName: r.SuiteName, EnvironmentID: r.EnvironmentID, EnvironmentName: r.EnvironmentName, PreviousModel: r.Model, PreviousModelKey: r.ModelKey, RetryCases: map[string]CaseResult{}, Source: source, Browser: r.Browser, Workers: max(1, r.Workers), ParentID: r.ID}
 	for _, result := range r.Cases {
-		if result.Status != "failed" {
+		if result.Status != "failed" || len(ids) > 0 && !slices.Contains(ids, result.ID) {
 			continue
 		}
-		c, ok := s.caseByID(result.ID)
+		c, ok := s.caseByID(result.subject())
 		if !ok {
 			return opts, errors.New("失败用例已删除或来自临时文件，无法重跑")
 		}
 		if agentSource(source) && (c.ProjectID != result.ProjectID || c.Mode != result.Mode) {
 			return opts, errors.New("用例所属项目或模式已更改，请重新查询后运行")
 		}
-		opts.IDs = append(opts.IDs, c.ID)
+		opts.RetryCases[result.ID] = result
+		if !slices.Contains(opts.IDs, c.ID) {
+			opts.IDs = append(opts.IDs, c.ID)
+		}
+	}
+	if len(ids) > 0 && len(opts.RetryCases) != len(ids) {
+		return opts, errors.New("只能选择原批次中失败的用例")
 	}
 	if len(opts.IDs) == 0 {
 		return opts, errors.New("没有可重跑的失败用例")
@@ -99,6 +112,7 @@ func (w *Workbench) retryOptions(r Run, source string) (launchOptions, error) {
 }
 
 type Finding struct {
+	ModelChanged    bool   `json:"modelChanged,omitempty"`
 	CaseID          string `json:"caseId"`
 	Name            string `json:"name"`
 	Status          string `json:"status"`
@@ -120,7 +134,21 @@ func classify(c CaseResult, batchError string) (string, string) {
 	if c.Status != "failed" {
 		return "", ""
 	}
-	msg := strings.ToLower(c.Error + " " + batchError)
+	if c.Mode == "api" {
+		advice := map[string]string{"接口认证": "检查目标环境、项目和钥匙串中的认证配置。", "网络异常": "检查实际站点、网络和 TLS 证书。", "超时": "检查服务响应时间与请求超时设置。", "HTTP 状态": "核对接口地址、请求方法和预期状态码。", "接口断言": "逐项核对响应 JSON 的字段、类型与耗时。", "响应过大": "缩小请求范围，或使用分页获取响应。", "请求配置": "检查接口参数和 JSON 请求体。"}
+		if tip := advice[c.FailureKind]; tip != "" {
+			return c.FailureKind, tip
+		}
+		return "接口请求", "在桌面端查看请求记录和失败步骤。"
+	}
+	msg := strings.ToLower(c.Error)
+	if msg == "" || msg == "测试未正常完成" {
+		msg = strings.ToLower(batchError)
+	}
+	// Recorded phases win over legacy text matching. Ignore unknown codes.
+	if slices.Contains([]string{"登录", "页面加载", "模型", "断言", "定位", "超时", "规划上限", "脚本"}, c.FailureKind) {
+		msg = c.FailureKind
+	}
 	matches := func(words ...string) bool {
 		for _, word := range words {
 			if strings.Contains(msg, word) {
@@ -136,10 +164,10 @@ func classify(c CaseResult, batchError string) (string, string) {
 		return "登录", "检查登录页、账号配置和同源跳转，避免重复提交。"
 	case matches("页面加载", "页面返回 http", "net::err_", "page.goto", "navigation failed"):
 		return "页面加载", "检查目标地址、网络和响应状态。"
-	case matches("模型", "api key", "401", "403", "429", "model ", "openai"):
-		return "模型", "检查模型能力、接口授权和可用额度。"
 	case matches("断言", "expect(", "expected:", "assert", "tobevisible", "tohave"):
 		return "断言", "对照最后一个验证步骤和页面状态，检查预期是否仍然成立。"
+	case matches("模型", "api key", "model ", "openai") && (c.Mode != "script" || c.FailureKind == "模型"):
+		return "模型", "检查模型能力、接口授权和可用额度。"
 	case matches("定位", "locator", "locate", "element not found", "strict mode", "找不到元素"):
 		return "定位", "核对元素名称、选择器和可见时机。"
 	case matches("超时", "timeout", "timed out"):
@@ -150,34 +178,64 @@ func classify(c CaseResult, batchError string) (string, string) {
 		return "未知", "在桌面端检查执行日志和对应回放。"
 	}
 }
+
+// A nil/legacy origin matches only other legacy records. Never guess a
+// historical target from the current editable URL. Positional YAML IDs from
+// old clients cannot identify a file across batches.
+type comparisonKey struct{ id, mode, origin string }
+
+func (c CaseResult) comparison() comparisonKey { return comparisonKey{c.ID, c.Mode, c.Origin} }
+func (c CaseResult) comparable() bool {
+	return c.ID != "" && !strings.HasPrefix(c.ID, "yaml-file-") && (c.Status == "passed" || c.Status == "failed")
+}
+func comparisonIndex(r Run) map[comparisonKey]int {
+	m := make(map[comparisonKey]int, len(r.Cases))
+	for i, c := range r.Cases {
+		m[c.comparison()] = i
+	}
+	return m
+}
 func analyze(target Run, history []Run, baseID string) []Finding {
-	results := make([]Finding, 0, len(target.Cases))
-	for _, c := range target.Cases {
+	results := make([]Finding, len(target.Cases))
+	pending := comparisonIndex(target)
+	for i, c := range target.Cases {
 		f := Finding{CaseID: c.ID, Name: c.Name, Status: c.Status, Duration: c.Duration, Version: c.Version, Change: "首次执行"}
 		f.Failure, f.Advice = classify(c, target.Error)
 		if baseID != "" {
 			f.Change = "无可比记录"
 		}
-		for _, old := range history {
-			if old.ID == target.ID || old.Browser != target.Browser || old.Smoke != target.Smoke || !complete(old) {
+		if c.Status != "failed" && c.Status != "passed" {
+			f.Change = "未完成"
+		}
+		results[i] = f
+	}
+	// Summaries are sorted by descending start time. Visit each old row once,
+	// even when many cases have never passed and require a long search.
+	for _, old := range history {
+		if len(pending) == 0 {
+			break
+		}
+		if old.ID == target.ID || old.Browser != target.Browser || old.Smoke != target.Smoke || !complete(old) {
+			continue
+		}
+		before := old.Started < target.Started
+		if !before && old.ID != baseID {
+			continue
+		}
+		for _, x := range old.Cases {
+			key := x.comparison()
+			i, ok := pending[key]
+			if !ok || !x.comparable() {
 				continue
 			}
-			before := old.Started < target.Started
-			if !before && old.ID != baseID {
-				continue
+			c, f := target.Cases[i], &results[i]
+			if before && f.LastPassedID == "" && x.Status == "passed" {
+				f.LastPassedID = old.ID
+				f.LastPassedAt = old.Started
 			}
-			for _, x := range old.Cases {
-				if x.ID != c.ID || x.Mode != c.Mode || (x.Status != "passed" && x.Status != "failed") {
-					continue
-				}
-				if before && f.LastPassedID == "" && x.Status == "passed" {
-					f.LastPassedID = old.ID
-					f.LastPassedAt = old.Started
-				}
-				if f.PreviousID != "" || baseID != "" && old.ID != baseID {
-					continue
-				}
+			if f.PreviousID == "" && (baseID == "" || old.ID == baseID) {
 				f.PreviousID = old.ID
+				f.ModelChanged = (c.UsesAI || x.UsesAI || c.Mode == "ai") && modelDiffers(target.Model, old.Model, target.ModelKey, old.ModelKey)
 				f.PreviousStatus = x.Status
 				f.PreviousVersion = x.Version
 				f.Delta = c.Duration - x.Duration
@@ -194,13 +252,9 @@ func analyze(target Run, history []Run, baseID string) []Finding {
 				}
 			}
 			if f.PreviousID != "" && f.LastPassedID != "" {
-				break
+				delete(pending, key)
 			}
 		}
-		if c.Status != "failed" && c.Status != "passed" {
-			f.Change = "未完成"
-		}
-		results = append(results, f)
 	}
 	return results
 }
@@ -209,7 +263,7 @@ func (w *Workbench) diagnose(id, baseID string, agent bool) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	history, err := w.History()
+	history, err := w.summaries()
 	if err != nil {
 		return nil, err
 	}

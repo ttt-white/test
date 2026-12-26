@@ -10,6 +10,7 @@ export function configureAgent(agent: Agent, select: (request: SelectRequest) =>
     const { planIndex, planLimit } = data as AiActProgressData
     if (!planIndex || !planLimit) return
     const count = planIndex - 1
+    if (count > 0) test.info().annotations.push({ type: 'workbench:replan' })
     if (count > 0 && (count % 5 === 0 || count === planLimit)) {
       await test.step(
         'AI 重新规划 · ' + count + '/' + planLimit + ' 轮' + (count === planLimit ? '，本次仍未完成将停止该步骤' : ''),

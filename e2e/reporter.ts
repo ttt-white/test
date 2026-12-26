@@ -2,18 +2,18 @@ import type { Reporter, TestCase, TestError, TestResult, TestStep } from '@playw
 import { readFileSync, renameSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { explainFailure } from './failures'
+import { explainFailure, failureKind, type Phase } from './failures'
 
 const inputs: { mode: string }[] = JSON.parse(readFileSync(join(process.env.WB_DIR!, 'input.json'), 'utf8'))
-function describeFailure(error?: TestError) {
+function describeFailure(error?: TestError, phase: Phase = 'unknown') {
   const message = explainFailure(stripVTControlCharacters(error?.message ?? error?.value ?? ''))
   if (message.includes("Executable doesn't exist")) return '未安装 Chromium，请运行 pnpm exec playwright install chromium'
   if (message.includes('net::ERR_')) return '页面加载失败，' + message.match(/net::ERR_[A-Z0-9_]+/)?.[0]
   if (message.includes('页面返回 HTTP')) return message.slice(0, 150)
   const timeout = message.match(/Test timeout of (\d+)ms/)
   if (timeout) return '用例超时，已达到 ' + Number(timeout[1]) / 1000 + ' 秒限制'
-  if (/\b(401|403)\b/.test(message)) return '模型鉴权失败，请检查 API 密钥和权限'
-  if (/\b429\b/.test(message)) return '模型请求受到限制，请检查额度或稍后重试'
+  if (failureKind(phase, message) === '模型' && /\b(401|403)\b/.test(message)) return '模型鉴权失败，请检查 API 密钥和权限'
+  if (failureKind(phase, message) === '模型' && /\b429\b/.test(message)) return '模型请求受到限制，请检查额度或稍后重试'
   const key = process.env.MIDSCENE_MODEL_API_KEY
   const clean = key ? message.replaceAll(key, '[已隐藏]') : message
   return (
@@ -67,7 +67,35 @@ function operation(title: string) {
   return names[title.split(' "')[0]] ?? title.replace(/".*?"/g, '…')
 }
 
+function phaseOf(step: TestStep, mode: string): Phase {
+  if (mode === 'yaml' && step.title.startsWith('YAML · ')) {
+    if (step.title.endsWith(' · javascript')) return 'script'
+    if (step.title.endsWith(' · aiAssert')) return 'ai-assertion'
+    if (step.title.endsWith(' · sleep')) return 'browser'
+  }
+  if (step.category === 'expect') return 'assertion'
+  if (step.category === 'pw:api') return 'browser'
+  if (step.title.startsWith('网站登录 · ')) return 'login'
+  if (/^(使用独立待办列表打开 |打开 )/.test(step.title)) return 'navigation'
+  if (mode === 'script') return 'script'
+  if (step.title.startsWith('验证 · ')) return 'ai-assertion'
+  return mode === 'ai' || mode === 'yaml' ? 'ai' : 'unknown'
+}
+
+type VisibleStep = { index: number; phase: Phase; step: TestStep }
 export default class WorkbenchReporter implements Reporter {
+  private readonly stepNumbers = new WeakMap<TestResult, number>()
+  private readonly visible = new WeakMap<TestStep, VisibleStep>()
+  private readonly failures = new WeakMap<TestResult, VisibleStep[]>()
+  private emitStep(test: TestCase, result: TestResult, text: string, step?: TestStep) {
+    const index = (this.stepNumbers.get(result) ?? 0) + 1
+    this.stepNumbers.set(result, index)
+    if (step) {
+      const mode = inputs[Number(test.title.split(' · ')[0]) - 1]?.mode ?? ''
+      this.visible.set(step, { index, phase: phaseOf(step, mode), step })
+    }
+    send('step', test, { text, at: step?.startTime.getTime() ?? Date.now(), status: step ? 'running' : 'passed' })
+  }
   // If the owning service dies, stop the runner as well as its workers. Never
   // retry a case whose last action may already have reached the site.
   onBegin() {
@@ -84,20 +112,37 @@ export default class WorkbenchReporter implements Reporter {
     const egoSpace = process.env.WB_BROWSER === 'ego' ? result.parallelIndex + 1 : undefined
 
     if (process.env.WB_HEADLESS !== 'true')
-      send('step', test, {
-        text: egoSpace
+      this.emitStep(
+        test,
+        result,
+        egoSpace
           ? 'ego lite · 空间 ' + egoSpace
           : process.env.WB_BROWSER === 'chrome'
             ? '可视化 · Chrome 稳定版 · 临时配置'
             : '可视化 · Chromium · 临时配置',
-      })
+      )
   }
-  onStepBegin(test: TestCase, _result: TestResult, step: TestStep) {
+  onStepBegin(test: TestCase, result: TestResult, step: TestStep) {
     if (step.parent && !/^(?:原生下拉选择|AI 重新规划) · /.test(step.title)) return
     const index = Number(test.title.split(' · ')[0]) - 1
-    if (step.category === 'test.step') send('step', test, { text: step.title })
+    if (step.category === 'test.step') this.emitStep(test, result, step.title, step)
     else if (inputs[index]?.mode === 'script' && ['pw:api', 'expect'].includes(step.category))
-      send('step', test, { text: operation(step.title) })
+      this.emitStep(test, result, operation(step.title), step)
+  }
+  onStepEnd(test: TestCase, result: TestResult, step: TestStep) {
+    const visible = this.visible.get(step)
+    if (!visible) return
+    if (step.error) {
+      const errors = this.failures.get(result) ?? []
+      errors.push(visible)
+      this.failures.set(result, errors)
+    }
+    send('stepEnd', test, {
+      step: visible.index,
+      status: step.error ? 'failed' : 'passed',
+      duration: step.duration,
+      text: step.error ? describeFailure(step.error, visible.phase) : '',
+    })
   }
   onTestEnd(test: TestCase, result: TestResult) {
     // Playwright finalizes attachments during fixture teardown, including failures.
@@ -107,17 +152,29 @@ export default class WorkbenchReporter implements Reporter {
       try {
         renameSync(recording, join(process.env.WB_DIR!, `case-${index}.webm`))
       } catch {
-        send('step', test, { text: '录屏保存失败' })
+        this.emitStep(test, result, '录屏保存失败')
       }
     }
     const status =
       result.status === 'passed' ? 'passed' : ['interrupted', 'skipped'].includes(result.status) ? 'canceled' : 'failed'
     const videoStarted = Number(result.annotations.find((a) => a.type === 'workbench:video-start')?.description) || 0
+    // Only link a step whose error reached the test result. A caught exception,
+    // screenshot in finally or unrelated cleanup must not become the failure.
+    const raw = result.error?.message ?? result.error?.value ?? ''
+    const matches = (this.failures.get(result) ?? []).filter(({ step }) => {
+      const message = step.error?.message ?? step.error?.value
+      return message && (message === raw || raw.endsWith(message) || (message.endsWith(raw) && !!raw))
+    })
+    const failed = status === 'failed' && matches.length === 1 ? matches[0] : undefined
+    const phase = failed?.phase ?? 'unknown'
     send('end', test, {
+      step: failed?.index,
+      failureKind: status === 'failed' ? failureKind(phase, raw) : '',
+      replans: result.annotations.filter((a) => a.type === 'workbench:replan').length,
       status,
       duration: result.duration,
       videoStarted,
-      text: status === 'failed' ? describeFailure(result.error) : '',
+      text: status === 'failed' ? describeFailure(result.error, phase) : '',
     })
   }
   onError(error: TestError) {
