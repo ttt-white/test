@@ -29,10 +29,16 @@ func (w *Workbench) ExportYAML(name, source string) (bool, error) {
 
 // Desktop saves and CLI runs share the editor's YAML parser. Parsing runs
 // without model credentials, before Playwright starts or a provider is selected.
+type caseRequirements struct{ model, script bool }
+
 func (w *Workbench) prepareYAML(cases []TestCase) (bool, error) {
+	return w.inspectCases(cases, map[string]caseRequirements{})
+}
+func (w *Workbench) inspectCases(cases []TestCase, requirements map[string]caseRequirements) (bool, error) {
 	var rows []TestCase
 	model := false
 	for _, c := range cases {
+		requirements[c.ID] = caseRequirements{model: c.Mode == "ai", script: c.Mode == "script"}
 		if c.Mode == "yaml" {
 			rows = append(rows, c)
 		} else if c.Mode == "ai" {
@@ -55,7 +61,7 @@ func (w *Workbench) prepareYAML(cases []TestCase) (bool, error) {
 	out, err := cmd.Output()
 	var checked []struct {
 		YAML, URL, Name, Error string
-		Model                  bool
+		Model, Javascript      bool
 	}
 	if err != nil || json.Unmarshal(out, &checked) != nil || len(checked) != len(rows) {
 		return false, errors.New("无法校验 YAML，请检查 Node.js 版本及项目依赖")
@@ -79,6 +85,7 @@ func (w *Workbench) prepareYAML(cases []TestCase) (bool, error) {
 		cases[i].Name = row.Name
 		cases[i].URL = row.URL
 		cases[i].YAML = row.YAML
+		requirements[c.ID] = caseRequirements{model: row.Model, script: row.Javascript}
 		model = model || row.Model
 	}
 	return model, nil

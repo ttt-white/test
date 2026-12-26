@@ -2,6 +2,7 @@
 @import 'tw-animate-css';
 @import '@fontsource-variable/geist';
 @import './workbench.css';
+@import './agent.css';
 
 @custom-variant dark (&:is(.dark *));
 

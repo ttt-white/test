@@ -1,0 +1,416 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/rpc"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// The private socket belongs to a single local macOS user. CLI/MCP have
+// separate, typed client facades. No network or WebView route accepts RPCs.
+const serviceVersion = "midscene-workbench-v1"
+const idleTimeout = 60 * time.Second
+
+type LocalRequest struct {
+	Operation string
+	Params    []byte
+}
+type LocalReply struct {
+	Data    []byte
+	Message string
+	Code    int
+}
+type workspaceService struct{ w *Workbench }
+
+func servicePath(home string) string { return filepath.Join(home, "service.sock") }
+
+// macOS limits Unix socket paths to 104 bytes. Bind in a short private
+// directory and store only the path, never a port or secret, in the workspace.
+func socketAddress(home string) (string, error) {
+	b, err := os.ReadFile(servicePath(home))
+	if err != nil {
+		return "", err
+	}
+	path := string(b)
+	if !strings.HasPrefix(path, "/tmp/midscene-service-") || filepath.Base(path) != "workbench.sock" || filepath.Clean(path) != path {
+		return "", errors.New("后台地址无效")
+	}
+	return path, nil
+}
+func lockFile(home, name string, nonblocking bool) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(home, name), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	flags := syscall.LOCK_EX
+	if nonblocking {
+		flags |= syscall.LOCK_NB
+	}
+	if err = syscall.Flock(int(f.Fd()), flags); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+func runService(root, home string, store keyStore) error {
+	lock, err := lockFile(home, "service.lock", true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	app, err := newWorkbench(root, home, store)
+	if err != nil {
+		return err
+	}
+	defer app.shutdown()
+	dir, err := os.MkdirTemp("/tmp", "midscene-service-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	address := filepath.Join(dir, "workbench.sock")
+	listener, err := net.Listen("unix", address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	if err = os.Chmod(address, 0600); err != nil {
+		return err
+	}
+	if err = app.recoverRuns(); err != nil {
+		return err
+	}
+	server := rpc.NewServer()
+	if err = server.RegisterName("Local", &workspaceService{app}); err != nil {
+		return err
+	}
+	if err = writeAtomic(servicePath(home), []byte(address)); err != nil {
+		return err
+	}
+	defer os.Remove(servicePath(home))
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer cancel()
+	go func() { <-ctx.Done(); _ = listener.Close() }()
+	last := time.Now()
+	for {
+		_ = listener.(*net.UnixListener).SetDeadline(time.Now().Add(time.Second))
+		conn, e := listener.Accept()
+		if ctx.Err() != nil {
+			return nil
+		}
+		if e != nil {
+			if !os.IsTimeout(e) {
+				return e
+			}
+			app.runMu.Lock()
+			busy := len(app.tasks) > 0
+			app.runMu.Unlock()
+			if busy || app.clients.Load() > 0 {
+				last = time.Now()
+			} else if time.Since(last) >= idleTimeout {
+				return nil
+			}
+			continue
+		}
+		last = time.Now()
+		app.clients.Add(1)
+		go func() { defer app.clients.Add(-1); server.ServeConn(conn) }()
+	}
+}
+
+type localClient struct {
+	direct     *Workbench // in-process test host
+	root, home string
+	mu         sync.Mutex
+	client     *rpc.Client
+}
+
+func (c *localClient) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.client != nil {
+		_ = c.client.Close()
+		c.client = nil
+	}
+}
+func (c *localClient) dial() (*rpc.Client, error) {
+	path, err := socketAddress(c.home)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := net.DialTimeout("unix", path, time.Second)
+	if err != nil {
+		return nil, err
+	}
+	client := rpc.NewClient(conn)
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	var reply LocalReply
+	if err = client.Call("Local.Call", LocalRequest{Operation: "ping"}, &reply); err != nil || string(reply.Data) != serviceVersion {
+		_ = client.Close()
+		return nil, errors.New("后台版本不一致，请等待旧服务退出")
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return client, nil
+}
+func (c *localClient) connect() (*rpc.Client, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.client != nil {
+		return c.client, nil
+	}
+	if err := os.MkdirAll(c.home, 0700); err != nil {
+		return nil, err
+	}
+	lock, err := lockFile(c.home, "start.lock", false)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	client, err := c.dial()
+	if err != nil {
+		exe, e := os.Executable()
+		if e != nil {
+			return nil, e
+		}
+		cmd := exec.Command(exe, "workbench-service")
+		cmd.Dir = c.root
+		cmd.Env = append(os.Environ(), "MIDSCENE_WORKBENCH_HOME="+c.home)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err = cmd.Start(); err != nil {
+			return nil, errors.New("后台服务启动失败")
+		}
+		// The child has no terminal or output pipe belonging to this client.
+		// Wait asynchronously so a second starter cannot leave a zombie child.
+		finished := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(finished) }()
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			select {
+			case <-finished:
+				if client, err = c.dial(); err != nil {
+					return nil, errors.New("无法启动工作台后台，请检查本机应用数据目录和工作区文件")
+				}
+			case <-time.After(40 * time.Millisecond):
+				client, err = c.dial()
+			}
+			if err == nil {
+				break
+			}
+		}
+		if err != nil {
+			return nil, errors.New("等待工作台后台连接超时")
+		}
+	}
+	c.client = client
+	return client, nil
+}
+
+type callError struct {
+	code    int
+	message string
+}
+
+func (e *callError) Error() string { return e.message }
+func errorCode(err error) int {
+	var coded *callError
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &coded):
+		return coded.code
+	case errors.Is(err, errPermission):
+		return 3
+	case errors.Is(err, errConflict):
+		return 5
+	default:
+		return 2
+	}
+}
+func (c *localClient) call(ctx context.Context, op string, in, out any) error {
+	data, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	if c.direct != nil {
+		var res LocalReply
+		if err = (&workspaceService{c.direct}).Call(LocalRequest{Operation: op, Params: data}, &res); err != nil {
+			return err
+		}
+		if res.Message != "" {
+			return &callError{res.Code, res.Message}
+		}
+		if out == nil {
+			return nil
+		}
+		return json.Unmarshal(res.Data, out)
+	}
+	client, err := c.connect()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	var reply LocalReply
+	pending := client.Go("Local.Call", LocalRequest{Operation: op, Params: data}, &reply, nil)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case done := <-pending.Done:
+		if done.Error != nil {
+			c.mu.Lock()
+			if c.client == client {
+				_ = client.Close()
+				c.client = nil
+			}
+			c.mu.Unlock()
+			// A submission could already have taken effect. Retrying blindly may
+			// duplicate paid browser actions. The next public call reconnects.
+			return errors.New("工作台连接中断，请重新查询状态，提交时可复用 requestId")
+		}
+	}
+	if reply.Message != "" {
+		return &callError{reply.Code, reply.Message}
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(reply.Data, out)
+}
+func localCall[T any](c *localClient, op string, input any) (T, error) {
+	var out T
+	err := c.call(context.Background(), op, input, &out)
+	return out, err
+}
+func (s *workspaceService) Call(req LocalRequest, res *LocalReply) error {
+	if req.Operation == "ping" {
+		res.Data = []byte(serviceVersion)
+		return nil
+	}
+	var value any
+	var err error
+	switch req.Operation {
+	case "mcp", "cli":
+		var input agentInput
+		if json.Unmarshal(req.Params, &input) != nil {
+			err = errors.New("参数格式无效")
+		} else {
+			value, err = s.w.agent(req.Operation, input)
+		}
+	default:
+		var args desktopArgs
+		if json.Unmarshal(req.Params, &args) != nil {
+			err = errors.New("参数格式无效")
+		} else {
+			value, err = s.w.desktopCall(req.Operation, args)
+		}
+	}
+	if err == nil {
+		res.Data, err = json.Marshal(value)
+	}
+	if err != nil {
+		res.Message = err.Error()
+		res.Code = errorCode(err)
+	}
+	return nil
+}
+
+type desktopArgs struct {
+	ID, BaseID, Key, Action string
+	IDs                     []string
+	Options                 launchOptions
+	Case                    TestCase
+	Provider                Provider
+	Login                   LoginChange
+	Model                   Model
+	Project                 Project
+	Settings                AgentSettings
+	Review                  []ReviewItem
+}
+
+func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
+	ctx := context.Background()
+	switch op {
+	case "library":
+		s := w.Library()
+		s.Drafts = nil
+		return s, nil
+	case "current":
+		return w.Current(), nil
+	case "board":
+		return w.board(), nil
+	case "history":
+		return w.History()
+	case "run":
+		return w.findRun(a.ID)
+	case "start":
+		o := a.Options
+		if !slices.Contains([]string{"desktop", "e2e"}, o.Source) {
+			return nil, errors.New("无效的任务来源")
+		}
+		return w.submit(o)
+	case "stop":
+		return nil, w.StopRun(a.ID)
+	case "retry":
+		r, err := w.findRun(a.ID)
+		if err != nil {
+			return nil, err
+		}
+		o, err := w.retryOptions(r, "desktop")
+		if err != nil {
+			return nil, err
+		}
+		return w.submit(o)
+	case "diagnose":
+		return w.diagnose(a.ID, a.BaseID, false)
+	case "drafts":
+		return append([]Draft{}, w.Library().Drafts...), nil
+	case "review":
+		return nil, w.review(a.Review, a.Action)
+	case "audit":
+		return w.auditEntries(), nil
+	case "configure":
+		return nil, w.configure(a.Settings, false)
+	case "initialize":
+		return nil, w.configure(a.Settings, true)
+	case "saveCase":
+		return w.SaveCase(a.Case)
+	case "saveLogin":
+		return w.SaveCaseWithLogin(a.Case, a.Login)
+	case "deleteCase":
+		return nil, w.DeleteCase(a.ID)
+	case "saveProject":
+		return w.SaveProject(a.Project, a.ID)
+	case "deleteProject":
+		return nil, w.DeleteProject(a.ID)
+	case "moveCases":
+		return nil, w.MoveCases(a.IDs, a.ID)
+	case "saveProvider":
+		return w.SaveProvider(a.Provider, a.Key)
+	case "deleteProvider":
+		return nil, w.DeleteProvider(a.ID)
+	case "selectModel":
+		return nil, w.SelectModel(a.ID)
+	case "environment":
+		return w.Environment(), nil
+	case "checkEnvironment":
+		return w.CheckEnvironment(ctx)
+	case "fetch":
+		return w.FetchModels(ctx, a.Provider, a.Key)
+	case "check":
+		return w.CheckModel(ctx, a.Provider, a.Key, a.Model)
+	case "detect":
+		return w.DetectProtocol(ctx, a.Provider, a.Key, a.ID)
+	}
+	return nil, errors.New("不支持的本机操作")
+}

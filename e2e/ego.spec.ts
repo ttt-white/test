@@ -1,4 +1,5 @@
-import { test } from '@playwright/test'
+import { test } from './scheduled'
+
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { stripTypeScriptTypes } from 'node:module'

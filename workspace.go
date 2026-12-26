@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 )
@@ -50,10 +51,12 @@ type Provider struct {
 }
 
 type Workspace struct {
-	Projects  []Project  `json:"projects"`
-	Cases     []TestCase `json:"cases"`
-	Providers []Provider `json:"providers"`
-	Selected  string     `json:"selected"`
+	Agent     AgentSettings `json:"agent,omitempty"`
+	Drafts    []Draft       `json:"drafts,omitempty"`
+	Projects  []Project     `json:"projects"`
+	Cases     []TestCase    `json:"cases"`
+	Providers []Provider    `json:"providers"`
+	Selected  string        `json:"selected"`
 }
 
 type keyStore interface {
@@ -69,7 +72,13 @@ type Workbench struct {
 	state      Workspace
 	replayMu   sync.Mutex
 	runMu      sync.Mutex
-	active     *task
+	tasks      []*task
+	slots      scheduler
+	requests   sync.Mutex
+	revision   atomic.Uint64
+	clients    atomic.Int64
+	auditMu    sync.Mutex
+	audit      []AuditEntry
 	last       *Run
 	closing    bool
 	media      *http.Server
@@ -115,6 +124,8 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 			w.state.Cases[i].Mode = "ai"
 		}
 	}
+	w.slots.limit = w.state.Agent.limit()
+	w.revision.Store(1)
 	return w, nil
 }
 func (w *Workbench) path() string { return filepath.Join(w.home, "workspace.json") }
@@ -147,6 +158,7 @@ func (w *Workbench) save(next Workspace) error {
 		return fmt.Errorf("保存失败：%w", err)
 	}
 	w.state = next
+	w.revision.Add(1)
 	return nil
 }
 

@@ -9,12 +9,16 @@ import { batchPlan, readWorkerLimits, workerKeys } from '@/lib/concurrency'
 import { projectTree } from '@/lib/projects'
 import { cn } from '@/lib/utils'
 import {
+  Activity,
   ArrowUpRight,
   Boxes,
+  Cable,
+  ChartNoAxesCombined,
   CircleHelp,
   ClipboardList,
   Cpu,
   EyeOff,
+  FilePenLine,
   Globe,
   History,
   Monitor,
@@ -30,13 +34,23 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { isTodoExample } from '../e2e/todo'
 import { parseYaml } from '../e2e/yaml'
 import { defaultEnv, desktop, errorText, library, previewMessage, running, saveCase, setWindowTitle } from './desktop'
-import { Workbench, type LoginChange, type Run, type TestCase, type Workspace } from './mygo'
+import { Workbench, type LoginChange, type Run, type TaskBoard, type TestCase, type Workspace } from './mygo'
 
 const tabs = [
-  { label: '测试用例', icon: ClipboardList },
-  { label: '运行历史', icon: History },
-  { label: '模型配置', icon: Boxes },
-]
+  { label: '测试用例', icon: ClipboardList, id: 'cases' },
+  { label: '任务中心', icon: Activity, id: 'tasks' },
+  { label: '运行历史', icon: History, id: 'history' },
+  { label: '用例草稿', icon: FilePenLine, id: 'drafts' },
+  { label: '测试分析', icon: ChartNoAxesCombined, id: 'analysis' },
+  { label: '模型配置', icon: Boxes, id: 'models' },
+  { label: 'Agent 接入', icon: Cable, id: 'agent' },
+] as const
+type Tab = (typeof tabs)[number]['id']
+const AgentAccess = lazy(() => import('@/components/AgentAccess'))
+const Drafts = lazy(() => import('@/components/Drafts'))
+const TaskCenter = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TaskCenter })))
+const TestAnalysis = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TestAnalysis })))
+const emptyBoard: TaskBoard = { active: [], used: 0, limit: 4, connections: 0, revision: 0, pending: 0 }
 const modes = [
   { value: 'headed', label: '可视化', icon: Monitor },
   { value: 'headless', label: '无头', icon: EyeOff },
@@ -59,7 +73,9 @@ export default function App() {
       (localStorage.getItem('midscene.theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) ===
       'dark',
   )
-  const [tab, setTab] = useState(0)
+  const [tab, setTab] = useState<Tab>('cases')
+  const [board, setBoard] = useState(emptyBoard)
+  const [selectedRun, setSelectedRun] = useState('')
   const [modelsOpened, setModelsOpened] = useState(false)
   const [browser, setBrowser] = useState('headed')
   const ego = browser === 'ego'
@@ -76,7 +92,8 @@ export default function App() {
   const [login, setLogin] = useState<LoginChange | null>(null)
   const [checked, setChecked] = useState<string[]>([])
   const [history, setHistory] = useState<Run[]>([])
-  const [current, setCurrent] = useState<Run | null>(null)
+  const [pinned, setPinned] = useState('')
+  const current = [...board.active, ...history].find((r) => r.id === pinned) ?? board.active[0] ?? history[0] ?? null
   const [starting, setStarting] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
@@ -84,7 +101,7 @@ export default function App() {
   const [missing, setMissing] = useState(false)
   const [notice, setNotice] = useState('')
   const active = current && running(current.status) ? current : null
-  const busy = starting || !!active
+  const busy = starting
   const focused = lib.cases.find((c) => c.id === draft?.id)
   const selectedCases = checked.length
     ? lib.cases.filter((row) => checked.includes(row.id)).map((row) => (draft?.id === row.id ? draft : row))
@@ -92,10 +109,10 @@ export default function App() {
       ? [draft]
       : []
   const scriptsOnly = selectedCases.length > 0 && selectedCases.every(localOnly)
-  const plan = batchPlan(selectedCases.length, limits[engine])
+  const plan = batchPlan(selectedCases.length, Math.min(limits[engine], desktop ? board.limit : Infinity))
   // A restored run may use a different limit. Only explicit edits change preferences.
-  const workers = active ? active.workers || 1 : limits[engine]
-  const egoSpaces = active ? workers : plan.workers
+  const workers = limits[engine]
+  const egoSpaces = plan.workers
   const dirty = Boolean(draft && (login || !focused || JSON.stringify(draft) !== JSON.stringify(focused)))
   const showError = useCallback((e: unknown) => setError(errorText(e)), [])
   const refresh = useCallback(async () => {
@@ -118,15 +135,18 @@ export default function App() {
       library(),
       desktop ? Workbench.environment() : defaultEnv,
       desktop ? Workbench.history() : [],
-      desktop ? Workbench.current() : null,
+      desktop
+        ? Workbench.initializeLimit(Math.max(...Object.values(readWorkerLimits(localStorage)))).then(() => Workbench.board())
+        : emptyBoard,
     ])
-      .then(([data, info, entries, run]) => {
+      .then(([data, info, entries, initial]) => {
         if (canceled) return
         setLib(data)
         setEnv(info)
         setHistory(entries)
         setDraft(data.cases[0] ?? null)
-        setCurrent(run ?? entries[0] ?? null)
+        setBoard(initial)
+        const run = initial.active[0]
         if (run && running(run.status)) {
           setBrowser(run.browser || (run.headless ? 'headless' : 'headed'))
           if (!run.smoke) setChecked(run.cases.map((c) => c.id))
@@ -147,40 +167,67 @@ export default function App() {
     const timer = setTimeout(() => setNotice(''), 2600)
     return () => clearTimeout(timer)
   }, [notice])
-  const activeId = active?.id
   useEffect(() => {
-    if (!activeId) return
+    if (!loaded || !desktop) return
     let canceled = false
     let timer: number
+    let revision = -1
     async function poll() {
+      let delay = 1500
       try {
-        const next = await Workbench.current()
-        if (canceled) return
-        setCurrent(next)
-        if (!running(next?.status)) {
-          await loadHistory()
-          return
+        const next = await Workbench.board()
+        if (revision !== next.revision) {
+          const entries = await Workbench.history()
+          if (!canceled) setHistory(entries)
+          revision = next.revision
         }
+        if (!canceled) setBoard(next)
+        if (next.active.length) delay = 450
       } catch (e) {
         if (!canceled) showError(e)
       }
-      if (!canceled) timer = window.setTimeout(() => void poll(), 400)
+      if (!canceled) timer = window.setTimeout(() => void poll(), delay)
     }
     void poll()
     return () => {
       canceled = true
       clearTimeout(timer)
     }
-  }, [activeId, loadHistory, showError])
-
-  function changeTab(next: number) {
+  }, [loaded, showError])
+  function changeTab(next: Tab) {
     setTab(next)
     setError('')
-    if (next === 1) void loadHistory().catch(showError)
-    if (next === 2) {
-      setModelsOpened(true)
-      void refresh().catch(showError)
-    }
+    if (['history', 'tasks', 'analysis'].includes(next)) void loadHistory().catch(showError)
+    if (next === 'models') setModelsOpened(true)
+    if (next === 'models' || next === 'agent') void refresh().catch(showError)
+  }
+  async function afterReview() {
+    const data = await refresh()
+    if (!dirty) setDraft(data.cases.find((c) => c.id === draft?.id) ?? data.cases[0] ?? null)
+    setError('')
+  }
+  function track(run: Run) {
+    setPinned(run.id)
+    setSelectedRun(run.id)
+    setBoard((old) => ({ ...old, active: [run, ...old.active.filter((r) => r.id !== run.id)] }))
+  }
+  function openRun(id: string, view: Tab) {
+    setSelectedRun(id)
+    changeTab(view)
+  }
+  const taskProps = {
+    board,
+    history,
+    selected: selectedRun,
+    onSelect: setSelectedRun,
+    onError: showError,
+    onNotice: setNotice,
+    onRetry: (run: Run) => {
+      track(run)
+      changeTab('tasks')
+    },
+    onAnalyze: (id: string) => openRun(id, 'analysis'),
+    onTasks: (id: string) => openRun(id, 'tasks'),
   }
   async function chooseModel(ref: string) {
     if (!desktop) return
@@ -238,8 +285,8 @@ export default function App() {
         } else if (row) ids = [row.id]
       }
       const result = await Workbench.start(ids, browser, smoke, smoke ? 1 : plan.workers)
-      setCurrent(result)
-      setTab(0)
+      track(result)
+      setTab('cases')
     } catch (e) {
       showError(e)
     } finally {
@@ -251,26 +298,17 @@ export default function App() {
     ...lib.providers.flatMap((p) => p.models.map((m) => ({ value: `${p.id}:${m.id}`, label: `${p.name} · ${m.id}` }))),
   ]
   const runLabel = checked.length ? plan.label : draft?.mode === 'yaml' ? '运行 YAML' : scriptsOnly ? '运行脚本' : '运行用例'
-  const runButton = busy ? (
-    <Button
-      variant="destructive"
-      className="run-button"
-      disabled={starting || current?.status === 'stopping'}
-      onClick={() => void Workbench.stop().catch(showError)}
-    >
-      {starting ? <Spinner /> : <Square fill="currentColor" data-icon="inline-start" />}
-      {starting ? '启动中' : current?.status === 'stopping' ? '停止中' : '停止运行'}
-    </Button>
-  ) : (
-    <Button className="run-button" onClick={() => void start()} disabled={!loaded || (!draft && !checked.length)}>
-      <Play fill="currentColor" data-icon="inline-start" />
-      {runLabel}
+  const runButton = (
+    <Button className="run-button" onClick={() => void start()} disabled={starting || !loaded || (!draft && !checked.length)}>
+      {starting ? <Spinner /> : <Play fill="currentColor" data-icon="inline-start" />}
+      {starting ? '启动中' : runLabel}
     </Button>
   )
   const smokeButton = (
     <Button
       variant="ghost"
       className="self-check"
+      aria-label="浏览器自检"
       onClick={() => void start(true)}
       disabled={busy}
       title="使用当前浏览器自检，无需 API 密钥"
@@ -290,22 +328,26 @@ export default function App() {
           </div>
           <div className="rail-caption">工作空间</div>
           <nav aria-label="工作空间">
-            {tabs.map(({ label, icon: Icon }, i) => (
+            {tabs.map(({ label, icon: Icon, id }) => (
               <Button
                 key={label}
                 variant="ghost"
                 className="nav-link"
-                aria-current={tab === i ? 'page' : undefined}
-                onClick={() => changeTab(i)}
+                aria-label={label}
+                title={label}
+                aria-current={tab === id ? 'page' : undefined}
+                onClick={() => changeTab(id)}
               >
                 <Icon data-icon="inline-start" />
-                {label}
+                <span>{label}</span>
+                {id === 'tasks' && board.active.length > 0 && <b className="nav-count">{board.active.length}</b>}
+                {id === 'drafts' && board.pending > 0 && <b className="nav-count">{board.pending}</b>}
               </Button>
             ))}
           </nav>
           <div className="rail-foot">
             {smokeButton}
-            <Button variant="ghost" className="help-btn" onClick={() => setHelp(true)}>
+            <Button variant="ghost" className="help-btn" aria-label="使用帮助" onClick={() => setHelp(true)}>
               <CircleHelp data-icon="inline-start" />
               使用帮助
             </Button>
@@ -317,9 +359,9 @@ export default function App() {
         </aside>
         <div className="work-area">
           <header className="toolbar">
-            <h1>{tabs[tab]?.label}</h1>
+            <h1>{tabs.find((item) => item.id === tab)?.label}</h1>
             <div className="tools">
-              {tab === 0 && (
+              {tab === 'cases' && (
                 <>
                   <div className="model-picker">
                     {scriptsOnly ? (
@@ -346,28 +388,36 @@ export default function App() {
                   <Segment label="浏览器模式" options={modes} value={browser} disabled={busy} onChange={setBrowser} />
                 </>
               )}
-              {tab === 1 && (
+              {tab === 'history' && (
                 <Button variant="outline" onClick={() => void loadHistory().catch(showError)}>
                   <RefreshCw data-icon="inline-start" />
                   刷新
                 </Button>
               )}
-              {(tab === 0 || busy) && runButton}
-              {tab === 2 && !busy && <span className="config-hint">密钥保存在本机钥匙串</span>}
+              {tab === 'cases' && active && (
+                <Button
+                  title="停止当前结果区的批次"
+                  variant="destructive"
+                  className="stop-current"
+                  aria-label="停止运行"
+                  disabled={active.status === 'stopping'}
+                  onClick={() => void Workbench.stopRun(active.id).catch(showError)}
+                >
+                  <Square fill="currentColor" />
+                  <span>{active.status === 'stopping' ? '停止中' : '停止运行'}</span>
+                </Button>
+              )}
+              {tab === 'cases' && runButton}
+              {tab === 'tasks' && <span className="config-hint">全局上限 {board.limit} 条 · 在 Agent 接入中调整</span>}
+              {tab === 'models' && !busy && <span className="config-hint">密钥保存在本机钥匙串</span>}
             </div>
           </header>
-          {ego && tab === 0 && (
+          {ego && tab === 'cases' && (
             <div className="ego-note">
               <Globe />
               <span>
                 {egoSpaces > 1 ? (
                   <strong>ego lite · {egoSpaces} 个独立空间并行。 </strong>
-                ) : active ? (
-                  active.cases.length > 1 ? (
-                    '本批次在同一个空间内顺序执行。 '
-                  ) : (
-                    'ego lite · 单空间执行。 '
-                  )
                 ) : workers === 1 ? (
                   '当前为顺序执行，可在「全选」右侧切换为并行。 '
                 ) : (
@@ -391,7 +441,7 @@ export default function App() {
             </div>
           ) : (
             <>
-              {tab === 0 && (
+              {tab === 'cases' && (
                 <Cases
                   workers={workers}
                   onWorkers={setConcurrency}
@@ -407,18 +457,43 @@ export default function App() {
                   checked={checked}
                   onCheck={setChecked}
                   current={current}
-                  history={history}
+                  history={[...board.active, ...history]}
                   onError={showError}
-                  onHistory={() => changeTab(1)}
+                  onHistory={() => changeTab('history')}
                   onSmoke={() => void start(true)}
                   headless={browser === 'headless'}
                   ego={ego}
                   busy={busy}
                 />
               )}
-              {tab === 1 && <HistoryView history={history} current={current} />}
+              {tab === 'history' && (
+                <HistoryView history={history} current={null} onAnalyze={taskProps.onAnalyze} onTasks={taskProps.onTasks} />
+              )}
+              <Suspense
+                fallback={
+                  <div className="loading">
+                    <Spinner />
+                  </div>
+                }
+              >
+                {tab === 'tasks' && <TaskCenter {...taskProps} />}
+                {tab === 'analysis' && <TestAnalysis {...taskProps} />}
+                {tab === 'agent' && (
+                  <AgentAccess library={lib} board={board} onNotice={setNotice} onError={showError} refresh={refresh} />
+                )}
+                {tab === 'drafts' && (
+                  <Drafts
+                    library={lib}
+                    revision={board.revision}
+                    onError={showError}
+                    afterReview={afterReview}
+                    onNotice={setNotice}
+                    dirtyID={dirty && draft ? draft.id : ''}
+                  />
+                )}
+              </Suspense>
               {modelsOpened && (
-                <div hidden={tab !== 2} className="models-host">
+                <div hidden={tab !== 'models'} className="models-host">
                   <Suspense fallback={<Spinner />}>
                     <Models library={lib} env={env} refresh={refresh} select={chooseModel} onNotice={setNotice} />
                   </Suspense>
@@ -481,6 +556,10 @@ export default function App() {
                 切到 YAML 可把中文操作转成任务，或导入本机 .yaml / .yml 文件。AI
                 操作与断言使用当前模型。测试报告中可以查看原版回放和连续录屏。
               </p>
+              <p>
+                任务中心可分别停止批次，关闭窗口后测试继续。Agent 接入可配置共享并行数与项目权限。Agent
+                提交的草稿需要审核后才入库。
+              </p>
               {!desktop && <p>{previewMessage}</p>}
             </div>
             <div className="guide-actions">
@@ -499,7 +578,7 @@ export default function App() {
                 onClick={() => {
                   setMissing(false)
                   setHelp(false)
-                  changeTab(2)
+                  changeTab('models')
                 }}
               >
                 配置模型

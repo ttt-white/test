@@ -4,7 +4,26 @@ import { bind } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AgentSettings {
+  enabled: boolean;
+  workers: number;
+  grants: ProjectGrant[];
+}
+
+export interface AuditEntry {
+  at: number;
+  source: string;
+  operation: string;
+  projects: string[];
+  outcome: string;
+}
+
 export interface CaseResult {
+  projectID?: string;
+  version?: string;
+  hasLogin?: boolean;
+  usesAI?: boolean;
+  usesScript?: boolean;
   id: string;
   name: string;
   egoSpace?: number;
@@ -27,6 +46,15 @@ export interface Check {
   duration: number;
 }
 
+export interface Draft {
+  id: string;
+  source: string;
+  created: number;
+  status: string;
+  baseVersion: string;
+  case: TestCase;
+}
+
 export interface EnvInfo {
   name: string;
   family: string;
@@ -34,6 +62,24 @@ export interface EnvInfo {
   protocol: string;
   ready: boolean;
   message: string;
+}
+
+export interface Finding {
+  caseId: string;
+  name: string;
+  status: string;
+  failure: string;
+  advice: string;
+  change: string;
+  previousId: string;
+  previousStatus: string;
+  lastPassedId: string;
+  lastPassedAt: number;
+  duration: number;
+  delta: number;
+  version: string;
+  previousVersion: string;
+  changed: boolean;
 }
 
 /**
@@ -77,6 +123,19 @@ export interface Project {
   parentID: string;
 }
 
+export interface ProjectGrant {
+  projectId: string;
+  descendants: boolean;
+  read: boolean;
+  run: boolean;
+  draft: boolean;
+  paid: boolean;
+  login: boolean;
+  script: boolean;
+  ego: boolean;
+  screenshot: boolean;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -87,7 +146,20 @@ export interface Provider {
   models: Model[];
 }
 
+/**
+ * Review is a single workspace transaction. The desktop may edit the content
+ * but never the original target, project, version or login configuration.
+ */
+export interface ReviewItem {
+  id: string;
+  case: TestCase;
+}
+
 export interface Run {
+  source?: string;
+  parentID?: string;
+  requestHash?: string;
+  inputHash?: string;
   browser: string;
   workers: number;
   id: string;
@@ -103,9 +175,25 @@ export interface Run {
   replay: boolean;
 }
 
+export interface Setup {
+  codex: string;
+  claude: string;
+  mcp: string;
+  cli: string;
+}
+
 export interface Step {
   at: number;
   text: string;
+}
+
+export interface TaskBoard {
+  active: Run[];
+  used: number;
+  limit: number;
+  connections: number;
+  revision: number;
+  pending: number;
 }
 
 export interface TestCase {
@@ -123,6 +211,8 @@ export interface TestCase {
 }
 
 export interface Workspace {
+  agent?: AgentSettings;
+  drafts?: Draft[];
   projects: Project[];
   cases: TestCase[];
   providers: Provider[];
@@ -131,36 +221,44 @@ export interface Workspace {
 
 // ---- Services ----
 
+/**
+ * Only this explicitly typed facade is bound to the desktop. Dialogs and
+ * media stay in the UI process. All mutable workspace state lives in service.
+ */
 export const Workbench = {
+  audit: bind<[], AuditEntry[]>("Workbench.Audit", () => []),
+  board: bind<[], TaskBoard>("Workbench.Board", () => []),
   checkEnvironment: bind<[], Check[]>("Workbench.CheckEnvironment", () => []),
+  checkMCP: bind<[], string>("Workbench.CheckMCP", () => []),
   checkModel: bind<[Provider, string, Model], Check[]>("Workbench.CheckModel", (p: Provider, key: string, m: Model) => [p, key, m]),
+  configure: bind<[AgentSettings], void>("Workbench.Configure", (settings: AgentSettings) => [settings]),
   current: bind<[], Run | null>("Workbench.Current", () => []),
   deleteCase: bind<[string], void>("Workbench.DeleteCase", (id: string) => [id]),
   deleteProject: bind<[string], void>("Workbench.DeleteProject", (id: string) => [id]),
   deleteProvider: bind<[string], void>("Workbench.DeleteProvider", (id: string) => [id]),
   detectProtocol: bind<[Provider, string, string], Check[]>("Workbench.DetectProtocol", (p: Provider, key: string, modelID: string) => [p, key, modelID]),
+  diagnose: bind<[string, string], Finding[]>("Workbench.Diagnose", (id: string, baseID: string) => [id, baseID]),
+  drafts: bind<[], Draft[]>("Workbench.Drafts", () => []),
   environment: bind<[], EnvInfo>("Workbench.Environment", () => []),
   exportYAML: bind<[string, string], boolean>("Workbench.ExportYAML", (name: string, source: string) => [name, source]),
   fetchModels: bind<[Provider, string], string[]>("Workbench.FetchModels", (p: Provider, key: string) => [p, key]),
   frameImage: bind<[string, string], string>("Workbench.FrameImage", (id: string, image: string) => [id, image]),
   generatedScript: bind<[string, number], string>("Workbench.GeneratedScript", (id: string, index: number) => [id, index]),
   history: bind<[], Run[]>("Workbench.History", () => []),
-  /** Writes replace the affected slice. Readers can safely use their snapshot. */
+  initializeLimit: bind<[number], void>("Workbench.InitializeLimit", (workers: number) => [workers]),
   library: bind<[], Workspace>("Workbench.Library", () => []),
-  /**
-   * Each desktop session has a random loopback address and capability path. Only
-   * these two fixed artifact kinds are reachable. No workspace or RPC is served.
-   */
   mediaURL: bind<[string, string, number], string>("Workbench.MediaURL", (id: string, kind: string, index: number) => [id, kind, index]),
   moveCases: bind<[string[], string], void>("Workbench.MoveCases", (ids: string[], projectID: string) => [ids, projectID]),
   replay: bind<[string], Frame[]>("Workbench.Replay", (id: string) => [id]),
+  retryFailed: bind<[string], Run>("Workbench.RetryFailed", (id: string) => [id]),
+  review: bind<[ReviewItem[], string], void>("Workbench.Review", (items: ReviewItem[], action: string) => [items, action]),
   saveCase: bind<[TestCase], TestCase>("Workbench.SaveCase", (c: TestCase) => [c]),
   saveCaseWithLogin: bind<[TestCase, LoginChange], TestCase>("Workbench.SaveCaseWithLogin", (c: TestCase, change: LoginChange) => [c, change]),
-  /** A new group can wrap an existing group in the same atomic update. */
   saveProject: bind<[Project, string], Project>("Workbench.SaveProject", (p: Project, wrapID: string) => [p, wrapID]),
   saveProvider: bind<[Provider, string], Provider>("Workbench.SaveProvider", (p: Provider, key: string) => [p, key]),
   screenshot: bind<[string, number], string>("Workbench.Screenshot", (id: string, index: number) => [id, index]),
   selectModel: bind<[string], void>("Workbench.SelectModel", (ref: string) => [ref]),
+  setup: bind<[], Setup>("Workbench.Setup", () => []),
   start: bind<[string[], string, boolean, number], Run>("Workbench.Start", (ids: string[], browser: string, smoke: boolean, workers: number) => [ids, browser, smoke, workers]),
-  stop: bind<[], void>("Workbench.Stop", () => []),
+  stopRun: bind<[string], void>("Workbench.StopRun", (id: string) => [id]),
 } as const;

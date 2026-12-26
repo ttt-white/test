@@ -21,6 +21,11 @@ type Step struct {
 	Text string `json:"text"`
 }
 type CaseResult struct {
+	ProjectID    string `json:"projectID,omitempty"`
+	Version      string `json:"version,omitempty"`
+	HasLogin     bool   `json:"hasLogin,omitempty"`
+	UsesAI       bool   `json:"usesAI,omitempty"`
+	UsesScript   bool   `json:"usesScript,omitempty"`
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	EgoSpace     int    `json:"egoSpace,omitempty"`
@@ -36,19 +41,23 @@ type CaseResult struct {
 	VideoStarted int64  `json:"videoStarted"`
 }
 type Run struct {
-	Browser  string       `json:"browser"`
-	Workers  int          `json:"workers"`
-	ID       string       `json:"id"`
-	Started  int64        `json:"started"`
-	Duration int64        `json:"duration"`
-	Status   string       `json:"status"`
-	Smoke    bool         `json:"smoke"`
-	Headless bool         `json:"headless"`
-	Model    string       `json:"model"`
-	Cases    []CaseResult `json:"cases"`
-	Error    string       `json:"error"`
-	Report   bool         `json:"report"`
-	Replay   bool         `json:"replay"`
+	Source      string       `json:"source,omitempty"`
+	ParentID    string       `json:"parentID,omitempty"`
+	RequestHash string       `json:"requestHash,omitempty"`
+	InputHash   string       `json:"inputHash,omitempty"`
+	Browser     string       `json:"browser"`
+	Workers     int          `json:"workers"`
+	ID          string       `json:"id"`
+	Started     int64        `json:"started"`
+	Duration    int64        `json:"duration"`
+	Status      string       `json:"status"`
+	Smoke       bool         `json:"smoke"`
+	Headless    bool         `json:"headless"`
+	Model       string       `json:"model"`
+	Cases       []CaseResult `json:"cases"`
+	Error       string       `json:"error"`
+	Report      bool         `json:"report"`
+	Replay      bool         `json:"replay"`
 }
 
 func (r Run) snapshot() Run {
@@ -60,6 +69,9 @@ func (r Run) snapshot() Run {
 }
 
 type task struct {
+	queue      []*ticket
+	held       map[int]bool
+	logLine    func(string)
 	run        Run
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -80,18 +92,35 @@ type event struct {
 func (w *Workbench) Current() *Run {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
-	if w.active == nil {
+	if len(w.tasks) == 0 {
 		return w.last
 	}
-	r := w.active.run.snapshot()
+	r := w.tasks[len(w.tasks)-1].run.snapshot()
 	return &r
+}
+
+func (w *Workbench) stopLocked(t *task) {
+	t.run.Status = "stopping"
+	t.queue = nil
+	t.cancel()
+}
+
+func (w *Workbench) StopRun(id string) error {
+	w.runMu.Lock()
+	defer w.runMu.Unlock()
+	for _, t := range w.tasks {
+		if t.run.ID == id {
+			w.stopLocked(t)
+			return nil
+		}
+	}
+	return errors.New("此批次已结束或不存在")
 }
 func (w *Workbench) Stop() {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
-	if w.active != nil {
-		w.active.run.Status = "stopping"
-		w.active.cancel()
+	if n := len(w.tasks); n > 0 {
+		w.stopLocked(w.tasks[n-1])
 	}
 }
 func (w *Workbench) shutdown() {
@@ -100,15 +129,33 @@ func (w *Workbench) shutdown() {
 	if w.media != nil {
 		_ = w.media.Close()
 	}
-	t := w.active
+	tasks := slices.Clone(w.tasks)
+	for _, t := range tasks {
+		w.stopLocked(t)
+	}
 	w.runMu.Unlock()
-	if t != nil {
-		w.Stop()
+	for _, t := range tasks {
 		<-t.done
 	}
 }
 func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int) (Run, error) {
-	t, err := w.launch(ids, browser, smoke, workers, "", nil)
+	return w.submit(launchOptions{IDs: ids, Browser: browser, Smoke: smoke, Workers: workers, Source: "desktop"})
+}
+
+// Only trusted local clients can supply temporary overrides. Agent requests
+// always resolve a fresh, authorized snapshot of saved cases on the server.
+type launchOptions struct {
+	IDs                                    []string
+	Browser, Source, Mode, Model, ParentID string
+	Files                                  []TestCase
+	Workers                                int
+	Smoke                                  bool
+	RequestHash, InputHash                 string
+	SmokeProject                           string
+}
+
+func (w *Workbench) submit(opts launchOptions) (Run, error) {
+	t, err := w.launchWith(opts, nil)
 	if err != nil {
 		return Run{}, err
 	}
@@ -143,13 +190,41 @@ func pickCases(library []TestCase, ids []string, smoke bool) ([]TestCase, error)
 	return cases, nil
 }
 func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int, ref string, logLine func(string)) (*task, error) {
+	return w.launchWith(launchOptions{IDs: ids, Browser: browser, Smoke: smoke, Workers: workers, Source: "desktop", Model: ref}, logLine)
+}
+func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task, error) {
 	state := w.Library()
-	cases, err := pickCases(state.Cases, ids, smoke)
+	library := state.Cases
+	if opts.Files != nil {
+		library = opts.Files
+	}
+	if opts.Mode != "" {
+		library = slices.Clone(library)
+		for i := range library {
+			library[i].Mode = opts.Mode
+		}
+	}
+	browser, smoke, workers, ref := opts.Browser, opts.Smoke, opts.Workers, opts.Model
+	cases, err := pickCases(library, opts.IDs, smoke)
 	if err != nil {
 		return nil, err
 	}
+	if smoke {
+		cases[0].ProjectID = opts.SmokeProject
+	}
 	if browser != "headed" && browser != "headless" && browser != "ego" {
 		return nil, errors.New("请使用可视化、无头或 ego lite 浏览器模式")
+	}
+	requirements := make(map[string]caseRequirements)
+	needsModel, err := w.inspectCases(cases, requirements)
+	if err != nil {
+		return nil, err
+	}
+	isAgent := agentSource(opts.Source)
+	if isAgent {
+		if err = state.authorizeCases(cases, requirements, browser, smoke); err != nil {
+			return nil, err
+		}
 	}
 	if browser == "ego" && egoBinary() == "" {
 		return nil, errors.New("未找到 ego-browser，请安装 ego lite 并启用 CLI 后重试")
@@ -169,10 +244,6 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 	}
 	workers = min(workers, len(cases))
 	var model connection
-	needsModel, err := w.prepareYAML(cases)
-	if err != nil {
-		return nil, err
-	}
 	if !smoke && needsModel {
 		if ref == "" {
 			ref = state.Selected
@@ -182,28 +253,38 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 			return nil, err
 		}
 	}
+	// Recheck under the workspace lock after potentially slow provider access.
+	if isAgent {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if err = w.state.authorizeCases(cases, requirements, browser, smoke); err != nil {
+			return nil, err
+		}
+	}
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 	if w.closing {
 		return nil, errors.New("工作台正在关闭")
 	}
-	if w.active != nil {
-		return nil, errors.New("已有任务正在执行")
-	}
-	r := Run{Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
+	workers = min(workers, w.slots.limit)
+	r := Run{Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
 	for _, c := range cases {
-		r.Cases = append(r.Cases, CaseResult{ID: c.ID, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
+		r.Cases = append(r.Cases, CaseResult{ID: c.ID, ProjectID: c.ProjectID, Version: caseVersion(c), HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
 	}
 	dir := filepath.Join(w.home, "runs", r.ID)
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err = writeJSON(filepath.Join(dir, "input.json"), cases); err != nil {
+	if err = writeJSON(filepath.Join(dir, "progress.json"), r); err == nil {
+		err = writeJSON(filepath.Join(dir, "input.json"), cases)
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &task{run: r, cancel: cancel, done: make(chan struct{}), dir: dir}
-	w.active = t
+	t := &task{run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
+	w.tasks = append(w.tasks, t)
 	go func() {
 		err := w.runBatch(ctx, t, cases, model, logLine)
 		// Prepare derived files before taking the state lock. The UI can still
@@ -224,7 +305,8 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 		defer close(t.done)
 		defer cancel()
 		w.finish(t, err, ctx.Err() != nil)
-		w.active = nil
+		w.tasks = slices.DeleteFunc(w.tasks, func(x *task) bool { return x == t })
+		w.revision.Add(1)
 		w.last = &t.run
 	}()
 	return t, nil
@@ -232,6 +314,11 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 
 func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, model connection, logLine func(string)) (err error) {
 	defer os.Remove(filepath.Join(t.dir, "input.json"))
+	path, closeGate, err := w.gate(ctx, t)
+	if err != nil {
+		return err
+	}
+	defer closeGate()
 	var extraEnv []string
 	if t.run.Browser == "ego" {
 		pool := newEgoPool(t.run.ID, t.run.Workers)
@@ -243,6 +330,7 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, mod
 		}
 		extraEnv = append(extraEnv, egoRecordingEnv(ctx, t.run.Workers)...)
 	}
+	extraEnv = append(extraEnv, "WB_SLOTS="+path, fmt.Sprintf("WB_OWNER_PID=%d", os.Getpid()))
 	logins, err := w.openLoginPipe(cases)
 	if err != nil {
 		return err
@@ -255,8 +343,28 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, mod
 }
 
 func (w *Workbench) execute(ctx context.Context, t *task, model connection, extraEnv []string, logins *loginPipe, logLine func(string)) error {
-	deadline, cancel := context.WithTimeout(ctx, time.Duration(len(t.run.Cases))*210*time.Second+45*time.Second)
-	defer cancel()
+	deadline, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	// Keep a process watchdog, but suspend its budget when every worker is queued.
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		remaining := 210*len(t.run.Cases) + 45
+		for remaining > 0 {
+			select {
+			case <-deadline.Done():
+				return
+			case <-ticker.C:
+				w.runMu.Lock()
+				queued := len(t.queue) > 0 && len(t.held) == 0
+				w.runMu.Unlock()
+				if !queued {
+					remaining--
+				}
+			}
+		}
+		cancel(context.DeadlineExceeded)
+	}()
 	cfg := filepath.Join(w.root, "e2e", "playwright.config.ts")
 	cli := filepath.Join(w.root, "node_modules", "@playwright", "test", "cli.js")
 	if _, err := os.Stat(cli); err != nil {
@@ -264,7 +372,9 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 	}
 	cmd := exec.CommandContext(deadline, nodeBinary(), cli, "test", "--config", cfg)
 	cmd.Dir = w.root
+	w.runMu.Lock()
 	useSDK := slices.ContainsFunc(t.run.Cases, func(c CaseResult) bool { return c.Mode == "ai" || c.Mode == "yaml" })
+	w.runMu.Unlock()
 	cmd.Env = append(model.env(), "WB_DIR="+t.dir, fmt.Sprintf("WB_WORKERS=%d", t.run.Workers), fmt.Sprintf("WB_AI=%t", useSDK), fmt.Sprintf("WB_HEADLESS=%t", t.run.Headless), fmt.Sprintf("WB_SMOKE=%t", t.run.Smoke), "MIDSCENE_RUN_DIR="+filepath.Join(t.dir, "midscene"))
 	cmd.Env = append(cmd.Env, extraEnv...)
 	// Forward only the explicitly supported planning override. Provider settings
@@ -317,17 +427,23 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 		e.Text = logins.redact(e.Index, e.Text)
 		w.runMu.Lock()
 		msg := t.apply(e)
+		if e.Type == "end" || e.Type == "error" {
+			t.checkpoint()
+		}
+		if e.Type == "end" {
+			w.release(t, e.Index)
+		}
 		w.runMu.Unlock()
 		if msg != "" && logLine != nil {
 			logLine(msg)
 		}
 	}
 	if lines.Err() != nil {
-		cancel()
+		cancel(lines.Err())
 	}
 	err = cmd.Wait()
 	close(exited)
-	if errors.Is(deadline.Err(), context.DeadlineExceeded) {
+	if errors.Is(context.Cause(deadline), context.DeadlineExceeded) {
 		return errors.New("测试进程超时，已终止")
 	}
 	if err != nil {
@@ -420,5 +536,7 @@ func (w *Workbench) finish(t *task, err error, canceled bool) {
 	}
 	if err := writeJSON(filepath.Join(t.dir, "result.json"), r); err != nil {
 		r.Error += " 运行记录保存失败"
+	} else {
+		_ = os.Remove(filepath.Join(t.dir, "progress.json"))
 	}
 }

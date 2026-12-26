@@ -22,6 +22,8 @@ func statusName(status string) string {
 		return "失败"
 	case "canceled":
 		return "已停止"
+	case "interrupted":
+		return "已中断"
 	case "running":
 		return "运行中"
 	default:

@@ -13,9 +13,14 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func (w *Workbench) cli(args []string) error {
+	return (&Desktop{client: &localClient{root: w.root, home: w.home, direct: w}}).cli(args)
+}
+func (d *Desktop) cli(args []string) error {
+	var files []TestCase
 	flags := flag.NewFlagSet("pnpm e2e", flag.ContinueOnError)
 	var workers int
 	flags.Func("workers", "同时执行的用例数（正整数，Chromium 默认 1，ego lite 默认 4）", func(value string) error {
@@ -76,7 +81,6 @@ func (w *Workbench) cli(args []string) error {
 		if *smoke || *list || *check || len(ids) > 0 || (*mode != "" && *mode != "yaml") {
 			return errors.New("--yaml 仅可与 --url、--browser、--headless、--model、--workers 或 --mode yaml 搭配")
 		}
-		var files []TestCase
 		for i, path := range yamlFiles {
 			data, err := os.ReadFile(path)
 			if err != nil {
@@ -89,7 +93,6 @@ func (w *Workbench) cli(args []string) error {
 			files = append(files, TestCase{ID: id, Name: filepath.Base(path), Mode: "yaml", URL: *target, YAML: string(data)})
 			ids = append(ids, id)
 		}
-		w.state.Cases = files
 	} else if *target != "" {
 		return errors.New("--url 仅用于 --yaml 文件")
 	}
@@ -100,12 +103,12 @@ func (w *Workbench) cli(args []string) error {
 		if *smoke || *check || *list {
 			return errors.New("--mode 只适用于用例执行")
 		}
-		// The CLI owns this instance. Override its snapshot for this invocation only.
-		for i := range w.state.Cases {
-			w.state.Cases[i].Mode = *mode
-		}
+
 	}
-	s := w.Library()
+	s, err := d.Library()
+	if err != nil {
+		return err
+	}
 	if *list {
 		for _, c := range s.Cases {
 			fmt.Printf("%s  %s  [%s]\n", c.ID, c.Name, c.Mode)
@@ -126,14 +129,19 @@ func (w *Workbench) cli(args []string) error {
 		if ref == "" {
 			ref = s.Selected
 		}
-		c, err := w.resolve(ref)
-		if err != nil {
-			return err
-		}
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		fmt.Printf("正在检测 %s 的模型能力，可能产生费用\n", c.Name)
-		results, err := w.verify(ctx, c)
+		fmt.Println("正在检测模型能力，可能产生费用")
+		var results []Check
+		if ref == "env" {
+			results, err = d.CheckEnvironment(ctx)
+		} else {
+			p, m, e := s.model(ref)
+			if e != nil {
+				return e
+			}
+			results, err = d.CheckModel(ctx, p, "", m)
+		}
 		if err != nil {
 			return err
 		}
@@ -176,32 +184,51 @@ func (w *Workbench) cli(args []string) error {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupts)
-	t, err := w.launch(ids, browserMode, *smoke, workers, *model, func(msg string) { fmt.Println(msg) })
+	r, err := localCall[Run](d.client, "start", desktopArgs{Options: launchOptions{Source: "e2e", IDs: ids, Files: files, Mode: *mode, Model: *model, Browser: browserMode, Smoke: *smoke, Workers: workers}})
 	if err != nil {
 		return err
 	}
-	if t.run.Browser == "ego" && t.run.Workers > 1 {
-		fmt.Printf("ego lite · %d 个独立空间并行，同一站点可能共享登录状态和数据\n", t.run.Workers)
-	} else if t.run.Workers > 1 {
-		fmt.Printf("并行运行 · 最多同时执行 %d 条用例\n", t.run.Workers)
+	if r.Browser == "ego" && r.Workers > 1 {
+		fmt.Printf("ego lite · %d 个独立空间并行，同一站点可能共享登录状态和数据\n", r.Workers)
+	} else if r.Workers > 1 {
+		fmt.Printf("并行运行 · 最多同时执行 %d 条用例\n", r.Workers)
 	}
-	select {
-	case <-interrupts:
-		w.Stop()
-		<-t.done
-	case <-t.done:
+	fmt.Println("批次", r.ID)
+	seen := make(map[string]int)
+	for {
+		for _, c := range r.Cases {
+			for _, step := range c.Steps[seen[c.ID]:] {
+				fmt.Printf("[%s] %s\n", c.Name, step.Text)
+			}
+			seen[c.ID] = len(c.Steps)
+		}
+		if complete(r) {
+			break
+		}
+		select {
+		case <-interrupts:
+			_ = d.StopRun(r.ID)
+		case <-time.After(250 * time.Millisecond):
+		}
+		r, err = localCall[Run](d.client, "run", desktopArgs{ID: r.ID})
+		if err != nil {
+			return err
+		}
 	}
-	r := t.run
+	for _, c := range r.Cases {
+		fmt.Printf("[%s] %s %s\n", c.Name, statusName(c.Status), c.Error)
+	}
+	dir := filepath.Join(d.client.home, "runs", r.ID)
 	counts := map[string]int{}
 	for _, c := range r.Cases {
 		counts[c.Status]++
 	}
 	fmt.Printf("通过 %d · 失败 %d · 停止 %d · 耗时 %.2f 秒\n", counts["passed"], counts["failed"], counts["canceled"], float64(r.Duration)/1000)
 	if r.Report {
-		fmt.Println("测试报告", filepath.Join(t.dir, "index.html"))
+		fmt.Println("测试报告", filepath.Join(dir, "index.html"))
 	}
 	if r.Replay {
-		fmt.Println("Midscene 回放", filepath.Join(t.dir, "midscene.html"))
+		fmt.Println("Midscene 回放", filepath.Join(dir, "midscene.html"))
 	}
 	if r.Error != "" {
 		return errors.New(r.Error)

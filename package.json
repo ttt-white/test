@@ -18,6 +18,7 @@
     "preview": "vite preview",
     "prepare": "node scripts/install-hooks.mjs",
     "commit": "czg",
+    "agent": "node scripts/agent.mjs",
     "e2e": "go run . e2e",
     "e2e:smoke": "go run . e2e --smoke"
   },

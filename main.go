@@ -36,26 +36,43 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app, err := newWorkbench(projectRoot(), home, mygo.Secrets.Service("com.midscene.workbench.local"))
-	if err != nil {
-		log.Fatal(err)
-	}
-	if len(os.Args) > 1 && os.Args[1] == "e2e" {
-		if err := app.cli(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	root := projectRoot()
+	client := &localClient{root: root, home: home}
+	defer client.close()
+	app := &Desktop{client: client, media: &Workbench{root: root, home: home}}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "workbench-service":
+			if err := runService(root, home, mygo.Secrets.Service("com.midscene.workbench.local")); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "agent":
+			code := agentCLI(client, os.Args[2:], os.Stdout, os.Stderr)
+			client.close()
+			os.Exit(code)
+		case "mcp":
+			if err := serveMCP(client); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			return
+		case "e2e":
+			if err := app.cli(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		}
-		return
 	}
-	mygo.Bind(app)
+	mygo.BindAs("Workbench", app)
 	mygo.App.WhenReady(func() {
-		window := mygo.NewWindow(mygo.WindowOptions{
+		mygo.NewWindow(mygo.WindowOptions{
 			Title: "Midscene 工作台", Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
 			StateKey: "workbench", URL: "/",
 		})
-		window.OnClosed(func() { app.Stop() })
 	})
-	mygo.App.OnQuit(app.shutdown)
+	mygo.App.OnQuit(func() { client.close(); app.media.shutdown() })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

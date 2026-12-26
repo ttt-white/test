@@ -68,9 +68,21 @@ function operation(title: string) {
 }
 
 export default class WorkbenchReporter implements Reporter {
+  // If the owning service dies, stop the runner as well as its workers. Never
+  // retry a case whose last action may already have reached the site.
+  onBegin() {
+    const owner = Number(process.env.WB_OWNER_PID)
+    if (!owner) return
+    const timer = setInterval(() => {
+      if (process.ppid === owner) return
+      clearInterval(timer)
+      process.kill(process.pid, 'SIGINT')
+    }, 800)
+    timer.unref()
+  }
   onTestBegin(test: TestCase, result: TestResult) {
     const egoSpace = process.env.WB_BROWSER === 'ego' ? result.parallelIndex + 1 : undefined
-    send('begin', test, { egoSpace })
+
     if (process.env.WB_HEADLESS !== 'true')
       send('step', test, {
         text: egoSpace

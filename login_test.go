@@ -213,6 +213,10 @@ func TestLoginIntegration(t *testing.T) {
 				t.Skip("enable browser integration tests")
 			}
 			w := newTestApp(t)
+			// This scenario waits for all five pages to be open concurrently.
+			if err := w.configure(AgentSettings{Workers: 5}, true); err != nil {
+				t.Fatal(err)
+			}
 			var posted, arrived, assertions atomic.Int32
 			allStarted := make(chan struct{})
 			paths := []string{"/login", "/cross", "/yaml", "/unsafe", "/plain"}

@@ -190,7 +190,17 @@ export function Results({ run, onHistory, onSmoke, headless }: ResultProps) {
     </section>
   )
 }
-export function HistoryView({ history, current }: { history: Run[]; current: Run | null }) {
+export function HistoryView({
+  history,
+  current,
+  onAnalyze,
+  onTasks,
+}: {
+  history: Run[]
+  current: Run | null
+  onAnalyze: (id: string) => void
+  onTasks: (id: string) => void
+}) {
   const [id, setId] = useState('')
   const entries = current && running(current.status) ? [current, ...history.filter((h) => h.id !== current.id)] : history
   const selected = entries.find((h) => h.id === id) ?? entries[0]
@@ -243,6 +253,19 @@ export function HistoryView({ history, current }: { history: Run[]; current: Run
         </div>
       </section>
       <div className="detail-column">
+        <div className="surface batch-tools console-heading">
+          <code>{selected.id}</code>
+          <div className="console-actions">
+            <Button size="sm" variant="ghost" onClick={() => onTasks(selected.id)}>
+              查看批次
+            </Button>
+            {!selected.smoke && (
+              <Button size="sm" variant="outline" onClick={() => onAnalyze(selected.id)}>
+                测试分析与重跑
+              </Button>
+            )}
+          </div>
+        </div>
         <Results key={selected.id} run={selected} />
       </div>
     </main>

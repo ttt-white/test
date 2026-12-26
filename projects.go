@@ -79,6 +79,7 @@ func (w *Workbench) DeleteProject(id string) error {
 		return errors.New("请先移出组内的用例和子组，再删除空组")
 	}
 	next.Projects = slices.Delete(slices.Clone(next.Projects), i, i+1)
+	next.Agent.Grants = slices.DeleteFunc(slices.Clone(next.Agent.Grants), func(g ProjectGrant) bool { return g.ProjectID == id })
 	return w.save(next)
 }
 
