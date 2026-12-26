@@ -75,6 +75,9 @@ type keyStore interface {
 }
 
 type Workbench struct {
+	installer    runtimeInstaller
+	boardEpoch   string
+	boardVersion uint64        // runMu protects task and scheduler changes
 	timedNotices []TimedNotice // guarded by runMu
 	apiDebug     sync.Map      // desktop debug request ID -> context.CancelFunc
 	runIndex     historyIndex
@@ -104,7 +107,7 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 	if err := os.MkdirAll(filepath.Join(home, "runs"), 0700); err != nil {
 		return nil, err
 	}
-	w := &Workbench{root: root, home: home, store: store}
+	w := &Workbench{root: root, home: home, store: store, boardEpoch: rand.Text()}
 	data, err := os.ReadFile(w.path())
 	switch {
 	case errors.Is(err, os.ErrNotExist):

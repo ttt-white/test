@@ -1,3 +1,5 @@
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { errorText } from '@/desktop'
 import { failedStep } from '@/lib/evidence'
 import { Workbench, type RepairSuggestion, type Run } from '@/mygo'

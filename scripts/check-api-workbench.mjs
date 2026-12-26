@@ -102,7 +102,10 @@ async function layout(name) {
   if (process.env.WB_UI_SHOTS) await page.screenshot({ path: join(process.env.WB_UI_SHOTS, name + '.png') })
   assert.deepEqual(overflow, [], name + ' overflow ' + JSON.stringify(overflow))
   if (page.viewportSize().width <= 625 && !(await dialog.count())) {
-    const hidden = await page.locator('.rail button').evaluateAll((buttons) =>
+    // The desktop-only collapse handle is hidden when the rail is a top bar.
+    const controls=page.locator('.rail button:not(.wordmark button)')
+    await expect(controls).toHaveCount(18)
+    const hidden = await controls.evaluateAll((buttons) =>
       buttons
         .filter((button) => {
           const box = button.getBoundingClientRect()
@@ -359,7 +362,7 @@ async function checkIndependent() {
   await page.keyboard.press('Escape')
   console.error('PASS API menu, independent selections and drafts, search routing, URL import, debug, suite, report')
   await nav('端到端测试').click()
-  await expect(page.locator('.results-panel')).not.toContainText('订单接口回归')
+  await expect(page.locator('.execution-panel')).not.toContainText('订单接口回归')
   await nav('接口测试').click()
   await expect(page.locator('.results-panel')).toContainText('订单接口回归')
   await btn('切换到深色').click()
@@ -501,7 +504,7 @@ async function checkIndependent() {
   await expect(btn('停止运行')).toBeVisible()
   await nav('端到端测试').click()
   await expect(btn('停止运行')).toHaveCount(0)
-  await expect(page.locator('.results-panel')).not.toContainText('保留未保存的编辑')
+  await expect(page.locator('.execution-panel')).not.toContainText('保留未保存的编辑')
   await page.reload()
   await expect(nav('接口测试')).toHaveAttribute('aria-current', 'page')
   await expect(check('选择保留未保存的编辑')).toBeChecked()

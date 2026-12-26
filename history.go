@@ -181,6 +181,7 @@ func (w *Workbench) historyPage(q HistoryQuery) (HistoryPage, error) {
 // Keep the latest status and successful script reference for every case even
 // when the user is browsing a different page. Preserve original case indices.
 type LatestCase struct {
+	RunID       string     `json:"runID,omitempty"`
 	Case        CaseResult `json:"case"`
 	ScriptRun   string     `json:"scriptRun"`
 	ScriptIndex int        `json:"scriptIndex"`
@@ -246,7 +247,7 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 			pos, ok := subjects[c.subject()]
 			if !ok {
 				pos = len(recent.Cases)
-				recent.Cases = append(recent.Cases, LatestCase{Case: c})
+				recent.Cases = append(recent.Cases, LatestCase{Case: c, RunID: r.ID})
 				subjects[c.subject()] = pos
 				latestBatch[c.subject()] = r.ID
 			} else if c.BaseID != "" && latestBatch[c.subject()] == r.ID {

@@ -1,0 +1,33 @@
+.selection-summary,
+.batch-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+.selection-summary {
+  color: var(--ink);
+  background: var(--soft);
+}
+.selection-summary > span,
+.change-warning {
+  color: var(--warn);
+  font-size: 12px;
+}
+.selection-summary button {
+  padding-inline: 5px;
+}
+.case-tools {
+  color: var(--shade);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  display: flex;
+}
+.case-tools [data-slot='button'] {
+  font-size: 12px;
+}

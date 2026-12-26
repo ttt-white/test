@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -185,29 +184,21 @@ func (w *Workbench) DeleteProvider(id string) error {
 	return nil
 }
 
-func nodeBinary() string {
-	if exe, err := os.Executable(); err == nil {
-		if dir := packagedRuntime(exe); dir != "" {
-			return filepath.Join(dir, "bin", "node")
-		}
-	}
-	if n, err := exec.LookPath("node"); err == nil {
-		return n
-	}
-	for _, n := range []string{"/opt/homebrew/bin/node", "/usr/local/bin/node"} {
-		if _, err := os.Stat(n); err == nil {
-			return n
-		}
-	}
-	return "node"
-}
 func (w *Workbench) envConnection(env cliEnvironment) (connection, error) {
 	var c connection
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, nodeBinary(), "e2e/environment.mjs")
+	lease, err := w.runtimeLease(false)
+	if err != nil {
+		return c, err
+	}
+	defer lease.Close()
+	p, err := w.runnerPaths(ctx, true, false, "", false)
+	if err != nil {
+		return c, err
+	}
+	cmd := p.command(ctx, append(env.apply(os.Environ()), "WB_PRIVATE_CONFIG=1"), "e2e/environment.mjs")
 	cmd.Dir = w.root
-	cmd.Env = append(env.apply(os.Environ()), "WB_PRIVATE_CONFIG=1")
 	data, err := cmd.Output()
 	if err != nil || json.Unmarshal(data, &c) != nil {
 		return c, errors.New("无法加载环境配置，请检查项目路径、Node.js 及 pnpm install")
@@ -410,9 +401,17 @@ func (w *Workbench) verify(ctx context.Context, c connection) ([]Check, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	cmd := exec.CommandContext(ctx, nodeBinary(), filepath.Join(w.root, "e2e", "verify.mjs"))
+	lease, err := w.runtimeLease(false)
+	if err != nil {
+		return nil, err
+	}
+	defer lease.Close()
+	p, err := w.runnerPaths(ctx, false, true, "", false)
+	if err != nil {
+		return nil, err
+	}
+	cmd := p.command(ctx, append(c.env(), "MIDSCENE_RUN_DIR="+tmp, "MIDSCENE_MODEL_TIMEOUT=35000"), filepath.Join(w.root, "e2e", "verify.mjs"))
 	cmd.Dir = tmp
-	cmd.Env = append(c.env(), "MIDSCENE_RUN_DIR="+tmp, "MIDSCENE_MODEL_TIMEOUT=35000")
 	data, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, errors.New("测试模型已超时或取消")

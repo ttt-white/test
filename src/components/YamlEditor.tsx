@@ -1,6 +1,6 @@
 import {lazy,Suspense,useRef,useState} from 'react'
 import {Clipboard,Download,FileInput,RefreshCw} from 'lucide-react'
-import {fromSteps,parseYaml} from '../../e2e/yaml'
+import {fromSteps,parse as parseYaml} from '@/lib/yamlEngine'
 import {desktop,errorText} from '@/desktop'
 import {Workbench,type TestCase} from '@/mygo'
 import {Button} from './ui/button'

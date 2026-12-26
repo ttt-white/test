@@ -1,3 +1,4 @@
+import '@/styles/report.css'
 import { APIResult } from './APIResult'
 import { browserLabel, dateText, duration, errorText, timeText } from '@/desktop'
 import { evidenceOffset, failedStep, separateCaseError } from '@/lib/evidence'

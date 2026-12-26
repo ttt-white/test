@@ -1,3 +1,5 @@
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { dateText, desktop, previewMessage } from '@/desktop'
 import { projectPath } from '@/lib/projects'
 import { cn } from '@/lib/utils'

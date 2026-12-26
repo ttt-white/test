@@ -1,3 +1,7 @@
+import '@/styles/api-flow.css'
+import '@/styles/api.css'
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { dateText, desktop, errorText, host, previewMessage } from '@/desktop'
 import { apiPending, apiSaveIssue, apiWrite } from '@/lib/api'
 import { projectOptions } from '@/lib/projects'

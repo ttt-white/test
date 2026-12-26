@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,6 +97,8 @@ func (r Run) snapshot() Run {
 }
 
 type task struct {
+	runtime       runtimePaths
+	changes       uint64
 	captureFlows  bool
 	planningLimit *string
 	stepCount     int
@@ -136,6 +137,7 @@ func (w *Workbench) Current() *Run {
 }
 
 func (w *Workbench) stopLocked(t *task) {
+	w.boardVersion++
 	t.run.Status = "stopping"
 	t.queue = nil
 	t.cancel()
@@ -160,6 +162,7 @@ func (w *Workbench) Stop() {
 	}
 }
 func (w *Workbench) shutdown() {
+	w.installer.close()
 	w.apiDebug.Range(func(_, v any) bool { v.(context.CancelFunc)(); return true })
 	w.runMu.Lock()
 	w.closing = true
@@ -250,6 +253,25 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	if opts.Browser == "api" && (opts.Source != "desktop" || opts.PreviewKey == "") {
 		return nil, errors.New("请在桌面端预览接口目标地址并确认后运行")
 	}
+	var paths runtimePaths
+	var lease *os.File
+	handedOff := false
+	if opts.Browser != "api" {
+		lease, err = w.runtimeLease(false)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !handedOff {
+				lease.Close()
+			}
+		}()
+		sdk := slices.ContainsFunc(plan.cases, func(c TestCase) bool { return c.Mode == "ai" || c.Mode == "yaml" })
+		paths, err = w.runnerPaths(context.Background(), !opts.Smoke || opts.Browser == "ego", sdk, opts.Browser, state.Video != "off")
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err = plan.preview.check(opts); err != nil {
 		return nil, err
 	}
@@ -265,7 +287,7 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	browser, smoke, workers, ref := opts.Browser, opts.Smoke, min(opts.Workers, len(cases)), opts.Model
 	isAgent := agentSource(opts.Source)
 	if browser == "ego" && egoBinary() == "" {
-		return nil, errors.New("未找到 ego-browser，请安装 ego lite 并启用 CLI 后重试")
+		return nil, missing("ego lite 并启用 CLI")
 	}
 	var model connection
 	if !smoke && needsModel {
@@ -322,7 +344,7 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &task{captureFlows: captureFlows, run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
+	t := &task{runtime: paths, captureFlows: captureFlows, run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
 	limit, ok := os.LookupEnv(planningKey)
 	if opts.CLIEnv != nil {
 		limit, ok = opts.CLIEnv[planningKey]
@@ -331,7 +353,12 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 		t.planningLimit = &limit
 	}
 	w.tasks = append(w.tasks, t)
+	w.boardVersion++
+	handedOff = true
 	go func() {
+		if lease != nil {
+			defer lease.Close()
+		}
 		var err error
 		if browser == "api" {
 			err = w.runAPIBatch(ctx, t, cases)
@@ -397,6 +424,7 @@ func (w *Workbench) collectBrowserResults(ctx context.Context, t *task, state Wo
 		recorded, _ = w.readReplay(ctx, t.run.ID)
 	}
 	w.runMu.Lock()
+	w.boardVersion++
 	t.run.Replay = replay
 	for _, frame := range recorded.Frames {
 		if frame.Index >= 0 && frame.Index < len(t.run.Cases) && frame.Tokens > 0 {
@@ -471,16 +499,16 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 		cancel(context.DeadlineExceeded)
 	}()
 	cfg := filepath.Join(w.root, "e2e", "playwright.config.ts")
-	cli := filepath.Join(w.root, "node_modules", "@playwright", "test", "cli.js")
-	if _, err := os.Stat(cli); err != nil {
-		return errors.New("找不到 Playwright，请在项目中运行 pnpm install")
+	cli := t.runtime.cli()
+	if !fileExists(cli) {
+		return missing("Playwright")
 	}
-	cmd := exec.CommandContext(deadline, nodeBinary(), cli, "test", "--config", cfg)
+	cmd := t.runtime.command(deadline, model.env(), cli, "test", "--config", cfg)
 	cmd.Dir = w.root
 	w.runMu.Lock()
 	useSDK := slices.ContainsFunc(t.run.Cases, func(c CaseResult) bool { return c.Mode == "ai" || c.Mode == "yaml" })
 	w.runMu.Unlock()
-	cmd.Env = append(model.env(), "WB_DIR="+t.dir, fmt.Sprintf("WB_WORKERS=%d", t.run.Workers), fmt.Sprintf("WB_AI=%t", useSDK), fmt.Sprintf("WB_HEADLESS=%t", t.run.Headless), fmt.Sprintf("WB_SMOKE=%t", t.run.Smoke), "MIDSCENE_RUN_DIR="+filepath.Join(t.dir, "midscene"))
+	cmd.Env = append(cmd.Env, "WB_DIR="+t.dir, fmt.Sprintf("WB_WORKERS=%d", t.run.Workers), fmt.Sprintf("WB_AI=%t", useSDK), fmt.Sprintf("WB_HEADLESS=%t", t.run.Headless), fmt.Sprintf("WB_SMOKE=%t", t.run.Smoke), "MIDSCENE_RUN_DIR="+filepath.Join(t.dir, "midscene"))
 	cmd.Env = append(cmd.Env, extraEnv...)
 	// Forward only the explicitly supported planning override. Provider settings
 	// and debug flags remain isolated, and non-model batches do not need it.
@@ -558,6 +586,7 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 }
 
 func (t *task) apply(e event) string {
+	t.changes++
 	if e.Type == "error" {
 		// Playwright can emit a second "No tests found" after a configuration
 		// error during discovery. Keep the original diagnostic in the report.

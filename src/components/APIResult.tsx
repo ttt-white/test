@@ -1,3 +1,4 @@
+import '@/styles/api.css'
 import type { APIStats } from '@/mygo'
 
 function size(bytes: number) {

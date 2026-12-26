@@ -1,14 +1,13 @@
 import { Workbench, type LatestCase, type TestCase } from '@/mygo'
 import { Clipboard, CodeXml, FileCode, Sparkles } from 'lucide-react'
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useRef, useState } from 'react'
 import examples from '../../e2e/examples.json'
-import { fromSteps } from '../../e2e/yaml'
 import { Confirm, Segment } from './shared'
 import { Button } from './ui/button'
 import { Field, FieldLabel } from './ui/field'
 import { Spinner } from './ui/spinner'
 import { Textarea } from './ui/textarea'
-import { YamlEditor } from './YamlEditor'
+const YamlEditor = lazy(() => import('./YamlEditor').then((m) => ({ default: m.YamlEditor })))
 const ScriptEditor = lazy(() => import('./ScriptEditor'))
 const modes = [
   { value: 'ai', label: 'AI 操作', icon: Sparkles },
@@ -22,7 +21,7 @@ interface Props {
   latest: LatestCase | undefined
   onError: (e: unknown) => void
 }
-export function StepEditor({ ego, draft, edit, latest, onError }: Props) {
+export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, onError }: Props) {
   const [confirm, setConfirm] = useState<'generated' | 'sample' | null>(null)
   const [reading, setReading] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -53,7 +52,11 @@ export function StepEditor({ ego, draft, edit, latest, onError }: Props) {
   }
   function mode(next: string) {
     if (next === 'yaml') {
-      edit({ ...draft, mode: 'yaml', yaml: draft.yaml || fromSteps(draft) })
+      if (draft.yaml) edit({ ...draft, mode: 'yaml' })
+      else {
+        setReading(true)
+        void import('@/lib/yamlEngine').then(({ fromSteps }) => edit({ ...draft, mode:'yaml', yaml:fromSteps(draft) })).catch(onError).finally(() => setReading(false))
+      }
       return
     }
     if (!ego && next === 'script' && source && !hasManual) void apply('generated')
@@ -99,7 +102,7 @@ export function StepEditor({ ego, draft, edit, latest, onError }: Props) {
         </div>
       </div>
       {draft.mode === 'yaml' ? (
-        <YamlEditor draft={draft} edit={edit} onError={onError} />
+        <Suspense fallback={<Spinner />}><YamlEditor draft={draft} edit={edit} onError={onError} /></Suspense>
       ) : script ? (
         <div className="code-block">
           {ego ? (
@@ -169,4 +172,4 @@ export function StepEditor({ ego, draft, edit, latest, onError }: Props) {
       )}
     </>
   )
-}
+})

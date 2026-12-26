@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,21 +21,38 @@ type TaskBoard struct {
 	Pending     int           `json:"pending"`
 }
 
-func (w *Workbench) board() TaskBoard {
-	s := w.Library()
-	pending := 0
-	for _, d := range s.Drafts {
-		if d.Status == "pending" {
-			pending++
-		}
-	}
+type BoardUpdate struct {
+	Version string     `json:"version"`
+	Board   *TaskBoard `json:"board,omitempty"`
+}
+
+func (w *Workbench) board() TaskBoard { return *w.boardChanges("").Board }
+func (w *Workbench) boardChanges(previous string) BoardUpdate {
+	w.mu.Lock()
+	s := w.state
+	rev := w.revision.Load()
+	w.mu.Unlock()
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
-	b := TaskBoard{HasTimed: slices.ContainsFunc(s.Timed, func(x TimedSuite) bool { return x.Paused == "" }), Notices: slices.Clone(w.timedNotices), Active: []Run{}, Used: w.slots.used, Limit: w.slots.limit, Connections: w.clients.Load(), Revision: w.revision.Load(), Pending: pending}
+	activity := w.boardVersion
+	for _, t := range w.tasks {
+		activity += t.changes
+	}
+	clients := w.clients.Load()
+	version := fmt.Sprintf("%s:%d:%d:%d", w.boardEpoch, rev, activity, clients)
+	if version == previous {
+		return BoardUpdate{Version: version}
+	}
+	b := TaskBoard{HasTimed: slices.ContainsFunc(s.Timed, func(x TimedSuite) bool { return x.Paused == "" }), Notices: slices.Clone(w.timedNotices), Active: []Run{}, Used: w.slots.used, Limit: w.slots.limit, Connections: clients, Revision: rev}
+	for _, d := range s.Drafts {
+		if d.Status == "pending" {
+			b.Pending++
+		}
+	}
 	for i := len(w.tasks) - 1; i >= 0; i-- {
 		b.Active = append(b.Active, w.tasks[i].run.snapshot())
 	}
-	return b
+	return BoardUpdate{Version: version, Board: &b}
 }
 func (w *Workbench) findRun(id string) (Run, error) {
 	w.runMu.Lock()

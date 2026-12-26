@@ -1,3 +1,6 @@
+import '@/styles/api.css'
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { desktop, errorText } from '@/desktop'
 import { projectOptions } from '@/lib/projects'
 import { Workbench, type APIDocument, type APIImportResult, type Project } from '@/mygo'

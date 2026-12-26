@@ -12,6 +12,7 @@ import {
   FilePenLine,
   FilePlus2,
   FolderPlus,
+  Maximize2, Minimize2,
   Globe,
   Import,
   Plus,
@@ -20,13 +21,17 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { parseYaml } from '../../e2e/yaml'
+import { lazy, Suspense, useEffect, useDeferredValue, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import {useYaml} from '@/lib/useYaml'
+import {useAction} from '@/lib/useAction'
+import {cn} from '@/lib/utils'
+import { useLayoutSizes } from '@/lib/useLayoutSizes'
+import { EmptyInspector } from './WorkspaceLayout'
 import { CaseTools } from './CaseTools'
 import { CaseTree } from './CaseTree'
 import { LoginEditor } from './LoginEditor'
-import { ProjectDialog, type ProjectAction } from './ProjectDialog'
-import { Results } from './Results'
+import type { ProjectAction } from './ProjectDialog'
+
 import { Confirm, IconButton, Picker, Status } from './shared'
 import { StepEditor } from './StepEditor'
 import { Button } from './ui/button'
@@ -36,10 +41,20 @@ import { Field, FieldGroup, FieldLabel } from './ui/field'
 import { Input } from './ui/input'
 import { Separator } from './ui/separator'
 
+const ProjectDialog = lazy(() => import('./ProjectDialog').then((m) => ({default:m.ProjectDialog})))
+const Results = lazy(() => import('./Results').then((m) => ({default:m.Results})))
+const Execution = lazy(() => import('./Execution'))
 const APIEditor = lazy(() => import('./APIEditor'))
 const APIImportDialog = lazy(() => import('./APIImportDialog'))
 const CaseFileDialog = lazy(() => import('./CaseFileDialog'))
 interface Props {
+  onRunCases: (ids:string[]) => void
+  onSelectResult: (id:string) => void
+  onRetry: (run:Run,id?:string) => void
+  onDraft: (id:string) => void
+  onAnalyze: (id:string) => void
+  missingRuntime:string[]
+  runtimeChecked:boolean
   suites: NonNullable<Workspace['suites']>
   environments: NonNullable<Workspace['environments']>
   apiEnvironment: string
@@ -110,6 +125,7 @@ export function WorkerInput({ workers, onWorkers, busy }: Pick<Props, 'workers' 
   )
 }
 export function Cases({
+  onRunCases,onSelectResult,onRetry,onDraft,onAnalyze,missingRuntime,runtimeChecked,
   suites,
   environments,
   apiEnvironment,
@@ -146,8 +162,29 @@ export function Cases({
   headless,
   busy,
 }: Props) {
-  const [selectedOnly, setSelectedOnly] = useState(false)
-  const [query, setQuery] = useState('')
+  const [section,setSection] = useState(destination?.kind==='case' ? 'edit' : 'list')
+  const [focus,setFocus] = useState(false)
+  const [inspection,setInspection] = useState<{id:string;caseID:string}>()
+  const [panelClosed,setPanelClosed]=useState(() => localStorage.getItem('midscene.panel')==='closed')
+  const [expanded,setExpanded]=useState(false)
+  const layout=useLayoutSizes()
+  const key=apiOnly?'api':'web'
+  const [selectedOnly, setSelectedOnly] = useState(() => !destination && sessionStorage.getItem(key+'.selected')==='true')
+  const [query,setQuery] = useState(() => destination ? '' : sessionStorage.getItem(key+'.search') ?? '')
+  const [status,setStatus] = useState(() => destination ? '' : sessionStorage.getItem(key+'.status') ?? '')
+  const [kind,setKind] = useState(() => destination ? '' : sessionStorage.getItem(key+'.kind') ?? '')
+  const deferredQuery=useDeferredValue(query)
+  function togglePanel(){
+    setExpanded(false)
+    setPanelClosed(!panelClosed)
+    localStorage.setItem('midscene.panel',panelClosed?'open':'closed')
+  }
+  useEffect(() => {
+    sessionStorage.setItem(key+'.search',query)
+    sessionStorage.setItem(key+'.status',status)
+    sessionStorage.setItem(key+'.kind',kind)
+    sessionStorage.setItem(key+'.selected',String(selectedOnly))
+  },[key,query,status,kind,selectedOnly])
   const [confirm, setConfirm] = useState<'delete' | TestCase | null>(null)
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -162,32 +199,42 @@ export function Cases({
     return readCollapsed(collapsedKey).filter((id) => !path.some((p) => p.id === id))
   })
   const effectiveWorkers = Math.min(workers, globalLimit)
-  useEffect(() => {
-    const target =
-      destination?.kind === 'case' ? destination.caseId : destination?.kind === 'project' ? destination.projectId : ''
-    if (!target) return
-    const row = document.querySelector<HTMLElement>('[data-' + destination?.kind + '="' + CSS.escape(target) + '"]')
-    row?.scrollIntoView({ block: 'nearest' })
-    row?.querySelector<HTMLButtonElement>('.project-toggle,.case-link')?.focus({ preventScroll: true })
-  }, [destination])
   const [foldedMatches, setFoldedMatches] = useState<string[]>([])
   const showSelected = selectedOnly && checked.length > 0
+  const checkedIDs = useMemo(() => new Set(checked),[checked])
+  const recent = useMemo(() => {
+    const map=new Map<string,CaseResult>()
+    for (const run of history) {
+      if (run.smoke) continue
+      for (const [id,result] of batchResults(run.cases)) if(!map.has(id)) map.set(id,result)
+    }
+    for (const row of latest) {const id=row.case.baseID||row.case.id;if(!map.has(id))map.set(id,row.case)}
+    if(current&&!current.smoke) for(const [id,result] of batchResults(current.cases)) if(!map.has(id))map.set(id,result)
+    return map
+  },[history,latest,current])
+  const filterResults = status && !showSelected ? recent : null
+  const selectedIDs = showSelected ? checkedIDs : null
   const tree = useMemo(() => {
-    const ids = new Set(checked)
-    return showSelected
-      ? projectTree(
-          visibleProjects,
-          cases.filter((c) => ids.has(c.id)),
-        )
-      : projectTree(visibleProjects, cases, query)
-  }, [visibleProjects, cases, query, showSelected, checked])
+    if (selectedIDs) return projectTree(visibleProjects,cases.filter((c)=>selectedIDs.has(c.id)),'',true)
+    const matches = kind||status ? cases.filter((c) => {
+      const result=filterResults?.get(c.id)?.status ?? 'idle'
+      return (!kind||kind===c.mode)&&(!status||status===result||(status==='running'&&result==='pending'))
+    }):cases
+    return projectTree(visibleProjects,matches,deferredQuery,!!kind||!!status)
+  },[visibleProjects,cases,deferredQuery,kind,status,selectedIDs,filterResults])
+  const isFiltering = !!deferredQuery.trim()||!!kind||!!status||showSelected
+  const filter = showSelected?'selected':[deferredQuery,kind,status].join('|')
+  const count = useMemo(()=>tree.ids.reduce((sum,id)=>sum+Number(checkedIDs.has(id)),0),[tree,checkedIDs])
+  const yaml = useYaml(draft?.mode==='yaml',onError)
+  const lastResult=useMemo(()=>latest.find((r)=>(r.case.baseID||r.case.id)===draft?.id),[latest,draft?.id])
+  const loginURL=useMemo(()=>cases.find((c)=>c.id===draft?.id&&c.hasLogin)?.url ?? '',[cases,draft?.id])
   const options = useMemo(() => [{ value: 'root', label: '未分组' }, ...projectOptions(projects)], [projects])
   function updateCollapsed(ids: string[]) {
     setCollapsed(ids)
     localStorage.setItem(collapsedKey, JSON.stringify(ids))
   }
   function toggle(id: string) {
-    const searchMode = !!query.trim() || showSelected
+    const searchMode = isFiltering
     const old = searchMode ? foldedMatches : collapsed
     const next = old.includes(id) ? old.filter((item) => item !== id) : [...old, id]
     if (searchMode) setFoldedMatches(next)
@@ -198,37 +245,23 @@ export function Cases({
     updateCollapsed(collapsed.filter((item) => !path.some((p) => p.id === item)))
     setSelectedOnly(false)
     setQuery('')
+    setStatus('')
+    setKind('')
   }
-  const checkedIDs = new Set(checked)
   let yamlTarget = ''
   if (draft?.mode === 'yaml') {
     try {
-      yamlTarget = parseYaml(draft.yaml).url
+      yamlTarget = yaml?.parse(draft.yaml).url ?? ''
     } catch {
       /* Errors appear below the YAML editor. */
     }
-  }
-  const count = tree.ids.filter((id) => checkedIDs.has(id)).length
-  const recent = new Map<string, CaseResult>()
-  // During execution group rows within one batch before choosing the newest
-  // result. A pinned report can be older than the most recent completed run.
-  for (const run of history) {
-    if (run.smoke) continue
-    for (const [id, result] of batchResults(run.cases)) if (!recent.has(id)) recent.set(id, result)
-  }
-  for (const row of latest) {
-    const id = row.case.baseID || row.case.id
-    if (!recent.has(id)) recent.set(id, row.case)
-  }
-  if (current && !current.smoke) {
-    for (const [id, result] of batchResults(current.cases)) if (!recent.has(id)) recent.set(id, result)
   }
   async function persist(row: TestCase, change = login) {
     if (saving) return
     setSaving(true)
     try {
       const saved = await onSave(row, change)
-      reveal(saved.projectID || '')
+      if (!row.id || !cases.some((item)=>item.id===saved.id&&item.projectID===saved.projectID)) reveal(saved.projectID || '')
     } catch (e) {
       onError(e)
     } finally {
@@ -240,8 +273,9 @@ export function Cases({
       if (!(e.metaKey || e.ctrlKey) || document.querySelector('[role=dialog],[role=alertdialog]')) return
       if (e.key.toLowerCase() === 'f' && !e.defaultPrevented) {
         e.preventDefault()
-        search.current?.focus()
-        search.current?.select()
+        setFocus(false)
+        setSection('list')
+        requestAnimationFrame(()=>{search.current?.focus();search.current?.select()})
       }
       if (e.key.toLowerCase() === 's' && draft) {
         e.preventDefault()
@@ -251,9 +285,21 @@ export function Cases({
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
   })
+  function inspect(c: TestCase) {
+    setSection('edit')
+    setExpanded(false)
+    if (!apiOnly) {
+      const active = history.find((run) => run.cases.some((row) => (row.baseID || row.id) === c.id))
+      const saved = latest.find((row) => (row.case.baseID || row.case.id) === c.id)
+      const id=active?.id || saved?.runID || ''
+      onSelectResult(id)
+      setInspection({id,caseID:c.id})
+    }
+  }
   function open(c: TestCase) {
     onLogin(null)
     edit(c)
+    inspect(c)
     if (!c.id) {
       onCheck([])
       setSelectedOnly(false)
@@ -262,7 +308,7 @@ export function Cases({
     }
   }
   function request(c: TestCase) {
-    if (draft?.id === c.id && c.id) return
+    if (draft?.id === c.id && c.id) { inspect(c);return }
     if (dirty) {
       setConfirm(c)
       return
@@ -328,8 +374,17 @@ export function Cases({
       onError(message + '，刷新列表失败，请重新打开工作台。' + errorText(e))
     }
   }
+  const treeToggle=useAction(toggle),treeRequest=useAction(request),treeNew=useAction(newCase),treeSelect=useAction(select)
+  const switchSection=useAction((next:string) => {setSection(next);setExpanded(false); if(next==='log')setPanelClosed(false)})
+  const inspectStep=useAction(()=>{switchSection('inspect');if(current)onSelectResult(current.id)})
+  const changePanel=useAction(togglePanel)
+  const expandPanel=useAction(()=>{setPanelClosed(false);setExpanded(!expanded)})
   return (
-    <main className="workspace-layout">
+    <main className={cn('workspace-layout', !apiOnly && 'e2e-workspace',!apiOnly&&focus&&'focus-edit',!apiOnly&&panelClosed&&'console-closed',!apiOnly&&expanded&&'console-expanded')} style={apiOnly?undefined:layout.style} data-section={section}>
+      {!apiOnly && <div className="pane-switch" role="group" aria-label="工作区分区">{[['list','用例'],['edit','编辑'],['inspect','检查器'],['log','执行']].map(([value,label])=><Button key={value} size="xs" variant="ghost" aria-pressed={section===value} onClick={()=>switchSection(value!)}>{label}</Button>)}</div>}
+      {!apiOnly && layout.divider('tree')}
+      {!apiOnly && layout.divider('inspector')}
+      {!apiOnly && layout.divider('console')}
       <section className="surface list-panel project-list" aria-label={apiOnly ? '接口列表' : '用例列表'}>
         <div className="list-top">
           <h2>
@@ -383,6 +438,14 @@ export function Cases({
           />
           {!query && <kbd>⌘ F</kbd>}
         </div>
+        {!apiOnly && <div className="tree-filters">
+          <select aria-label="筛选运行状态" value={showSelected?'':status} onChange={(e)=>{setStatus(e.target.value);setSelectedOnly(false);setFoldedMatches([])}}>
+            <option value="">全部状态</option><option value="passed">通过</option><option value="failed">失败</option><option value="running">运行中</option><option value="idle">未执行</option>
+          </select>
+          <select aria-label="筛选用例类型" value={showSelected?'':kind} onChange={(e)=>{setKind(e.target.value);setSelectedOnly(false);setFoldedMatches([])}}>
+            <option value="">全部类型</option><option value="ai">AI 操作</option><option value="script">脚本</option><option value="yaml">YAML</option>
+          </select>
+        </div>}
         <div className="all-row">
           <Checkbox
             id="select-all"
@@ -413,7 +476,7 @@ export function Cases({
               移动
             </button>
           )}
-          <WorkerInput key={apiOnly ? 'api' : ego ? 'ego' : 'chromium'} workers={workers} onWorkers={onWorkers} busy={busy} />
+          {apiOnly ? <WorkerInput key="api" workers={workers} onWorkers={onWorkers} busy={busy} /> : <span className="match-count">{tree.ids.length} 条{isFiltering?'匹配':''}</span>}
         </div>
         {!!checked.length && (
           <div className="selection-summary">
@@ -434,18 +497,20 @@ export function Cases({
             </Button>
           </div>
         )}
-        <div className="case-rows project-tree">
           <CaseTree
+            filter={filter}
+            destination={destination}
+            run={onRunCases}
             apiOnly={apiOnly}
             root={tree}
             recent={recent}
             current={draft?.id}
             checked={checkedIDs}
-            select={select}
-            collapsed={query.trim() || showSelected ? foldedMatches : collapsed}
-            toggle={toggle}
-            request={request}
-            newCase={newCase}
+            select={treeSelect}
+            collapsed={isFiltering ? foldedMatches : collapsed}
+            toggle={treeToggle}
+            request={treeRequest}
+            newCase={treeNew}
             manage={setProjectAction}
             saving={saving}
             busy={busy}
@@ -454,14 +519,13 @@ export function Cases({
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">{apiOnly ? <Braces /> : <ClipboardList />}</EmptyMedia>
-                <EmptyTitle>{query ? '没有匹配的用例' : apiOnly ? '暂无接口' : '暂无用例'}</EmptyTitle>
+                <EmptyTitle>{isFiltering ? '没有匹配的用例' : apiOnly ? '暂无接口' : '暂无用例'}</EmptyTitle>
                 <EmptyDescription>
-                  {query ? '试试其他名称或网址' : apiOnly ? '新建请求或导入接口文档' : '新建或从文件导入测试用例'}
+                  {isFiltering ? '试试其他筛选条件' : apiOnly ? '新建请求或导入接口文档' : '新建或从文件导入测试用例'}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
-        </div>
         <div className="list-foot">
           <span>
             {checked.length
@@ -483,6 +547,7 @@ export function Cases({
                 {dirty ? <span className="unsaved">未保存</span> : <Status status={recent.get(draft.id)?.status ?? 'idle'} />}
               </h2>
               <div className="action-group">
+                {!apiOnly && <IconButton label={focus?'退出专注编辑':'专注编辑'} icon={focus?Minimize2:Maximize2} onClick={()=>{setSection('edit');setFocus(!focus)}} />}
                 <IconButton
                   label="复制用例"
                   icon={Copy}
@@ -538,7 +603,7 @@ export function Cases({
                       <FieldLabel htmlFor="case-url">目标网址{yamlTarget && <span>YAML</span>}</FieldLabel>
                       <LoginEditor
                         url={yamlTarget || draft.url}
-                        savedURL={cases.find((c) => c.id === draft.id && c.hasLogin)?.url ?? ''}
+                        savedURL={loginURL}
                         change={login}
                         onChange={onLogin}
                         disabled={saving || busy}
@@ -586,14 +651,14 @@ export function Cases({
                   ego={ego}
                   draft={draft}
                   edit={edit}
-                  latest={latest.find((r) => (r.case.baseID || r.case.id) === draft.id)}
+                  latest={lastResult}
                   onError={onError}
                 />
               )}
             </FieldGroup>
           </section>
         ) : (
-          <section className="surface">
+          <section className="surface editor-panel">
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">{apiOnly ? <Braces /> : <FilePlus2 />}</EmptyMedia>
@@ -608,7 +673,9 @@ export function Cases({
             </Empty>
           </section>
         )}
-        <Results api={apiOnly} key={current?.id} run={current} onHistory={onHistory} onSmoke={onSmoke} headless={headless} />
+        {apiOnly ? <Suspense fallback={null}><Results api key={current?.id} run={current} onHistory={onHistory} headless={headless} /></Suspense> : current ? (
+          <Suspense fallback={null}><Execution key={current.id} run={current} draftID={inspection?.id===current.id?inspection.caseID:destination?.caseId??''} missing={missingRuntime} checked={runtimeChecked} onError={onError} onHistory={onHistory} onAnalyze={onAnalyze} onRetry={onRetry} onDraft={onDraft} onInspect={inspectStep} onHold={onSelectResult} collapsed={panelClosed} toggle={changePanel} expanded={expanded} expand={expandPanel} /></Suspense>
+        ) : <EmptyInspector mode={draft?.mode||'ai'} steps={draft?.steps||''} headless={headless} ego={ego} missing={missingRuntime} checked={runtimeChecked} smoke={onSmoke} collapsed={panelClosed} toggle={togglePanel} />}
       </div>
       {fileAction && (
         <Suspense fallback={null}>
@@ -643,7 +710,7 @@ export function Cases({
         </Suspense>
       )}
       {projectAction && (
-        <ProjectDialog
+        <Suspense fallback={null}><ProjectDialog
           key={projectAction.type}
           action={projectAction}
           projects={projects}
@@ -667,7 +734,7 @@ export function Cases({
             }
             reveal(id, data.projects)
           }}
-        />
+        /></Suspense>
       )}
       {confirm && (
         <Confirm

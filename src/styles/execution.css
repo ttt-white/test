@@ -1,0 +1,46 @@
+.execution-panel.results-panel {min-width:0;min-height:0;background:var(--card);overflow:hidden}
+.execution-head,.execution-controls,.execution-head>div,.inspection-tabs,.inspector-case,.inspect-actions,.inspector-step small,.observed-call,.report-actions {display:flex;align-items:center;gap:6px;min-width:0}
+.execution-head,.inspection-tabs {border-bottom:1px solid var(--border);justify-content:space-between;padding:0 10px;min-height:40px;flex:none}
+.execution-head>div[role='group'],.inspection-tabs {gap:14px;overflow:auto;scrollbar-width:none}
+.execution-head>div[role='group'] button,.inspection-tabs button {flex:none;height:38px;font-size:12px;color:var(--muted-foreground);font-weight:500;border-bottom:2px solid transparent;padding-top:2px;outline-offset:-2px}
+.execution-head>div[role='group'] button[aria-pressed=true],.inspection-tabs button[aria-pressed=true] {color:var(--ink);border-color:var(--primary);font-weight:610}
+.execution-head .execution-controls {gap:1px;flex-shrink:0;color:var(--shade)}
+.execution-controls .state-badge {margin-inline:4px}
+.execution-controls [data-size=icon],.execution-controls button:has(>svg:only-child) {width:26px;height:26px}
+.execution-controls svg {width:14px;height:14px}
+.execution-controls [aria-pressed=true]{color:var(--fail);background:var(--fail-bg)}
+.step-viewport {overflow:auto;flex:1;min-height:0;overflow-anchor:none;scrollbar-width:thin}
+.timeline-row {position:absolute;top:0;left:0;height:32px;width:100%;display:grid;grid-template-columns:16px 60px minmax(50px,22%) minmax(0,1fr) auto;align-items:center;gap:6px;padding-inline:12px;border-bottom:1px solid var(--line);font:12px/1.4 ui-monospace,'SF Mono',monospace;text-align:left;outline-offset:-2px}
+.timeline-row span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.timeline-row:hover {background:var(--code)}
+.timeline-row[aria-current] {background:var(--soft);color:var(--ink);box-shadow:inset 2px 0 var(--primary)}
+.timeline-row.failed-step {color:var(--fail)}
+.timeline-row.failed-step[aria-current] {background:var(--fail-bg);box-shadow:inset 2px 0 var(--fail)}
+.step-order,.step-duration,.step-case,.inspector-content small {color:var(--muted-foreground);font-size:11.5px}
+.step-case {font-family:inherit}
+.report-actions {padding:12px;flex-wrap:wrap;overflow:auto}
+.no-steps {color:var(--muted-foreground);padding:24px;text-align:center}
+.inspection-tabs {justify-content:flex-start;padding-inline:14px;gap:16px;min-height:35px}
+.inspection-tabs button {height:34px}
+.inspector-case {margin-bottom:14px}
+.inspector-case strong {font-size:14px;color:var(--foreground);font-weight:610}
+.inspector-step {background:var(--code);padding:10px 12px;border-radius:6px;margin-bottom:12px}
+.inspector-step h3 {margin:0}
+.inspector-step p,.inspector-content>p {margin-block:5px}
+.inspector-step small svg {width:13px;height:13px}
+.inspector-content>.step-error {font:12px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fail);background:var(--fail-bg);padding:9px 11px;border-left:2px solid var(--fail);margin-bottom:11px}
+.inspector-content>button {margin:5px 6px 5px 0}
+.inspect-link {display:block;color:var(--ink);font-weight:500;text-align:left}
+.inspect-link:hover {text-decoration:underline}
+.inspect-actions {border-top:1px solid var(--line);margin-top:auto;flex-shrink:0;padding:10px;flex-wrap:wrap;justify-content:flex-end}
+.inspector-content video {background:#101218;width:100%;height:auto;border-radius:6px}
+.inspector-content .image-view {height:auto;min-height:0}
+.inspector-content .image-view .image-scroll {max-height:180px;min-height:0}
+.observed-call strong {color:var(--sky);font-size:11px}
+.observed-call code {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.inspector-request {border-bottom:1px solid var(--line);padding:7px 0}
+.inspector-request .observed-call {flex-wrap:wrap}
+.inspector-request code {white-space:normal;overflow-wrap:anywhere;min-width:50%}
+.workspace-status progress {accent-color:var(--primary);max-width:12%;height:6px}
+@media(max-width:850px){.execution-head .execution-controls span {display:none}.execution-head>div[role='group'] {gap:9px}.timeline-row {grid-template-columns:16px 49px minmax(0,1fr) auto;gap:5px}.timeline-row .step-case {display:none}.timeline-row,.step-order,.step-duration {font-size:11px}}
+@media(max-width:700px){.execution-head {flex-wrap:wrap;padding:0 8px;gap:0}.execution-head .execution-controls {padding-block:2px;margin-left:auto}.execution-controls button:is([aria-label='收起执行面板'],[aria-label='展开执行面板']) {display:none}.workspace-status progress {display:none}}

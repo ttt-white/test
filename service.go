@@ -29,7 +29,8 @@ const idleTimeout = 60 * time.Second
 // Revision 4 adds desktop-only HTTP cases and document import.
 // Revision 5 adds atomic desktop case imports.
 // Revision 6 adds observed call sequences and desktop-only flow launches.
-const serviceRevision = 6
+// Revision 7 adds desktop runtime management and conditional activity snapshots.
+const serviceRevision = 7
 
 var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
 
@@ -128,7 +129,8 @@ func runService(root, home string, store keyStore) error {
 			app.runMu.Lock()
 			busy := len(app.tasks) > 0
 			app.runMu.Unlock()
-			if busy || app.clients.Load() > 0 {
+			job, _ := app.installStatus("")
+			if busy || app.clients.Load() > 0 || job.Status == "running" {
 				last = time.Now()
 			} else if time.Since(last) >= idleTimeout {
 				return nil
@@ -149,6 +151,7 @@ type localClient struct {
 	preAPI        atomic.Bool
 	preCaseImport atomic.Bool
 	preFlow       atomic.Bool
+	preRuntime    atomic.Bool
 	root, home    string
 	mu            sync.Mutex
 	client        *rpc.Client
@@ -184,6 +187,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 	c.preAPI.Store(reply.Revision < 4)
 	c.preCaseImport.Store(reply.Revision < 5)
 	c.preFlow.Store(reply.Revision < 6)
+	c.preRuntime.Store(reply.Revision < 7)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -257,6 +261,8 @@ func errorCode(err error) int {
 		return coded.code
 	case errors.Is(err, errPermission):
 		return 3
+	case errors.Is(err, errRuntime), errors.Is(err, errRuntimeBusy):
+		return 6
 	case errors.Is(err, errConflict):
 		return 5
 	default:
@@ -284,6 +290,9 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	client, err := c.connect()
 	if err != nil {
 		return err
+	}
+	if c.preRuntime.Load() && (op == "boardChanges" || strings.HasPrefix(op, "runtime.")) {
+		return errServiceUpgrade
 	}
 	if c.preFlow.Load() {
 		args, _ := in.(desktopArgs)
@@ -418,6 +427,25 @@ type desktopArgs struct {
 func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	ctx := context.Background()
 	switch op {
+	case "boardChanges":
+		return w.boardChanges(a.ID), nil
+	case "runtime.status", "runtime.check":
+		if op == "runtime.check" {
+			lease, err := w.runtimeLease(false)
+			if err != nil {
+				return nil, err
+			}
+			defer lease.Close()
+		}
+		return w.runtimeInfo(ctx, op == "runtime.check"), nil
+	case "runtime.install":
+		return w.installRuntime(a.ID)
+	case "runtime.progress":
+		return w.installStatus(a.ID)
+	case "runtime.cancel":
+		return nil, w.cancelInstall(a.ID)
+	case "runtime.node":
+		return nil, w.setNode(a.ID)
 	case "api.flowSites":
 		return nil, w.saveAPIFlowSites(a.FlowSites)
 	case "api.flow":

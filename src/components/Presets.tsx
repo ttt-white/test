@@ -1,3 +1,5 @@
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { dateText, deletePreset, desktop, errorText, previewMessage, previewRun, saveEnvironment, saveSuite } from '@/desktop'
 import { mixedMessage } from '@/lib/api'
 import { workerLimit } from '@/lib/concurrency'

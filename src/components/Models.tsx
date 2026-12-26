@@ -1,3 +1,5 @@
+import '@/styles/models.css'
+import '@/styles/agent.css'
 import { useState } from 'react'
 import { Check,FileKey2,Plus,RefreshCw } from 'lucide-react'
 import { Workbench,type Workspace,type EnvInfo,type Check as ModelCheck } from '@/mygo'

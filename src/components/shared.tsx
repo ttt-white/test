@@ -1,24 +1,13 @@
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { duration } from '@/desktop'
 import { cn } from '@/lib/utils'
-import { CheckCircle2, CircleAlert, CircleDashed, CirclePause, Clock3, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { ChevronDown, CheckCircle2, CircleAlert, CircleDashed, CirclePause, Clock3, X, type LucideIcon } from 'lucide-react'
+import { ManageRuntime, runtimeError } from '@/lib/runtime'
+import { lazy, Suspense, type ComponentProps, useContext, useEffect, useState, type ReactNode } from 'react'
 
 const labels: Record<string, string> = {
   idle: '未运行',
@@ -67,26 +56,10 @@ export function IconButton({
   disabled?: boolean
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button type="button" variant="ghost" size="icon" aria-label={label} disabled={disabled} onClick={onClick} />}
-      >
-        <Icon />
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Button type="button" variant="ghost" size="icon" title={label} aria-label={label} disabled={disabled} onClick={onClick}><Icon /></Button>
   )
 }
-export function Picker({
-  label,
-  options,
-  value,
-  onChange,
-  disabled = false,
-  icon: Icon,
-  placeholder = '请选择',
-  extra,
-}: {
+export type PickerProps = {
   label: string
   options: { value: string; label: string }[]
   value: string
@@ -95,38 +68,23 @@ export function Picker({
   icon?: LucideIcon
   placeholder?: string
   extra?: ReactNode
-}) {
-  return (
-    <Select
-      items={options}
-      value={value || null}
-      disabled={disabled}
-      onValueChange={(v) => {
-        if (v) onChange(v)
-      }}
-    >
-      <SelectTrigger aria-label={label} className="picker">
-        <SelectValue placeholder={placeholder}>
-          {() => (
-            <>
-              {Icon && <Icon />}
-              <span className="truncate">{options.find((o) => o.value === value)?.label ?? placeholder}</span>
-              {extra}
-            </>
-          )}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false} className="picker-menu">
-        <SelectGroup>
-          {options.map((o) => (
-            <SelectItem value={o.value} key={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
+}
+const PickerMenu = lazy(() => import('./PickerMenu'))
+// The button keeps its size and accessible name while the Base UI listbox
+// loads. Once activated, Base UI manages keyboard selection and focus return.
+export function Picker(props: PickerProps) {
+  const [activated,setActivated]=useState(false)
+  const {label,options,value,icon: Icon,disabled,extra,placeholder='请选择'}=props
+  const trigger=<button type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label={label} className="picker picker-rest" data-slot="select-trigger" disabled={disabled} onClick={()=>setActivated(true)} onKeyDown={(e)=>{
+    if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();setActivated(true)}
+    else if (e.key.trim().length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey) {
+      const option=options.find(o=>o.label.toLowerCase().startsWith(e.key.toLowerCase()))
+      if(option)props.onChange(option.value)
+    }
+  }}>
+    <span data-slot="select-value">{Icon&&<Icon />}<span className="truncate">{options.find(o=>o.value===value)?.label??placeholder}</span>{extra}</span><ChevronDown />
+  </button>
+  return activated ? <Suspense fallback={trigger}><PickerMenu {...props} /></Suspense> : trigger
 }
 export function Segment({
   label,
@@ -162,10 +120,11 @@ export function Segment({
   )
 }
 export function Message({ children, onClose, error = true }: { children: ReactNode; onClose?: () => void; error?: boolean }) {
+  const manage = useContext(ManageRuntime)
   return (
     <Alert className="message" variant={error ? 'destructive' : 'default'}>
       {error ? <CircleAlert /> : <CheckCircle2 />}
-      <AlertDescription>{children}</AlertDescription>
+      <AlertDescription>{children}{manage && typeof children === 'string' && runtimeError(children) && <Button size="xs" variant="outline" onClick={manage}>管理运行环境</Button>}</AlertDescription>
       {onClose && (
         <Button aria-label="关闭提示" size="icon-xs" variant="ghost" onClick={onClose}>
           <X />
@@ -174,46 +133,9 @@ export function Message({ children, onClose, error = true }: { children: ReactNo
     </Alert>
   )
 }
-export function Confirm({
-  title,
-  description,
-  action = '删除',
-  onClose,
-  onConfirm,
-}: {
-  title: string
-  description: string
-  action?: string
-  onClose: () => void
-  onConfirm: () => void
-}) {
-  return (
-    <AlertDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>取消</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onClick={() => {
-              onClose()
-              onConfirm()
-            }}
-          >
-            {action}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  )
+const Confirmation = lazy(() => import('./Confirmation'))
+export function Confirm(props:ComponentProps<typeof Confirmation>) {
+ return <Suspense fallback={null}><Confirmation {...props} /></Suspense>
 }
 export function Elapsed({ start }: { start: number }) {
   const [now, setNow] = useState(() => Date.now())

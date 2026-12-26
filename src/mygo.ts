@@ -197,6 +197,11 @@ export interface BackupPreview {
   previewKey: string;
 }
 
+export interface BoardUpdate {
+  version: string;
+  board?: TaskBoard;
+}
+
 /**
  * CaseBundle contains just the selected definitions and their dependencies.
  * File IDs are local references, never IDs to update in the destination.
@@ -363,6 +368,7 @@ export interface InsightRow {
  * when the user is browsing a different page. Preserve original case indices.
  */
 export interface LatestCase {
+  runID?: string;
   case: CaseResult;
   scriptRun: string;
   scriptIndex: number;
@@ -546,6 +552,33 @@ export interface RunSettings {
   video: string;
 }
 
+export interface RuntimeComponent {
+  id: string;
+  name: string;
+  version: string;
+  path: string;
+  status: string;
+  message: string;
+  size: number;
+  installable: boolean;
+}
+
+export interface RuntimeInfo {
+  components: RuntimeComponent[];
+  external: boolean;
+  manual: boolean;
+  install: RuntimeInstall;
+}
+
+export interface RuntimeInstall {
+  id: string;
+  component: string;
+  status: string;
+  stage: string;
+  progress: number;
+  error: string;
+}
+
 export interface SearchHit {
   kind: string;
   title: string;
@@ -712,7 +745,9 @@ export const Workbench = {
   audit: bind<[], AuditEntry[]>("Workbench.Audit", () => []),
   backupAssets: bind<[], boolean>("Workbench.BackupAssets", () => []),
   board: bind<[], TaskBoard>("Workbench.Board", () => []),
+  boardChanges: bind<[string], BoardUpdate>("Workbench.BoardChanges", (version: string) => [version]),
   cancelAPIRequest: bind<[string], void>("Workbench.CancelAPIRequest", (id: string) => [id]),
+  cancelRuntimeInstall: bind<[string], void>("Workbench.CancelRuntimeInstall", (id: string) => [id]),
   /**
    * Run recording in the UI process. A fresh, unauthenticated browser owns the
    * recorder. No saved login data or model configuration is passed to it.
@@ -722,7 +757,9 @@ export const Workbench = {
   checkEnvironment: bind<[], Check[]>("Workbench.CheckEnvironment", () => []),
   checkMCP: bind<[], string>("Workbench.CheckMCP", () => []),
   checkModel: bind<[Provider, string, Model], Check[]>("Workbench.CheckModel", (p: Provider, key: string, m: Model) => [p, key, m]),
+  checkRuntime: bind<[], RuntimeInfo>("Workbench.CheckRuntime", () => []),
   checkTimedSuites: bind<[], void>("Workbench.CheckTimedSuites", () => []),
+  chooseNode: bind<[boolean], void>("Workbench.ChooseNode", (automatic: boolean) => [automatic]),
   cleanVideos: bind<[number, boolean, string], VideoUsage>("Workbench.CleanVideos", (before: number, passedOnly: boolean, previewKey: string) => [before, passedOnly, previewKey]),
   configure: bind<[AgentSettings], void>("Workbench.Configure", (settings: AgentSettings) => [settings]),
   current: bind<[], Run | null>("Workbench.Current", () => []),
@@ -750,10 +787,12 @@ export const Workbench = {
   importCases: bind<[CaseBundle, boolean, string], string>("Workbench.ImportCases", (bundle: CaseBundle, separate: boolean, projectID: string) => [bundle, separate, projectID]),
   initializeLimit: bind<[number], void>("Workbench.InitializeLimit", (workers: number) => [workers]),
   insights: bind<[InsightQuery], InsightPage>("Workbench.Insights", (q: InsightQuery) => [q]),
+  installRuntime: bind<[string], RuntimeInstall>("Workbench.InstallRuntime", (component: string) => [component]),
   library: bind<[], Workspace>("Workbench.Library", () => []),
   manageAPISecret: bind<[APISecretRef, string, string], boolean>("Workbench.ManageAPISecret", (ref: APISecretRef, action: string, value: string) => [ref, action, value]),
   mediaURL: bind<[string, string, number], string>("Workbench.MediaURL", (id: string, kind: string, index: number) => [id, kind, index]),
   moveCases: bind<[string[], string], void>("Workbench.MoveCases", (ids: string[], projectID: string) => [ids, projectID]),
+  openNodeDownload: bind<[], void>("Workbench.OpenNodeDownload", () => []),
   previewAPIDocument: bind<[string, string], APIDocument>("Workbench.PreviewAPIDocument", (source: string, raw: string) => [source, raw]),
   previewAPIRequest: bind<[APIDebugInput], APITarget>("Workbench.PreviewAPIRequest", (input: APIDebugInput) => [input]),
   previewBackup: bind<[string], BackupPreview>("Workbench.PreviewBackup", (source: string) => [source]),
@@ -765,6 +804,8 @@ export const Workbench = {
   retryFailed: bind<[string], Run>("Workbench.RetryFailed", (id: string) => [id]),
   review: bind<[ReviewItem[], string], void>("Workbench.Review", (items: ReviewItem[], action: string) => [items, action]),
   runDetail: bind<[string], Run>("Workbench.RunDetail", (id: string) => [id]),
+  runtimeInstallStatus: bind<[string], RuntimeInstall>("Workbench.RuntimeInstallStatus", (id: string) => [id]),
+  runtimeStatus: bind<[], RuntimeInfo>("Workbench.RuntimeStatus", () => []),
   saveAPIFlow: bind<[APIFlow], APIFlow>("Workbench.SaveAPIFlow", (flow: APIFlow) => [flow]),
   saveAPIFlowSites: bind<[APIFlowSites], void>("Workbench.SaveAPIFlowSites", (sites: APIFlowSites) => [sites]),
   saveCase: bind<[TestCase], TestCase>("Workbench.SaveCase", (c: TestCase) => [c]),

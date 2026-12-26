@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/egoist/mygo"
 )
 
 // Only this explicitly typed facade is bound to the desktop. Dialogs and
@@ -173,7 +175,11 @@ func (d *Desktop) Setup() (Setup, error) {
 	if prefix != "" {
 		command = "/usr/bin/env " + prefix + command
 	}
-	return Setup{Codex: "codex mcp add midscene -- " + command, Claude: "claude mcp add --transport stdio midscene -- " + command, MCP: string(data), CLI: "cd " + quoteShell(filepath.Clean(d.client.root)) + " && " + prefix + "pnpm agent doctor --json"}, nil
+	cli := "cd " + quoteShell(filepath.Clean(d.client.root)) + " && " + prefix + "pnpm agent doctor --json"
+	if packagedRuntime(exe) != "" {
+		cli = prefix + quoteShell(exe) + " agent doctor --json"
+	}
+	return Setup{Codex: "codex mcp add midscene -- " + command, Claude: "claude mcp add --transport stdio midscene -- " + command, MCP: string(data), CLI: cli}, nil
 }
 func (d *Desktop) SaveSuite(row Suite) (Suite, error) {
 	return localCall[Suite](d.client, "saveSuite", desktopArgs{Suite: row})
@@ -258,4 +264,41 @@ func (d *Desktop) SendAPIRequest(input APIDebugInput) (APIResponse, error) {
 }
 func (d *Desktop) CancelAPIRequest(id string) error {
 	return d.invoke("api.cancel", desktopArgs{ID: id})
+}
+func (d *Desktop) BoardChanges(version string) (BoardUpdate, error) {
+	update, err := localCall[BoardUpdate](d.client, "boardChanges", desktopArgs{ID: version})
+	if errors.Is(err, errServiceUpgrade) {
+		board, err := d.Board()
+		return BoardUpdate{Board: &board}, err
+	}
+	return update, err
+}
+func (d *Desktop) RuntimeStatus() (RuntimeInfo, error) {
+	return localCall[RuntimeInfo](d.client, "runtime.status", desktopArgs{})
+}
+func (d *Desktop) CheckRuntime() (RuntimeInfo, error) {
+	return localCall[RuntimeInfo](d.client, "runtime.check", desktopArgs{})
+}
+func (d *Desktop) InstallRuntime(component string) (RuntimeInstall, error) {
+	return localCall[RuntimeInstall](d.client, "runtime.install", desktopArgs{ID: component})
+}
+func (d *Desktop) RuntimeInstallStatus(id string) (RuntimeInstall, error) {
+	return localCall[RuntimeInstall](d.client, "runtime.progress", desktopArgs{ID: id})
+}
+func (d *Desktop) CancelRuntimeInstall(id string) error {
+	return d.invoke("runtime.cancel", desktopArgs{ID: id})
+}
+func (d *Desktop) ChooseNode(automatic bool) error {
+	path := ""
+	if !automatic {
+		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择 Node.js 24+ 的 node 可执行文件", ShowHiddenFiles: true})
+		if err != nil || len(files) == 0 {
+			return err
+		}
+		path = files[0]
+	}
+	return d.invoke("runtime.node", desktopArgs{ID: path})
+}
+func (d *Desktop) OpenNodeDownload() error {
+	return mygo.Shell.OpenExternal("https://nodejs.org/zh-cn/download")
 }

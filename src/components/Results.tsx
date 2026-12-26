@@ -1,3 +1,6 @@
+import '@/styles/results.css'
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { browserLabel, dateText, duration, runLabel, running, timeText } from '@/desktop'
 import { failedStep, separateCaseError } from '@/lib/evidence'
 import { useRunDetail, type Paging } from '@/lib/history'

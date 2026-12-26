@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -19,9 +18,17 @@ func (d *Desktop) CaptureActions(ctx context.Context, id, rawURL string) (string
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, nodeBinary(), "e2e/capture.mjs")
+	lease, err := d.media.runtimeLease(false)
+	if err != nil {
+		return "", err
+	}
+	defer lease.Close()
+	p, err := d.media.runnerPaths(ctx, false, false, "chromium", false)
+	if err != nil {
+		return "", err
+	}
+	cmd := p.command(ctx, connection{}.env(), "e2e/capture.mjs")
 	cmd.Dir = d.media.root
-	cmd.Env = connection{}.env()
 	cmd.WaitDelay = 4 * time.Second
 	in, err := cmd.StdinPipe()
 	if err != nil {

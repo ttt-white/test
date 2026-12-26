@@ -9,14 +9,14 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// A portable build keeps its private runner next to the app resources. A
+// A portable build keeps its signed runner scripts next to the app resources. A
 // source checkout remains the fallback for development and standard builds.
 func packagedRuntime(exe string) string {
 	if filepath.Base(filepath.Dir(exe)) != "MacOS" {
 		return ""
 	}
 	dir := filepath.Join(filepath.Dir(exe), "..", "Resources", "runner")
-	if fileExists(filepath.Join(dir, "bin", "node")) && fileExists(filepath.Join(dir, "e2e", "playwright.config.ts")) {
+	if fileExists(filepath.Join(dir, "runtime", "manifest.json")) && fileExists(filepath.Join(dir, "e2e", "playwright.config.ts")) {
 		return dir
 	}
 	return ""
@@ -67,9 +67,6 @@ func main() {
 		log.Fatal(err)
 	}
 	root := projectRoot()
-	if exe, err := os.Executable(); err == nil && packagedRuntime(exe) != "" {
-		_ = os.Setenv("PLAYWRIGHT_BROWSERS_PATH", filepath.Join(root, "browsers"))
-	}
 	client := &localClient{root: root, home: home}
 	defer client.close()
 	app := &Desktop{client: client, media: &Workbench{root: root, home: home}}
@@ -93,6 +90,10 @@ func main() {
 		case "e2e":
 			if err := app.cli(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
+				if errorCode(err) == 6 {
+					client.close()
+					os.Exit(6)
+				}
 				os.Exit(1)
 			}
 			return

@@ -2,12 +2,11 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -138,9 +137,14 @@ func pageOf(items []agentReply, in agentInput, key string) agentReply {
 	return agentReply{key: append([]agentReply{}, items[start:end]...), "total": len(items), "nextOffset": end, "hasMore": end < len(items)}
 }
 func (w *Workbench) environmentForAgent(s Workspace) agentReply {
-	_, node := exec.LookPath(nodeBinary())
+	node, version, _ := w.selectNode(context.Background())
+	p := w.paths(node)
+	ready := compareVersions(version, "24") >= 0
+	if ready && w.external() {
+		p.locateNPM(context.Background(), w.home)
+	}
 	b := w.board()
-	return agentReply{"enabled": s.Agent.Enabled, "service": "local", "node": node == nil, "playwright": fileExists(filepath.Join(w.root, "node_modules", "@playwright", "test", "cli.js")), "ego": egoBinary() != "", "globalWorkers": b.Limit, "protocol": "stdio", "tools": len(toolNames), "modelConfigured": s.Selected != "env" || w.Environment().Ready}
+	return agentReply{"enabled": s.Agent.Enabled, "service": "local", "node": ready, "playwright": ready && p.playwright != "" && fileExists(p.cli()) && compareVersions(packageVersion(p.playwright), verified.Playwright) >= 0, "ego": egoBinary() != "", "globalWorkers": b.Limit, "protocol": "stdio", "tools": len(toolNames), "modelConfigured": s.Selected != "env" || w.Environment().Ready}
 }
 func (w *Workbench) agent(source string, in agentInput) (out agentReply, err error) {
 	if !agentSource(source) {
@@ -411,7 +415,7 @@ func (w *Workbench) submitAgent(source string, in agentInput, addProject func(st
 	}
 	r, err := w.submit(o)
 	if err != nil {
-		if errors.Is(err, errPermission) || errors.Is(err, errConflict) {
+		if errors.Is(err, errPermission) || errors.Is(err, errConflict) || errors.Is(err, errRuntime) || errors.Is(err, errRuntimeBusy) {
 			return Run{}, err
 		}
 		return Run{}, errors.New(mask(err.Error()))

@@ -1,3 +1,6 @@
+import '@/styles/case-file.css'
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { errorText, exportCases, host, importCases } from '@/desktop'
 import { newAPI } from '@/lib/api'
 import { caseFileLimit, encodeCaseFile, parseCaseFile, selectCaseBundle, type CaseFormat } from '@/lib/caseFiles'

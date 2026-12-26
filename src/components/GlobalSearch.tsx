@@ -1,5 +1,6 @@
+import '@/styles/search.css'
 import { dateText, desktop, errorText } from '@/desktop'
-import { projectOptions, projectPath } from '@/lib/projects'
+import { projectOptions, projectPaths } from '@/lib/projects'
 import { Workbench, type SearchHit, type SearchPage, type SearchQuery, type TaskBoard, type Workspace } from '@/mygo'
 import { ArrowUpLeft, ChevronLeft, ChevronRight, ClipboardList, FilePenLine, Folder, History, Search } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -33,8 +34,9 @@ const pageSize = 30
 function preview(lib: Workspace, args: SearchQuery): SearchPage {
   const words = args.query.toLowerCase().split(/\s+/).filter(Boolean)
   const rows: SearchHit[] = []
+  const paths = projectPaths(lib.projects)
   function add(hit: SearchHit, fields: string[]) {
-    const path = projectPath(lib.projects, hit.projectId ?? '')
+    const path = paths.get(hit.projectId ?? '')??[]
     if (args.projectId && !path.some((p) => p.id === args.projectId)) return
     hit.project = path.map((p) => p.name).join(' / ')
     const text = [hit.title, hit.project, hit.caseId, hit.projectId, ...fields].join(' ').toLowerCase()

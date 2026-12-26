@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/egoist/mygo"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo"
 )
 
 func (w *Workbench) ExportYAML(name, source string) (bool, error) {
@@ -54,9 +54,17 @@ func (w *Workbench) inspectCases(cases []TestCase, requirements map[string]caseR
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, nodeBinary(), "e2e/yaml-check.mjs")
+	lease, err := w.runtimeLease(false)
+	if err != nil {
+		return false, err
+	}
+	defer lease.Close()
+	p, err := w.runnerPaths(ctx, true, false, "", false)
+	if err != nil {
+		return false, err
+	}
+	cmd := p.command(ctx, connection{}.env(), "e2e/yaml-check.mjs")
 	cmd.Dir = w.root
-	cmd.Env = connection{}.env()
 	cmd.Stdin = bytes.NewReader(data)
 	out, err := cmd.Output()
 	var checked []struct {

@@ -7,7 +7,7 @@ import { explainFailure, failureKind, type Phase } from './failures'
 const inputs: { mode: string }[] = JSON.parse(readFileSync(join(process.env.WB_DIR!, 'input.json'), 'utf8'))
 function describeFailure(error?: TestError, phase: Phase = 'unknown') {
   const message = explainFailure(stripVTControlCharacters(error?.message ?? error?.value ?? ''))
-  if (message.includes("Executable doesn't exist")) return '未安装 Chromium，请运行 pnpm exec playwright install chromium'
+  if (message.includes("Executable doesn't exist")) return '[RUNTIME_MISSING] 请在运行环境中安装匹配的 Chromium 和录屏组件'
   if (message.includes('net::ERR_')) return '页面加载失败，' + message.match(/net::ERR_[A-Z0-9_]+/)?.[0]
   if (message.includes('页面返回 HTTP')) return message.slice(0, 150)
   const timeout = message.match(/Test timeout of (\d+)ms/)

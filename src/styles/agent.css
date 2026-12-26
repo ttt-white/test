@@ -1,18 +1,3 @@
-/* The four Agent views share the workbench's compact typography and colors. */
-.rail .nav-count {
-  margin-left: auto;
-  min-width: 19px;
-  padding: 0 4px;
-  line-height: 18px;
-  background: var(--soft);
-  border-radius: 6px;
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
-}
-.rail [aria-current] .nav-count {
-  background: var(--card);
-}
 .console-page {
   flex: 1;
   min-height: 0;
@@ -412,52 +397,10 @@
   .tools .stop-current {
     padding-inline: 8px;
   }
-  .rail .nav-link {
-    padding-inline: 7px;
-    gap: 6px;
-  }
 }
 @media (max-width: 960px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .rail {
-    gap: 9px;
-    padding-inline: 8px;
-    min-width: 0;
-  }
-  .rail nav {
-    min-width: 0;
-    flex: 1;
-    overflow: auto;
-    padding: 4px;
-    scrollbar-width: none;
-  }
-  .rail nav::-webkit-scrollbar {
-    display: none;
-  }
-  .rail .nav-link {
-    padding-inline: 7px;
-    flex-shrink: 0;
-  }
-  .rail .nav-count {
-    min-width: 15px;
-    line-height: 16px;
-    font-size: 10px;
-  }
-  .rail .wordmark,
-  .rail .self-check,
-  .rail .help-btn {
-    font-size: 0;
-    gap: 0;
-    flex-shrink: 0;
-  }
-  .rail .self-check,
-  .rail .help-btn {
-    padding-inline: 6px;
-  }
-  .rail .nav-link svg {
-    display: none;
   }
   .console-section {
     padding: 10px;
@@ -470,9 +413,6 @@
   }
 }
 @media (max-width: 700px) {
-  .rail .wordmark {
-    display: none;
-  }
   .task-center {
     overflow: auto;
   }
@@ -510,59 +450,6 @@
   }
 }
 @media (max-width: 625px) {
-  .rail nav {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-auto-rows: 29px;
-    row-gap: 1px;
-    overflow: visible;
-    position: relative;
-    padding: 3px 0;
-  }
-  .rail .nav-link {
-    font-size: 12px;
-    height: 29px;
-    padding-inline: 0;
-    position: relative;
-  }
-  .rail .nav-count {
-    position: absolute;
-    right: 1px;
-    top: 1px;
-    min-width: 12px;
-    padding: 0 2px;
-    line-height: 13px;
-  }
-  .rail .rail-foot {
-    display: contents;
-  }
-  .rail {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 30px;
-    grid-template-rows: auto;
-    gap: 0 3px;
-    position: relative;
-    padding-inline: 5px;
-  }
-  .rail .rail-bottom {
-    position: absolute;
-    right: 6px;
-    top: 3px;
-  }
-  .rail .self-check {
-    position: absolute;
-    right: 6px;
-    bottom: 3px;
-    height: 29px;
-  }
-  .rail .help-btn {
-    position: absolute;
-    right: calc(12.5% + 15px);
-    transform: translateX(50%);
-    bottom: 3px;
-    width: 50px;
-    height: 29px;
-  }
   .tools:has(.stop-current) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -603,9 +490,6 @@
   }
   .console-section .segmented svg {
     display: none;
-  }
-  .rail .nav-count {
-    right: -3px;
   }
 }
 /* Keep entire rows readable on smaller windows, including the last permission

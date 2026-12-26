@@ -1,45 +1,23 @@
-import { Cases } from '@/components/Cases'
-import { HistoryView } from '@/components/Results'
-import { Confirm, IconButton, Message, Picker, Segment } from '@/components/shared'
+import { Navigation } from '@/components/Navigation'
+import { tabLabels, type Tab } from '@/lib/navigation'
+import { Cases, WorkerInput } from '@/components/Cases'
+const HistoryView = lazy(() => import('@/components/Results').then((m) => ({ default: m.HistoryView })))
+import { Confirm, Message, Picker, Segment } from '@/components/shared'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
-import { TooltipProvider } from '@/components/ui/tooltip'
 import { batchPlan, readWorkerLimits, workerKeys, workerLimit } from '@/lib/concurrency'
 import { rowCount } from '@/lib/data'
 import { useHistoryPage, useRecent, useRunDetail } from '@/lib/history'
-import { caseSection, projectTree, sectionLibrary, type CaseSection } from '@/lib/projects'
+import { caseSection, projectTree, type CaseSection } from '@/lib/projects'
 import { cn } from '@/lib/utils'
-import {
-  Activity,
-  ArrowUpRight,
-  Boxes,
-  Braces,
-  Cable,
-  ChartNoAxesCombined,
-  CircleHelp,
-  ClipboardList,
-  Cpu,
-  EyeOff,
-  FilePenLine,
-  Globe,
-  History,
-  Layers,
-  Monitor,
-  MonitorCheck,
-  Moon,
-  Network,
-  Play,
-  RefreshCw,
-  Search,
-  Settings2,
-  Square,
-  Sun,
-  X,
-} from 'lucide-react'
+import { Cpu, EyeOff, Globe, Monitor, MonitorCheck, Network, Play, RefreshCw, Square, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { isTodoExample } from '../e2e/todo'
-import { parseYaml } from '../e2e/yaml'
+import { useCaseEditor } from './lib/useCaseEditor'
+import { useTaskBoard } from './lib/useTaskBoard'
+import { useYaml, localOnly } from './lib/useYaml'
+import { ManageRuntime, runtimeError, useRuntime, missingComponents } from './lib/runtime'
+import { useAction } from './lib/useAction'
 import { defaultEnv, desktop, errorText, library, previewMessage, running, saveCase, setWindowTitle } from './desktop'
 import {
   Workbench,
@@ -48,25 +26,12 @@ import {
   type Run,
   type SearchHit,
   type Suite,
-  type TaskBoard,
+
   type TestCase,
   type Workspace,
 } from './mygo'
 
-const tabs = [
-  { label: '端到端测试', icon: ClipboardList, id: 'cases' },
-  { label: '接口测试', icon: Braces, id: 'api' },
-  { label: '测试套件', icon: Layers, id: 'suites' },
-  { label: '环境管理', icon: Network, id: 'environments' },
-  { label: '任务中心', icon: Activity, id: 'tasks' },
-  { label: '运行历史', icon: History, id: 'history' },
-  { label: '用例草稿', icon: FilePenLine, id: 'drafts' },
-  { label: '测试分析', icon: ChartNoAxesCombined, id: 'analysis' },
-  { label: '运行设置', icon: Settings2, id: 'settings' },
-  { label: '模型配置', icon: Boxes, id: 'models' },
-  { label: 'Agent 接入', icon: Cable, id: 'agent' },
-] as const
-type Tab = (typeof tabs)[number]['id']
+const WorkbenchHelp = lazy(()=> import('@/components/WorkbenchHelp'))
 const APIFlows = lazy(() => import('@/components/APIFlows'))
 const apiViews = [
   { value: 'flow', label: '调用动线' },
@@ -81,7 +46,7 @@ const GlobalSearch = lazy(() => import('@/components/GlobalSearch'))
 const Drafts = lazy(() => import('@/components/Drafts'))
 const TaskCenter = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TaskCenter })))
 const TestAnalysis = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TestAnalysis })))
-const emptyBoard: TaskBoard = { active: [], used: 0, limit: 4, connections: 0, revision: 0, pending: 0 }
+const Runtime = lazy(() => import('@/components/Runtime'))
 const modes = [
   { value: 'headed', label: '可视化', icon: Monitor },
   { value: 'headless', label: '无头', icon: EyeOff },
@@ -89,42 +54,6 @@ const modes = [
 ]
 const blank: Workspace = { projects: [], cases: [], providers: [], selected: 'env' }
 const Models = lazy(() => import('@/components/Models').then((m) => ({ default: m.Models })))
-
-function useCaseEditor(lib: Workspace, section: CaseSection) {
-  const { cases, projects } = useMemo(() => sectionLibrary(lib.projects, lib.cases, section), [lib.projects, lib.cases, section])
-  const [editing, setDraft] = useState<TestCase | null>(null)
-  const [checked, setChecked] = useState<string[]>([])
-  const [pinned, setPinned] = useState('')
-  // Never serialize credentials into case drafts or navigation state.
-  const [login, setLogin] = useState<LoginChange | null>(null)
-  const draft = editing ?? cases[0] ?? null
-  const focused = cases.find((c) => c.id === draft?.id)
-  const dirty = useMemo(
-    () => Boolean(draft && (login || !focused || (draft !== focused && JSON.stringify(draft) !== JSON.stringify(focused)))),
-    [draft, focused, login],
-  )
-  const restore = useCallback(
-    (data: Workspace, run?: Run) => {
-      const rows = data.cases.filter((c) => caseSection(c) === section)
-      const ids = new Set(rows.map((c) => c.id))
-      const selected = run && !run.smoke ? [...new Set(run.cases.map((c) => c.baseID || c.id))].filter((id) => ids.has(id)) : []
-      setDraft(rows.find((c) => c.id === selected[0]) ?? rows[0] ?? null)
-      setChecked(selected)
-      setPinned(run?.id ?? '')
-    },
-    [section],
-  )
-  return { cases, projects, draft, setDraft, login, setLogin, checked, setChecked, dirty, pinned, setPinned, restore }
-}
-
-function localOnly(row: TestCase) {
-  if (row.mode !== 'yaml') return row.mode === 'script' || row.mode === 'api'
-  try {
-    return !parseYaml(row.yaml).model
-  } catch {
-    return false
-  }
-}
 
 export default function App() {
   const [dark, setDark] = useState(
@@ -139,7 +68,6 @@ export default function App() {
   const [flowPinned, setFlowPinned] = useState('')
   const [flowCase, setFlowCase] = useState('')
   const flowPage = apiOnly && apiView === 'flow'
-  const [board, setBoard] = useState(emptyBoard)
   const [selectedRun, setSelectedRun] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [destination, setDestination] = useState<SearchHit>()
@@ -167,13 +95,26 @@ export default function App() {
   const [launch, setLaunch] = useState<LaunchRequest>()
   const [error, setError] = useState('')
   const showError = useCallback((e: unknown) => setError(errorText(e)), [])
-  const recent = useRecent(board.revision, showError)
-  const { page, paginate, locate } = useHistoryPage(board.revision, showError, tab === 'analysis')
+  const refresh = useCallback(async () => {
+    const [data, info] = await Promise.all([library(), desktop ? Workbench.environment() : defaultEnv])
+    setLib(data)
+    setEnv(info)
+    return data
+  }, [])
+  const [loaded, setLoaded] = useState(false)
+  const [help, setHelp] = useState(false)
+  const [missing, setMissing] = useState(false)
+  const [notice, setNotice] = useState('')
+  const {board, setBoard, initialize, finishing} = useTaskBoard(loaded, setNotice, refresh, showError)
+  const afterRuntime = useCallback(() => { if (desktop) void Workbench.environment().then(setEnv).catch(showError) }, [showError])
+  const runtime = useRuntime(loaded,afterRuntime)
+  const recent = useRecent(board.revision, showError, loaded)
+  const { page, paginate, locate } = useHistoryPage(board.revision, showError, tab === 'analysis', '', ['history', 'tasks', 'analysis'].includes(tab))
   const history = page.rows
   const fits = (r: Run) => (r.browser === 'api') === apiOnly && !!r.cases[0]?.flow === flowPage
-  const sectionRuns = board.active.filter(fits)
+  const sectionRuns = useMemo(() => board.active.filter((r) => (r.browser === 'api') === apiOnly && !!r.cases[0]?.flow === flowPage), [board.active, apiOnly, flowPage])
   const pinnedID = flowPage ? flowPinned : pinned
-  const activeRun = sectionRuns.find((r) => r.id === pinnedID) ?? sectionRuns[0]
+  const activeRun = pinnedID ? sectionRuns.find((r) => r.id === pinnedID) : sectionRuns[0]
   const focusID = flowCase || web.draft?.id || ''
   const flowResult = flowPage
     ? (recent.flows?.find((s) => s.ref.rowID === focusID) ?? recent.flows?.find((s) => s.ref.caseID === focusID))?.resultID
@@ -181,31 +122,28 @@ export default function App() {
   const recentID = flowPage ? flowResult || recent.latestFlowID : apiOnly ? recent.latestAPIID : recent.latestWebID
   // Older desktop services only return the single, workspace-wide latest ID.
   const legacyID = !recent.latestWebID && !recent.latestAPIID && !recent.latestFlowID ? recent.latestID : ''
-  const latest = useRunDetail(
-    casePage && !activeRun ? flowResult || pinnedID || recentID || legacyID : '',
-    board.revision,
-    showError,
-  )
-  const current = activeRun ?? (latest && fits(latest) ? latest : null)
+  const resultID = casePage && !activeRun ? flowResult || pinnedID || recentID || legacyID : ''
+  const latest = useRunDetail(resultID, board.revision, showError)
+  const transitioning = latest===undefined ? finishing.find(run=>run.id===resultID) : undefined
+  const current = activeRun ?? transitioning ?? (latest && fits(latest) ? latest : null)
   const [starting, setStarting] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const [help, setHelp] = useState(false)
-  const [missing, setMissing] = useState(false)
-  const [notice, setNotice] = useState('')
   const active = current && running(current.status) ? current : null
   const busy = starting
   const selection = useMemo(() => new Set(checked), [checked])
-  const selectedCases = checked.length
+  const selectedCases = useMemo(() => checked.length
     ? cases.filter((row) => selection.has(row.id)).map((row) => (draft?.id === row.id ? draft : row))
     : draft
       ? [draft]
-      : []
+      : [], [cases, checked.length, draft, selection])
   const engine = apiOnly ? 'api' : ego ? 'ego' : 'chromium'
   function setConcurrency(n: number) {
     setLimits((prev) => ({ ...prev, [engine]: n }))
     localStorage.setItem(engine === 'api' ? 'midscene.api.workers' : workerKeys[engine], String(n))
   }
-  const scriptsOnly = selectedCases.length > 0 && selectedCases.every(localOnly)
+  const yaml = useYaml(selectedCases.some((c) => c.mode === 'yaml'), showError)
+  const scriptsOnly = selectedCases.length > 0 && selectedCases.every((c) => localOnly(c,yaml))
+  const usesSDK = selectedCases.some(c => c.mode==='yaml'||c.mode==='ai')
+  const missingRuntime = useMemo(()=>missingComponents(runtime.info,browser,usesSDK,lib.video!=='off'),[runtime.info,browser,usesSDK,lib.video])
   const executionCount = selectedCases.reduce((total, c) => total + rowCount(c.data), 0)
   const plan = batchPlan(executionCount, Math.min(limits[engine], desktop ? board.limit : Infinity))
   // A restored run may use a different limit. Only explicit edits change preferences.
@@ -225,12 +163,6 @@ export default function App() {
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
   }, [loaded])
-  const refresh = useCallback(async () => {
-    const [data, info] = await Promise.all([library(), desktop ? Workbench.environment() : defaultEnv])
-    setLib(data)
-    setEnv(info)
-    return data
-  }, [])
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
     localStorage.setItem('midscene.theme', dark ? 'dark' : 'light')
@@ -238,17 +170,13 @@ export default function App() {
   useEffect(() => {
     setWindowTitle()
     let canceled = false
-    void Promise.all([
-      library(),
-      desktop ? Workbench.environment() : defaultEnv,
-      desktop
-        ? Workbench.initializeLimit(Math.max(...Object.values(readWorkerLimits(localStorage)))).then(() => Workbench.board())
-        : emptyBoard,
-    ])
-      .then(([data, info, initial]) => {
+    // Provider detection can start Node. Never hold editing or HTTP tools
+    // behind that independent probe on a fresh or offline installation.
+    if(desktop)void Workbench.environment().then(info=>{if(!canceled)setEnv(info)}).catch(e=>{if(!canceled)showError(e)})
+    void Promise.all([library(),initialize(Math.max(...Object.values(readWorkerLimits(localStorage))))])
+      .then(([data, initial]) => {
         if (canceled) return
         setLib(data)
-        setEnv(info)
         setBoard(initial)
         const runs = initial.active.filter((r) => running(r.status))
         const webRun = runs.find((r) => r.browser !== 'api')
@@ -278,49 +206,12 @@ export default function App() {
     return () => {
       canceled = true
     }
-  }, [showError, restoreWeb, restoreAPI])
+  }, [showError, restoreWeb, restoreAPI,setBoard,initialize])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 2600)
     return () => clearTimeout(timer)
   }, [notice])
-  useEffect(() => {
-    if (!loaded || !desktop) return
-    let canceled = false
-    let timer: number
-    let lastMinute = -1,
-      lastNotice = Date.now()
-    async function poll() {
-      let delay = 1500
-      try {
-        const next = await Workbench.board()
-        if (canceled) return
-        setBoard(next)
-        const fresh = next.notices?.filter((n) => n.at > lastNotice) ?? []
-        if (fresh.length) {
-          lastNotice = fresh.at(-1)!.at
-          setNotice(fresh.map((n) => n.text).join(' · '))
-          void refresh().catch(showError)
-        }
-        const minute = Math.floor(Date.now() / 60000)
-        if (next.hasTimed && minute !== lastMinute) {
-          lastMinute = minute
-          void Workbench.checkTimedSuites().catch((e) => {
-            if (!canceled) showError(e)
-          })
-        }
-        if (next.active.length) delay = 450
-      } catch (e) {
-        if (!canceled) showError(e)
-      }
-      if (!canceled) timer = window.setTimeout(() => void poll(), delay)
-    }
-    void poll()
-    return () => {
-      canceled = true
-      clearTimeout(timer)
-    }
-  }, [loaded, showError, refresh])
   function changeTab(next: Tab, anchor = '') {
     if (next === 'api' && tab === 'cases' && web.draft?.id) setFlowCase(web.draft.id)
     setDestination(undefined)
@@ -330,6 +221,7 @@ export default function App() {
       locate(anchor)
       setSelectedRun(anchor)
     }
+    if (next === 'runtime' && runtime.job?.status!=='running') void runtime.refresh()
     if (next === 'models') setModelsOpened(true)
     if (['models', 'agent', 'settings', 'environments', 'suites'].includes(next)) void refresh().catch(showError)
   }
@@ -352,6 +244,9 @@ export default function App() {
         target.setLogin(null)
         target.setDraft(row)
       }
+      const activeResult=board.active.find(run=>run.cases.some(item=>(item.baseID||item.id)===row.id))
+      const recentResult=recent.cases.find(result=>(result.case.baseID||result.case.id)===row.id)
+      target.setPinned(activeResult?.id || recentResult?.runID || '')
     } else if (hit.kind === 'project' && !editor.projects.some((p) => p.id === hit.projectId)) {
       section = apiOnly ? 'cases' : 'api'
     }
@@ -431,7 +326,7 @@ export default function App() {
   }
   async function save(row: TestCase, change: LoginChange | null) {
     const item = { ...row, name: row.name.trim(), url: row.url.trim(), steps: row.steps.trim(), expected: row.expected.trim() }
-    if (item.mode === 'yaml') item.url = parseYaml(item.yaml).url || item.url
+    if (item.mode === 'yaml') item.url = (await import('./lib/yamlEngine')).parse(item.yaml).url || item.url
     if (!item.name || !item.url) throw new Error('请填写用例名称和目标网址')
     if (item.mode === 'script') {
       if (!(ego ? item.egoScript : item.script).trim()) throw new Error(ego ? '请填写 ego lite 脚本' : '请填写 Playwright 脚本')
@@ -446,7 +341,12 @@ export default function App() {
     setNotice('用例已保存')
     return saved
   }
-  async function start(smoke = false) {
+  const openRuntime = useAction(() => {
+    setHelp(false);setMissing(false);setLaunch(undefined);setSuiteEditor(undefined)
+    changeTab('runtime')
+  })
+  const [webEnvironment,setWebEnvironment] = useState('original')
+  async function start(smoke = false, explicit?: string[]) {
     if (busy) return
     setError('')
     if (!desktop && smoke) {
@@ -457,28 +357,33 @@ export default function App() {
     try {
       let ids: string[] = []
       if (!smoke) {
-        for (const c of selectedCases) if (c.mode === 'yaml') parseYaml(c.yaml)
-        if (desktop && !scriptsOnly && lib.selected === 'env') {
+        const selected = explicit ?? checked
+        const idSet = explicit ? new Set(explicit) : selection
+        const targets = explicit ? cases.filter((c) => idSet.has(c.id)).map((c) => draft?.id === c.id ? draft : c) : selectedCases
+        const parser = targets.some((c) => c.mode === 'yaml') ? await import('./lib/yamlEngine') : undefined
+        for (const c of targets) if (c.mode === 'yaml') parser?.parse(c.yaml)
+        if (desktop && !targets.every((c) => localOnly(c,parser)) && lib.selected === 'env') {
           const info = await Workbench.environment()
           setEnv(info)
           if (!info.ready) {
+            if (runtimeError(info.message)) throw Error(info.message)
             setMissing(true)
             return
           }
         }
-        const inBatch = draft && checked.includes(draft.id)
-        const row = dirty && draft && (!checked.length || inBatch) ? await save(draft, login) : draft
-        if (checked.length) {
+        const inBatch = draft && selected.includes(draft.id)
+        const row = dirty && draft && (!selected.length || inBatch) ? await save(draft, login) : draft
+        if (selected.length) {
           const rows = row && inBatch ? cases.map((c) => (c.id === row.id ? row : c)) : cases
-          ids = projectTree(lib.projects, rows).ids.filter((id) => selection.has(id))
+          ids = projectTree(lib.projects, rows).ids.filter((id) => idSet.has(id))
         } else if (row) ids = [row.id]
       }
       if (!smoke) {
         setLaunch({
           caseIDs: ids,
           browser: apiOnly ? 'api' : browser,
-          workers: plan.workers,
-          ...(apiOnly ? { environmentID: apiEnvironment } : {}),
+          workers: explicit ? batchPlan(explicit.length, Math.min(workers,board.limit)).workers : plan.workers,
+          environmentID: apiOnly ? apiEnvironment : webEnvironment,
         })
         return
       }
@@ -511,78 +416,31 @@ export default function App() {
       {starting ? '启动中' : runLabel}
     </Button>
   )
-  const smokeButton = (
-    <Button
-      variant="ghost"
-      className="self-check"
-      aria-label="浏览器自检"
-      onClick={() => void start(true)}
-      disabled={busy}
-      title="使用当前浏览器自检，无需模型密钥"
-    >
-      <MonitorCheck data-icon="inline-start" />
-      浏览器自检
-      <ArrowUpRight data-icon="inline-end" />
-    </Button>
-  )
+  const [collapsed,setCollapsed] = useState(() => localStorage.getItem('midscene.sidebar') === 'collapsed')
+  const toggleRail = useAction(() => {localStorage.setItem('midscene.sidebar',collapsed ? 'open':'collapsed');setCollapsed(!collapsed)})
+  const theme = useAction(() => setDark(!dark))
+  const search = useAction(() => setSearchOpen(true))
+  const showHelp = useAction(() => setHelp(true))
+  const smoke = useAction(() => void start(true))
+  const navigate = useAction(changeTab)
+  const runCases = useAction((ids: string[]) => void start(false,ids))
+  const selectResult = useAction((id: string) => editor.setPinned(id))
+  const showRunHistory=useAction(()=>changeTab('history',current?.id))
+  const analyze=useAction(taskProps.onAnalyze)
+  const retry=useAction(taskProps.onRetry)
+  const review=useAction(taskProps.onDraft)
+  const absent=useMemo(()=>missingRuntime.map(item=>item.name),[missingRuntime])
   return (
-    <TooltipProvider delay={300}>
-      <div className="app-shell">
-        <aside className="rail">
-          <div className="wordmark">
-            <img src="/mark.svg" width="34" height="34" alt="" />
-            Midscene
-          </div>
-          <Button
-            variant="outline"
-            className="search-launch"
-            aria-keyshortcuts="Meta+K Control+K"
-            aria-label="全局搜索"
-            title="全局搜索 (⌘ K)"
-            disabled={!loaded}
-            onClick={() => setSearchOpen(true)}
-          >
-            <Search data-icon="inline-start" />
-            <span>全局搜索</span>
-            <kbd>⌘ K</kbd>
-          </Button>
-          <div className="rail-caption">工作空间</div>
-          <nav aria-label="工作空间">
-            {tabs.map(({ label, icon: Icon, id }) => (
-              <Button
-                key={label}
-                variant="ghost"
-                className="nav-link"
-                aria-label={label}
-                title={label}
-                aria-current={tab === id ? 'page' : undefined}
-                onClick={() => changeTab(id)}
-              >
-                <Icon data-icon="inline-start" />
-                <span>{label}</span>
-                {id === 'tasks' && board.active.length > 0 && <b className="nav-count">{board.active.length}</b>}
-                {id === 'drafts' && board.pending > 0 && <b className="nav-count">{board.pending}</b>}
-              </Button>
-            ))}
-          </nav>
-          <div className="rail-foot">
-            {smokeButton}
-            <Button variant="ghost" className="help-btn" aria-label="使用帮助" onClick={() => setHelp(true)}>
-              <CircleHelp data-icon="inline-start" />
-              使用帮助
-            </Button>
-            <div className="rail-bottom">
-              <span className={cn('connection', desktop && 'connected')}>{desktop ? '桌面端已连接' : '浏览器预览'}</span>
-              <IconButton label={dark ? '切换到浅色' : '切换到深色'} icon={dark ? Sun : Moon} onClick={() => setDark(!dark)} />
-            </div>
-          </div>
-        </aside>
+    <ManageRuntime.Provider value={openRuntime}>
+      <div className={cn('app-shell',collapsed && 'rail-collapsed')}>
+        <Navigation tab={tab} change={navigate} count={board.active.length} pending={board.pending} collapsed={collapsed} toggle={toggleRail} dark={dark} theme={theme} search={search} help={showHelp} smoke={smoke} busy={busy} loaded={loaded} />
         <div className="work-area">
-          <header className="toolbar">
-            <h1>{tabs.find((item) => item.id === tab)?.label}</h1>
+          <header className={cn('toolbar',tab === 'cases' && 'test-toolbar')}>
+            <h1>{tabLabels.get(tab)}</h1>
             <div className="tools">
               {tab === 'cases' && (
                 <>
+                  <div className="env-picker"><Picker label="运行环境映射" icon={Network} options={[{ value:'original',label:'用例原址' }, ...(lib.environments ?? []).map((e) => ({ value:e.id,label:e.name }))]} value={webEnvironment} onChange={setWebEnvironment} disabled={busy} /></div>
                   <div className="model-picker">
                     {scriptsOnly ? (
                       <span className="model-free">
@@ -606,6 +464,7 @@ export default function App() {
                     )}
                   </div>
                   <Segment label="浏览器模式" options={modes} value={browser} disabled={busy} onChange={setBrowser} />
+                  <WorkerInput key={engine} workers={workers} onWorkers={setConcurrency} busy={busy} />
                 </>
               )}
               {apiOnly && <Segment label="接口视图" options={apiViews} value={apiView} onChange={setAPIView} />}
@@ -649,7 +508,7 @@ export default function App() {
                 {egoSpaces > 1 ? (
                   <strong>ego lite · {egoSpaces} 个独立空间并行。 </strong>
                 ) : Math.min(workers, board.limit) === 1 ? (
-                  '当前为顺序执行，可在「全选」右侧切换为并行。 '
+                  '当前为顺序执行，可在顶部工具栏切换为并行。 '
                 ) : (
                   `勾选多条用例后，最多 ${Math.min(workers, board.limit)} 个独立空间并行。 `
                 )}
@@ -722,6 +581,13 @@ export default function App() {
                 <Cases
                   key={tab + jump}
                   destination={destination}
+                  onRunCases={runCases}
+                  onRetry={retry}
+                  onDraft={review}
+                  onSelectResult={selectResult}
+                  onAnalyze={analyze}
+                  missingRuntime={absent}
+                  runtimeChecked={!!runtime.info}
                   globalLimit={desktop ? board.limit : Infinity}
                   workers={workers}
                   onWorkers={setConcurrency}
@@ -765,19 +631,19 @@ export default function App() {
                       caseIDs: projectTree(lib.projects, cases).ids.filter((id) => selection.has(id)),
                       browser: apiOnly ? 'api' : browser,
                       workers,
-                      environmentID: apiOnly && apiEnvironment !== 'original' ? apiEnvironment : '',
+                      environmentID: apiOnly ? (apiEnvironment === 'original' ? '' : apiEnvironment) : (webEnvironment === 'original' ? '' : webEnvironment),
                     })
                   }
                   onError={showError}
-                  onHistory={() => changeTab('history', current?.id)}
-                  onSmoke={() => void start(true)}
+                  onHistory={showRunHistory}
+                  onSmoke={smoke}
                   headless={browser === 'headless'}
                   ego={ego}
                   busy={busy}
                 />
               )}
               {tab === 'history' && (
-                <HistoryView
+                <Suspense fallback={<Spinner />}><HistoryView
                   key={jump}
                   destination={destination}
                   history={history}
@@ -789,7 +655,7 @@ export default function App() {
                   onError={showError}
                   onAnalyze={taskProps.onAnalyze}
                   onTasks={taskProps.onTasks}
-                />
+                /></Suspense>
               )}
               <Suspense
                 fallback={
@@ -810,9 +676,10 @@ export default function App() {
                     onError={showError}
                   />
                 )}
+                {tab === 'runtime' && <Runtime runtime={runtime} onChange={afterRuntime} />}
                 {tab === 'settings' && <Settings {...presetProps} board={board} onError={showError} />}
                 {tab === 'tasks' && <TaskCenter {...taskProps} />}
-                {tab === 'analysis' && <TestAnalysis {...taskProps} />}
+                {(tab === 'analysis' || tab === 'flaky' || tab === 'usage') && <TestAnalysis {...taskProps} view={tab === 'analysis' ? 'diagnose' : tab} />}
                 {tab === 'agent' && (
                   <AgentAccess library={lib} board={board} onNotice={setNotice} onError={showError} refresh={refresh} />
                 )}
@@ -886,93 +753,8 @@ export default function App() {
             </Button>
           </div>
         )}
-        <Dialog
-          open={help || missing}
-          onOpenChange={(open) => {
-            if (!open) {
-              setHelp(false)
-              setMissing(false)
-            }
-          }}
-        >
-          <DialogContent className="guide-dialog">
-            <DialogHeader>
-              <DialogTitle>{missing ? '先连接一个模型' : '使用工作台'}</DialogTitle>
-              <DialogDescription>
-                {missing ? env.message : '选择或新建用例，每行填写一个操作，最后用一句话描述预期结果。'}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="guide-text">
-              <p>
-                在「模型配置」添加供应商，或将 <code>.env.example</code> 复制为 <code>.env.local</code>{' '}
-                并填入密钥。运行时，页面截图与指令会发送给选定的模型，可能产生费用。
-              </p>
-              <p>
-                点击项目组名称展开或收起。组名右侧的加号可新建子组，更多菜单可增加父级、改名和移动。勾选项目组可选择全部下级用例。
-              </p>
-              <p>
-                需要登录时，将网址指向登录页，在「网站账号」填写测试账号和密码。保存用例后，两者存入本机钥匙串。
-                工作台会先提交一次同站点登录表单。请从登录后的页面编写步骤，不要把密码写进脚本或指令。
-              </p>
-              <p>
-                未勾选时运行当前用例。勾选多条后，ego lite 默认最多并行 4 条，Chromium
-                默认顺序执行。在「全选」右侧输入正整数设置并行数，填 1 顺序执行，两种浏览器分别记住设置。并行 AI
-                测试可能同时消耗多份模型额度。
-              </p>
-              <p>
-                默认打开独立浏览器窗口，无头模式使用 1920 × 1080。ego lite
-                为每条并行用例创建独立空间，空出的空间会继续执行下一条。日志里的空间编号与 ego lite 中的名称对应。
-                同一站点仍可能共享登录状态和数据，请避免同时修改同一条记录。
-              </p>
-              <p>
-                AI 操作执行后可载入生成的 Playwright 脚本。脚本只在你切换模式并点击运行后执行，请先检查内容。浏览器自检与纯
-                Playwright 脚本无需模型密钥。
-              </p>
-              <p>
-                切到 YAML 可把中文操作转成任务，或导入本机 .yaml / .yml 文件。AI
-                操作与断言使用当前模型。测试报告中可以查看原版回放和连续录屏。
-              </p>
-              <p>
-                勾选用例后可保存为测试套件。通过「环境管理」添加站点映射，在运行前核对实际网址。通过「测试分析」定位新增失败并按原环境重跑。
-              </p>
-              {apiOnly && (
-                <p>
-                  「调用动线」按端到端用例生成，补齐参数并核对请求后可按顺序运行。「独立接口」可新建请求或导入 OpenAPI、Swagger
-                  JSON。单次调试不写入历史，自动化运行会生成脱敏报告。
-                </p>
-              )}
-              <p>⌘ K 打开全局搜索，⌘ F 筛选用例列表。空格分隔多个搜索词，选择历史结果可定位对应步骤。</p>
-              <p>
-                任务中心可分别停止批次，关闭窗口后测试继续。在运行设置中配置全局并行数与录屏策略，在 Agent
-                接入中配置项目权限。Agent 提交的草稿需要审核后才入库。
-              </p>
-              {!desktop && <p>{previewMessage}</p>}
-            </div>
-            <div className="guide-actions">
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setMissing(false)
-                  setHelp(false)
-                  void start(true)
-                }}
-              >
-                浏览器自检
-              </Button>
-              <Button
-                onClick={() => {
-                  setMissing(false)
-                  setHelp(false)
-                  changeTab('models')
-                }}
-              >
-                配置模型
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        {(help||missing) && <Suspense fallback={null}><WorkbenchHelp missing={missing} envMessage={env.message} apiOnly={apiOnly} openRuntime={openRuntime} busy={busy} close={()=>{setMissing(false);setHelp(false)}} smoke={smoke} models={()=>changeTab('models')} /></Suspense>}
       </div>
-    </TooltipProvider>
+    </ManageRuntime.Provider>
   )
 }

@@ -1,28 +1,3 @@
-.rail .search-launch {
-  justify-content: flex-start;
-  color: var(--shade);
-  background: var(--code);
-  padding-inline: 9px;
-  gap: 6px;
-  font-size: 13px;
-  margin: 0 2px 4px;
-  border-radius: 7px;
-}
-.rail .search-launch:hover {
-  background: var(--soft);
-  color: var(--ink);
-}
-.rail .search-launch kbd {
-  margin-left: auto;
-  font: 11px system-ui;
-  color: var(--muted-foreground);
-}
-.rail .nav-link,
-.rail .self-check,
-.rail .help-btn,
-.rail .search-launch {
-  transition-property: background-color, color, border-color;
-}
 .global-search[data-slot='dialog-content'] {
   display: flex;
   flex-direction: column;
@@ -201,31 +176,6 @@
   background: var(--fail-bg);
   box-shadow: inset 3px 0 var(--fail);
 }
-.list-foot .worker-cap {
-  color: var(--warn);
-  display: block;
-  font-size: 11px;
-  line-height: 1.6;
-  white-space: normal;
-}
-.list-panel:has(.worker-cap) .list-foot {
-  height: auto;
-  padding-block: 6px;
-}
-@media (max-width: 960px) {
-  .rail .search-launch {
-    width: 30px;
-    margin: 0;
-    justify-content: center;
-    padding: 0;
-    background: transparent;
-    border-color: transparent;
-  }
-  .rail .search-launch span,
-  .rail .search-launch kbd {
-    display: none;
-  }
-}
 @media (max-width: 700px) {
   .search-filters {
     gap: 6px;
@@ -254,28 +204,6 @@
     overflow-wrap: anywhere;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
-  }
-}
-@media (max-width: 625px) {
-  .rail .search-launch {
-    position: absolute;
-    z-index: 1;
-    right: 6px;
-    top: 50%;
-    transform: translateY(-50%);
-    margin: 0;
-    height: 29px;
-  }
-  .rail .rail-bottom [data-slot='button'] {
-    height: 29px;
-  }
-  .rail .nav-link {
-    justify-content: center;
-    min-width: 0;
-    overflow: hidden;
-  }
-  .rail nav {
-    grid-column: 1;
   }
 }
 @media (max-width: 470px) {

@@ -56,6 +56,7 @@ func (w *Workbench) dispatch() {
 }
 
 func (w *Workbench) release(t *task, index int) {
+	w.boardVersion++
 	if t.held[index] {
 		delete(t.held, index)
 		w.slots.used--
@@ -77,6 +78,7 @@ func (w *Workbench) enqueue(t *task, q *ticket) bool {
 	} else {
 		q.worker = 0
 	}
+	w.boardVersion++
 	t.queue = append(t.queue, q)
 	w.dispatch()
 	return true
@@ -132,6 +134,7 @@ func (w *Workbench) gate(ctx context.Context, t *task) (string, func(), error) {
 		os.RemoveAll(dir)
 		w.runMu.Lock()
 		t.queue = nil
+		w.boardVersion++
 		w.slots.used -= len(t.held)
 		clear(t.held)
 		w.dispatch()
@@ -142,6 +145,7 @@ func (w *Workbench) gate(ctx context.Context, t *task) (string, func(), error) {
 func (w *Workbench) setLimit(n int) {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
+	w.boardVersion++
 	w.slots.limit = n
 	w.dispatch()
 }

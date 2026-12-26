@@ -1,5 +1,6 @@
 // Run with node scripts/check-workbench.mjs. No real workspace, Keychain or network services.
 import assert from 'node:assert/strict'
+import { seed, mockDesktop } from './workbench-fixture.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,193 +29,6 @@ const server = await createServer({
   ],
 })
 const errors = []
-const seed = {
-  selected: 'env',
-  providers: [],
-  projects: [
-    { id: 'p', name: '订单', parentID: '' },
-    { id: 'q', name: '权限', parentID: '' },
-  ],
-  cases: [
-    {
-      id: 'a',
-      projectID: 'p',
-      name: '创建订单',
-      url: 'https://dev.example.com/order%2Fdetail?id=123&id=4#form',
-      mode: 'ai',
-      steps: '选择一个商品',
-      expected: '创建成功',
-      yaml: '',
-      script: '',
-      egoScript: '',
-    },
-    {
-      id: 'b',
-      projectID: 'q',
-      name: '登录验证',
-      url: 'https://auth.example.com/',
-      mode: 'script',
-      steps: '',
-      expected: '',
-      script: 'await expect(page).toHaveTitle("Login")',
-      egoScript: '',
-      yaml: '',
-    },
-  ],
-}
-function mockDesktop(workspace) {
-  const stamp = 1700000000000
-  const entries = Array.from({ length: 1000 }, (_, i) => ({
-    id: 'run-' + i,
-    started: stamp - i * 100000,
-    browser: 'headless',
-    headless: true,
-    model: 'fixture',
-    duration: 15000,
-    workers: 1,
-    environmentName: '测试环境',
-    suiteName: '每日回归 ' + i,
-    status: i ? 'passed' : 'failed',
-    cases: workspace.cases.map((c, j) => ({
-      ...c,
-      status: j === 1 && !i ? 'failed' : 'passed',
-      origin: new URL(c.url).origin,
-      duration: 3000,
-      version: 'case1',
-      error: j === 1 && !i ? 'Expected 200, received 403' : '',
-      screenshot: true,
-      steps: [],
-      video: !i && j === 1 ? 'webm' : '',
-      videoStarted: stamp,
-      failedStep: !i && j === 1 ? 2 : undefined,
-    })),
-  }))
-  window.calls = []
-  window.fakeCall = (method, p) => {
-    window.calls.push([method, p])
-    switch (method) {
-      case 'Library':
-        return workspace
-      case 'Environment':
-        return { ready: true, name: 'fixture' }
-      case 'InitializeLimit':
-        return
-      case 'Board':
-        return { active: [], revision: 1, limit: 4, used: 0, pending: 0, connections: 1 }
-      case 'HistoryPage': {
-        const rows = p.baselineFor ? entries.filter((r) => r.id !== p.baselineFor) : entries
-        const offset =
-          Math.floor(
-            Math.max(
-              p.offset,
-              rows.findIndex((r) => r.id === p.anchor),
-            ) / 30,
-          ) * 30
-        return { rows: rows.slice(offset, offset + 30), limit: 30, offset, total: rows.length }
-      }
-      case 'RecentResults':
-        return { cases: [], suites: [entries[0]], latestID: entries[0].id }
-      case 'RunDetail': {
-        const r = structuredClone(entries.find((x) => x.id === p))
-        r.cases[1].steps = [
-          { at: stamp, status: 'passed', text: '打开页面' },
-          { at: stamp + 8000, duration: 2000, status: r.cases[1].status, text: '核对状态码' },
-          { at: stamp + 10500, status: 'passed', text: '保存截图' },
-        ]
-        return r
-      }
-      case 'Diagnose':
-        return entries
-          .find((r) => r.id === p)
-          .cases.map((c, i) => ({
-            caseId: c.id,
-            name: c.name,
-            status: c.status,
-            change: i ? '新增失败' : '恢复通过',
-            version: 'case1',
-            previousId: 'run-99',
-            lastPassedId: 'run-99',
-            lastPassedAt: stamp - 9900000,
-            duration: 3000,
-            delta: 50,
-            failure: i ? '断言' : '',
-            advice: '检查预期',
-          }))
-      case 'Screenshot':
-        return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
-      case 'MediaURL':
-        return location.origin + '/fixture.webm'
-      case 'PreviewRun':
-        return {
-          cases: [
-            {
-              id: 'b',
-              name: '登录验证',
-              mode: 'script',
-              url: 'https://test.example.com/path',
-              source: 'https://dev.example.com',
-              changed: true,
-            },
-          ],
-          environment: '测试环境',
-          previousModel: 'prior',
-          model: 'fixture',
-          workers: 1,
-          browser: 'headless',
-          unmapped: [],
-          previewKey: 'key',
-        }
-      case 'Insights':
-        return {
-          rows: [
-            {
-              name: '创建订单',
-              executions: 3,
-              failed: 1,
-              switches: 2,
-              tokens: 300,
-              metered: 2,
-              duration: 4000,
-              replans: 1,
-              lastAt: stamp,
-              runID: 'run-0',
-              caseID: 'a',
-            },
-          ],
-          total: 1,
-          offset: 0,
-          limit: 30,
-          summary: { executions: 3, tokens: 300, metered: 2, duration: 4000, replans: 1 },
-        }
-      case 'SuggestRepair':
-        return {
-          case: workspace.cases[1],
-          baseVersion: 'v',
-          field: 'Playwright 脚本',
-          browser: 'headless',
-          advice: '请核对业务预期',
-          earlier: 'await page.title()',
-          changed: false,
-        }
-      case 'PreviewBackup':
-        return {
-          group: '备份恢复',
-          projects: 1,
-          cases: 3,
-          steps: 2,
-          suites: 1,
-          environments: 2,
-          missing: 1,
-          settings: { workers: 2, video: 'all' },
-          previewKey: 'k',
-        }
-      case 'VideoUsage':
-        return { files: 1, eligible: 1, bytes: 2048, reclaimable: 2048 }
-      default:
-        throw Error('Unexpected call ' + method)
-    }
-  }
-}
 const browser = await chromium.launch({ headless: true })
 try {
   await server.listen()
@@ -230,6 +44,7 @@ try {
   )
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const tab = (name) => page.getByRole('navigation', { name: '工作空间' }).getByRole('button', { name, exact: true }).click()
+  const pane = (name) => page.getByRole('group', {name:'工作区分区'}).getByRole('button',{name,exact:true}).click()
   const field = (name) => page.getByLabel(name, { exact: true })
   const dialog = page.getByRole('dialog')
   async function download(name, filename) {
@@ -263,6 +78,8 @@ try {
     if (!localStorage.getItem('midscene.preview.v1')) localStorage.setItem('midscene.preview.v1', JSON.stringify(w))
   }, seed)
   await page.goto(url)
+  await field('选择创建订单').waitFor()
+  await layout('workspace')
   await field('选择创建订单').click()
   await field('选择登录验证').click()
   await field('搜索用例').fill('登录验证')
@@ -324,6 +141,7 @@ try {
   await page.keyboard.press('Escape')
   console.log('PASS cross-project membership, filtering, ordering, preview URL, narrow/dark and keyboard')
   await tab('端到端测试')
+  await pane('编辑')
   await btn('测试数据').click()
   await field('选择测试数据').setInputFiles({
     name: 'data.csv',
@@ -372,6 +190,7 @@ try {
   await btn('追加到脚本').click()
   await expect(page.locator('.cm-content')).toContainText('验证页面显示结果')
   console.log('PASS combined UI/response assertion editor')
+  await pane('用例')
   await btn('导出用例').click()
   await expect(dialog).toContainText('当前编辑尚未保存')
   await btn('全部用例').click()
@@ -431,6 +250,7 @@ try {
   await btn('保存套件').click()
   await expect(btn('运行套件')).toHaveCount(2)
   await tab('端到端测试')
+  await pane('编辑')
   await btn('删除用例').click()
   const warning = page.getByRole('alertdialog')
   await expect(warning).toContainText('「每日冒烟」、「权限回归」共 2 个套件')
@@ -488,14 +308,14 @@ try {
   await expect(page.locator('.history-entry').first()).toContainText('每日回归 30')
   await tab('任务中心')
   await expect(page.locator('.history-entry')).toHaveCount(30)
-  await tab('测试分析')
+  await tab('失败诊断')
   await expect(page.locator('.finding-row').first()).toContainText('登录验证')
   await layout('diagnosis-dark-narrow')
   await page.getByRole('button', { name: /新增失败 1/ }).click()
   await expect(page.locator('.finding-row')).toHaveCount(1)
   await btn('定位步骤').click()
   await expect(page.locator('.search-target[open] .search-step').first()).toContainText('核对状态码')
-  await tab('测试分析')
+  await tab('失败诊断')
   await page
     .getByRole('button', { name: /最近通过 ·/ })
     .first()
@@ -504,7 +324,7 @@ try {
   await expect(page.locator('.search-target[open] summary')).toContainText('登录验证')
   await page.setViewportSize({ width: 1280, height: 800 })
   await btn('切换到浅色').click()
-  await tab('测试分析')
+  await tab('失败诊断')
   await btn('截图对照').first().waitFor()
   await layout('diagnosis-light')
   await btn('截图对照').first().click()
@@ -533,10 +353,10 @@ try {
     await page.keyboard.press('Escape')
     console.log('PASS video seeks to failure minus 3s', time)
   }
-  await tab('测试分析')
-  await page.getByText('稳定性', { exact: true }).click()
+  await tab('失败诊断')
+  await tab('稳定性')
   await expect(page.locator('.insight-table')).toContainText('33.3%')
-  await page.getByText('AI 用量', { exact: true }).click()
+  await tab('AI 用量')
   await expect(page.locator('.insight-table')).toContainText('已记录 2/3')
   await tab('运行设置')
   await btn('清理录屏').click()

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"time"
@@ -53,9 +52,17 @@ func (w *Workbench) readReplay(ctx context.Context, id string) (replayData, erro
 	// Older runs have only the original Midscene HTML. Build their index on demand.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, nodeBinary(), filepath.Join(w.root, "e2e", "replay.mjs"), path)
+	lease, err := w.runtimeLease(false)
+	if err != nil {
+		return result, err
+	}
+	defer lease.Close()
+	p, err := w.runnerPaths(ctx, false, true, "", false)
+	if err != nil {
+		return result, err
+	}
+	cmd := p.command(ctx, connection{}.env(), filepath.Join(w.root, "e2e", "replay.mjs"), path)
 	cmd.Dir = filepath.Dir(path)
-	cmd.Env = connection{}.env()
 	data, err := cmd.Output()
 	if err != nil || json.Unmarshal(data, &result) != nil || len(result.Frames) == 0 {
 		return replayData{}, errors.New("未找到可回放的步骤，请检查 Midscene 报告是否完整")

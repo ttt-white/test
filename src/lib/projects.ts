@@ -27,6 +27,10 @@ export function projectPath(projects: Project[], id: string) {
   return walkParents(new Map(projects.map((p) => [p.id, p])), id)
 }
 
+export function projectPaths(projects:Project[]) {
+  const groups=new Map(projects.map(p=>[p.id,p]))
+  return new Map(projects.map(p=>[p.id,walkParents(groups,p.id)]))
+}
 function walkParents(byID: Map<string, Project>, id: string) {
   const path: Project[] = []
   const seen = new Set<string>()
@@ -56,9 +60,19 @@ export interface Branch {
   ids: string[]
 }
 
+// Saved rows are immutable. Replacing one case only invalidates its own text.
+const searchText = new WeakMap<TestCase,string>()
+function indexedText(c: TestCase) {
+  let text=searchText.get(c)
+  if (text===undefined) {
+    text=(c.mode === 'api' ? [c.name,c.url,c.api?.method,'接口测试 HTTP'] : [c.name,c.url,c.steps,c.expected,c.script,c.egoScript,c.yaml]).join(' ').toLowerCase()
+    searchText.set(c,text)
+  }
+  return text
+}
 // A search includes the ancestors of matching cases and all descendants of a
 // matching group. Selection works on matches, independent of expansion state.
-export function projectTree(projects: Project[], cases: TestCase[], query = ''): Branch {
+export function projectTree(projects: Project[], cases: TestCase[], query = '', pruneEmpty = false): Branch {
   const keyword = query.trim().toLowerCase()
   const groups = new Map<string, Project[]>()
   const rows = new Map<string, TestCase[]>()
@@ -79,15 +93,12 @@ export function projectTree(projects: Project[], cases: TestCase[], query = ''):
     const children = (groups.get(project.id) ?? []).flatMap((p) => {
       const matched = all || matches(p.name)
       const child = branch(p, matched)
-      return matched || child.ids.length || child.children.length ? [child] : []
+      return (matched && !pruneEmpty) || child.ids.length || child.children.length ? [child] : []
     })
     const selected = (rows.get(project.id) ?? []).filter((c) => {
       if (all) return true
-      if (c.mode === 'api') {
-        const text = [c.name, c.url, c.api?.method, '接口测试 HTTP'].join(' ').toLowerCase()
-        return terms.every((term) => text.includes(term))
-      }
-      return [c.name, c.url, c.steps, c.expected, c.script, c.egoScript, c.yaml].some(matches)
+      const text = indexedText(c)
+      return terms.every((term) => text.includes(term))
     })
     const ids = [...children.flatMap((child) => child.ids), ...selected.map((c) => c.id)]
     return { project, children, cases: selected, ids }

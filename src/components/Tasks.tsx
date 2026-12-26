@@ -1,3 +1,5 @@
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { APIResult } from './APIResult'
 import { browserLabel, dateText, desktop, duration, previewMessage, running } from '@/desktop'
 import { failedStep } from '@/lib/evidence'
@@ -23,7 +25,7 @@ import { VisualDiff } from './VisualDiff'
 import { Pagination } from './Pagination'
 import { ReportViewer, Shot } from './ReportViewer'
 import { DetailedResults } from './Results'
-import { Segment, Elapsed, IconButton, Picker, Status } from './shared'
+import { Elapsed, IconButton, Picker, Status } from './shared'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty'
@@ -232,7 +234,7 @@ export function TaskCenter({
 }
 
 type Actions = Pick<Props, 'onTasks' | 'onError' | 'onRetry' | 'onDraft'>
-function Comparison({
+export function Comparison({
   run,
   index,
   previousID,
@@ -570,22 +572,12 @@ function AnalysisRun({
     </>
   )
 }
-export function TestAnalysis(props: Props) {
-  const [view, setView] = useState('diagnose')
+export function TestAnalysis(props: Props & { view: 'diagnose' | 'flaky' | 'usage' }) {
+  const {view} = props
   const runs = props.history.filter((r) => !r.smoke)
   const row = runs.find((r) => r.id === props.selected) ?? runs[0]
   return (
     <main className="console-page">
-      <Segment
-        label="分析类型"
-        options={[
-          { value: 'diagnose', label: '失败诊断' },
-          { value: 'flaky', label: '稳定性' },
-          { value: 'usage', label: 'AI 用量' },
-        ]}
-        value={view}
-        onChange={setView}
-      />
       {view === 'diagnose' ? (
         row ? (
           <AnalysisRun {...props} row={row} key={row.id} />

@@ -138,6 +138,10 @@ func regressionUIRequest(d *Desktop, name string, args []json.RawMessage, suiteI
 	switch name {
 	case "Library":
 		return d.Library()
+	case "BoardChanges":
+		return d.BoardChanges(first)
+	case "RuntimeStatus":
+		return d.RuntimeStatus()
 	case "Board":
 		return d.Board()
 	case "Environment":

@@ -101,6 +101,7 @@ func (p RunPreview) allowTimed() error {
 }
 func (w *Workbench) timedMessage(text, id string) {
 	// Caller owns runMu.
+	w.boardVersion++
 	w.timedNotices = append(w.timedNotices, TimedNotice{time.Now().UnixMilli(), text, id})
 	if len(w.timedNotices) > 12 {
 		w.timedNotices = slices.Clone(w.timedNotices[len(w.timedNotices)-12:])
@@ -154,9 +155,12 @@ func (w *Workbench) checkTimedSuites(now time.Time) error {
 				suite, _ := s.suite(config.SuiteID)
 				s.Timed = slices.Clone(s.Timed)
 				s.Timed[i].Paused = "运行条件已变更或不可用，请重新检查配置"
+				if errors.Is(err, errRuntime) || errors.Is(err, errRuntimeBusy) {
+					s.Timed[i].Paused = err.Error()
+				}
 				saveErr := w.save(s)
 				w.runMu.Lock()
-				w.timedMessage(fmt.Sprintf("「%s」定时执行已暂停，请检查套件和环境", suite.Name), "")
+				w.timedMessage(fmt.Sprintf("「%s」定时执行已暂停，%s", suite.Name, s.Timed[i].Paused), "")
 				w.runMu.Unlock()
 				if saveErr != nil {
 					w.mu.Unlock()

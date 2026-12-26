@@ -1,8 +1,11 @@
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { desktop, previewMessage } from '@/desktop'
 import { workerLimit } from '@/lib/concurrency'
 import { Workbench, type TaskBoard, type VideoUsage, type Workspace } from '@/mygo'
 import { HardDrive, Save, Settings2, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ManageRuntime } from '@/lib/runtime'
+import { useContext, useEffect, useState } from 'react'
 import { AssetBackup } from './AssetBackup'
 import { Confirm, Picker } from './shared'
 import { Button } from './ui/button'
@@ -39,6 +42,7 @@ interface Candidate {
   days: string
 }
 export default function Settings({ library, board, refresh, onError, onNotice }: Props) {
+  const manage = useContext(ManageRuntime)
   const [workers, setWorkers] = useState(String(library.agent?.workers || board.limit))
   const [video, setVideo] = useState(library.video || 'all')
   const [days, setDays] = useState('30')
@@ -101,6 +105,7 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
   const current = estimate?.days === days && estimate.passedOnly === passedOnly ? estimate : undefined
   return (
     <main className="console-page">
+      <div className="console-actions"><Button variant="outline" onClick={manage}><HardDrive /> 管理运行环境</Button><span className="console-hint">检测 Node.js、Playwright 和浏览器，按需安装执行组件。</span></div>
       <section className="surface console-section">
         <div className="console-heading">
           <h2>

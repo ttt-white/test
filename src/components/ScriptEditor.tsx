@@ -1,12 +1,17 @@
+import '@/styles/script.css'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { javascript } from '@codemirror/lang-javascript'
-import { json } from '@codemirror/lang-json'
-import { yaml } from '@codemirror/lang-yaml'
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { use, useEffect, useLayoutEffect, useRef } from 'react'
 
+function language(kind: 'yaml' | 'json' | 'js') {
+  if (kind === 'yaml') return import('@codemirror/lang-yaml').then((m) => m.yaml())
+  if (kind === 'json') return import('@codemirror/lang-json').then((m) => m.json())
+  return import('@codemirror/lang-javascript').then((m) => m.javascript({typescript:true}))
+}
+const languages: Partial<Record<'yaml' | 'json' | 'js',ReturnType<typeof language>>> = {}
+function load(kind: 'yaml' | 'json' | 'js') { return languages[kind] ??= language(kind) }
 const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: 'var(--ink)' },
   { tag: [tags.string, tags.regexp], color: 'var(--pass)' },
@@ -29,6 +34,7 @@ export default function ScriptEditor({
   jsonLabel?: string
   ego?: boolean
 }) {
+  const support = use(load(jsonLabel ? 'json' : isYaml ? 'yaml' : 'js'))
   const root = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const update = useRef(onChange)
@@ -43,7 +49,7 @@ export default function ScriptEditor({
       parent: root.current,
       extensions: [
         lineNumbers(),
-        jsonLabel ? json() : isYaml ? yaml() : javascript({ typescript: true }),
+        support,
         syntaxHighlighting(highlight),
         bracketMatching(),
         indentOnInput(),
@@ -77,7 +83,7 @@ export default function ScriptEditor({
       editor.destroy()
       view.current = null
     }
-  }, [readOnly, isYaml, ego, jsonLabel])
+  }, [readOnly, isYaml, ego, jsonLabel,support])
   useLayoutEffect(() => {
     currentValue.current = value
     const editor = view.current

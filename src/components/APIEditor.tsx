@@ -1,3 +1,6 @@
+import '@/styles/api.css'
+import '@/styles/regression.css'
+import '@/styles/agent.css'
 import { desktop, errorText, previewMessage } from '@/desktop'
 import { apiMethods, apiPending, apiPreviewURL, apiSaveIssue, apiWrite, formatJSON, syncPaths } from '@/lib/api'
 import {

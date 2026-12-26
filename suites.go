@@ -482,6 +482,9 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 			p.Model = env.Name
 			if !env.Ready {
 				p.ModelIssue = "当前模型尚未就绪，请先在「模型配置」检查接入信息"
+				if strings.HasPrefix(env.Message, "[RUNTIME_") {
+					p.ModelIssue = env.Message
+				}
 			}
 			p.ModelKey = modelIdentity(env.BaseURL, env.Protocol, env.Name, env.Family)
 		} else if provider, m, e := s.model(s.Selected); e == nil {
