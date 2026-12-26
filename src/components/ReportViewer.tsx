@@ -1,0 +1,129 @@
+import {lazy,Suspense,useEffect,useRef,useState} from 'react'
+import {ArrowLeft, Clipboard, CodeXml, Film, Image as ImageIcon, Video, ZoomIn, ZoomOut} from 'lucide-react'
+import {Workbench,type Run} from '@/mygo'
+import {dateText,duration,errorText,timeText} from '@/desktop'
+import {Button} from './ui/button'
+import {Dialog,DialogContent,DialogDescription,DialogHeader,DialogTitle} from './ui/dialog'
+import {Spinner} from './ui/spinner'
+import {IconButton,Message,Status} from './shared'
+const ScriptEditor=lazy(()=>import('./ScriptEditor'))
+export type ReportPage='report'|'replay'|'screenshot'|'script'|'video'
+export type Panel={kind:ReportPage;index:number}
+const titles={report:'测试报告',replay:'Midscene 回放',video:'连续录屏',screenshot:'页面截图',script:'生成的 Playwright 脚本'}
+function Summary({run,open}:{run:Run;open:(panel:Panel)=>void}){
+ const count=(s:string)=>run.cases.filter(c=>c.status===s).length
+ return <div className="report-summary">
+  <div className="report-counts"><span>共 <b>{run.cases.length}</b> 条</span>{run.workers>1&&<span>并行 <b>{run.workers}</b> 条</span>}<span className="pass-text">通过 <b>{count('passed')}</b></span><span className="failure-text">失败 <b>{count('failed')}</b></span><span>已停止 <b>{count('canceled')}</b></span><span>耗时 <b>{duration(run.duration)}</b></span></div>
+  {run.error&&<Message>{run.error}</Message>}
+  {run.cases.map((item,index)=><article key={item.id}>
+   <header><strong>{index+1}. {item.name}</strong><Status status={item.status}/><span>{run.smoke?'浏览器自检':item.mode==='script'?'Playwright 脚本':item.mode==='yaml'?'Midscene YAML':'AI 操作'}</span><span>{duration(item.duration)}</span></header>
+   <ol>{item.steps.map((step,i)=><li key={i}><time>{timeText(step.at)}</time>{step.text}</li>)}</ol>
+   {item.error&&<p className="failure-text">{item.error}</p>}
+   <footer>
+    {item.screenshot&&<Button size="sm" variant="outline" onClick={()=>open({kind:'screenshot',index})}><ImageIcon/>查看截图</Button>}
+    {item.video&&<Button size="sm" variant="outline" onClick={()=>open({kind:'video',index})}><Video/>连续录屏</Button>}
+    {run.replay&&item.mode!=='script'&&<Button size="sm" variant="outline" onClick={()=>open({kind:'replay',index})}><Film/>回放此用例</Button>}
+    {run.replay&&(item.generated||(!item.mode&&item.status==='passed'))&&<Button size="sm" variant="outline" onClick={()=>open({kind:'script',index})}><CodeXml/>查看脚本</Button>}
+   </footer>
+  </article>)}
+ </div>
+}
+function Shot({runId,index}:{runId:string;index:number}){
+ const [src,setSrc]=useState('')
+ const [error,setError]=useState('')
+ const [zoom,setZoom]=useState(false)
+
+ useEffect(()=>{
+  let disposed=false
+  const load=Workbench.screenshot(runId,index)
+  void load.then(data=>{if(!disposed)setSrc(data)}).catch(e=>{if(!disposed)setError(errorText(e))})
+  return ()=>{disposed=true}
+ },[runId,index])
+ if(error)return <Message>{error}</Message>
+ if(!src)return <div className="loading"><Spinner/>读取截图</div>
+ return <div className={zoom?'image-view enlarged':'image-view'}>
+  <div className="image-scroll"><div className="frame-image">
+   <img src={src} alt="用例结束时的页面" onClick={()=>setZoom(!zoom)}/>
+  </div></div>
+  <IconButton icon={zoom?ZoomOut:ZoomIn} label={zoom?'适应窗口':'查看原图'} onClick={()=>setZoom(!zoom)}/>
+ </div>
+}
+function Media({run,kind,index,close}:{run:Run;kind:'replay'|'video';index:number;close:()=>void}){
+ const iframe=useRef<HTMLIFrameElement>(null)
+ const video=useRef<HTMLVideoElement>(null)
+ const [url,setURL]=useState('')
+ const [error,setError]=useState('')
+ const [ready,setReady]=useState(false)
+ const [speed,setSpeed]=useState(1)
+ const [time,setTime]=useState(0)
+ useEffect(()=>{
+  let disposed=false
+  void Workbench.mediaURL(run.id,kind,index).then(value=>{if(!disposed)setURL(value+'?theme='+(document.documentElement.classList.contains('dark')?'dark':'light'))}).catch(e=>{if(!disposed)setError(errorText(e))})
+  return ()=>{disposed=true}
+ },[run.id,index,kind])
+ useEffect(()=>{
+  if(kind!=='replay')return
+  function receive(e:MessageEvent){
+   if(!iframe.current||e.source!==iframe.current.contentWindow)return
+   if(e.data==='midscene:ready')setReady(true)
+   if(e.data==='midscene:close')close()
+  }
+  window.addEventListener('message',receive)
+  return()=>window.removeEventListener('message',receive)
+ },[kind,close])
+ useEffect(()=>{
+  if(!url||ready)return
+  const timer=setTimeout(()=>setError('无法载入回放，请检查本机运行记录后重试。'),20000)
+  return()=>clearTimeout(timer)
+ },[ready,url])
+ if(error)return <Message>{error}</Message>
+ const steps=run.cases[index]?.steps??[]
+ const offsets=steps.map(step=>Math.max(0,(step.at-(steps[0]?.at??step.at))/1000))
+ const active=offsets.reduce((last,offset,i)=>offset<=time?i:last,0)
+ return <div className="media-host">
+  {!ready&&<div className="loading"><Spinner/>正在打开{titles[kind]}</div>}
+  {url&&(kind==='replay'?<iframe ref={iframe} title="Midscene 原版回放" src={url} sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" allowFullScreen/>:
+   <div className="recording">
+    <video ref={video} src={url} controls autoPlay muted playsInline onLoadedMetadata={()=>setReady(true)} onError={()=>setError('当前浏览器无法播放录屏，请检查视频文件或安装 FFmpeg 后重新录制。')} onTimeUpdate={e=>setTime(e.currentTarget.currentTime)} onRateChange={e=>setSpeed(e.currentTarget.playbackRate)} aria-label="浏览器连续录屏" />
+    <div className="recording-controls"><span>跳转到步骤</span>
+     <select aria-label="跳转到步骤" value={active} onChange={e=>{const seconds=offsets[Number(e.target.value)];if(video.current&&seconds!==undefined)video.current.currentTime=Math.min(seconds,video.current.duration)}}>
+      {steps.map((step,i)=><option value={i} key={i}>{i+1}. {step.text}</option>)}
+     </select>
+     <select aria-label="播放速度" value={speed} onChange={e=>{if(video.current)video.current.playbackRate=Number(e.target.value)}}>{[0.25,0.5,0.75,1,1.25,1.5,2,3].map(n=><option key={n} value={n}>{n}×</option>)}</select>
+    </div>
+   </div>)}
+ </div>
+}
+function Script({run,index}:{run:Run;index:number}){
+ const [script,setScript]=useState('')
+ const [copied,setCopied]=useState(false)
+ const [error,setError]=useState('')
+ useEffect(()=>{
+  let disposed=false
+  void Workbench.generatedScript(run.id,index).then(data=>{if(!disposed)setScript(data)}).catch(e=>{if(!disposed)setError(errorText(e))})
+  return ()=>{disposed=true}
+ },[run.id,index])
+ if(error)return <Message>{error}</Message>
+ if(script)return <div className="generated-view"><p>根据实际操作生成。可在用例详情中载入最近草稿，或复制此版本到脚本编辑区。</p><Suspense fallback={<Spinner/>}><ScriptEditor value={script} readOnly/></Suspense><Button onClick={()=>void navigator.clipboard.writeText(script).then(()=>setCopied(true)).catch(e=>setError(errorText(e)))}><Clipboard/>{copied?'已复制':'复制脚本'}</Button></div>
+ return <div className="loading"><Spinner/>正在读取运行记录</div>
+}
+export function ReportViewer({run,initial,close}:{run:Run;initial:Panel;close:()=>void}){
+ const [panel,open]=useState(initial)
+ const {kind,index}=panel
+ const videos=run.cases.flatMap((c,i)=>c.video?[i]:[])
+ return <Dialog open onOpenChange={v=>{if(!v)close()}}><DialogContent className={`report-dialog report-${kind}`}>
+  <div className="report-bar">
+   <DialogHeader><DialogTitle>{titles[kind]} <Status status={run.status}/></DialogTitle>
+    <DialogDescription>{dateText(run.started)} · {run.smoke?'浏览器自检':run.model||'免模型'} · {run.headless?'无头 1920 × 1080':'可视化'}{index>=0&&kind!=='replay'?' · '+(run.cases[index]?.name??''):''}</DialogDescription>
+   </DialogHeader>
+   <div className="report-tabs">
+    {kind!=='report'&&<Button size="sm" variant="outline" onClick={()=>open({kind:'report',index:-1})}><ArrowLeft/>返回报告</Button>}
+    {run.replay&&kind!=='replay'&&<Button size="sm" variant="outline" onClick={()=>open({kind:'replay',index:run.cases[index]?.mode==='script'?-1:index})}><Film/>Midscene 回放</Button>}
+    {videos.length>0&&kind!=='video'&&<Button size="sm" variant="outline" onClick={()=>open({kind:'video',index:videos.includes(index)?index:videos[0]!})}><Video/>连续录屏</Button>}
+    {kind==='video'&&videos.length>1&&<select aria-label="选择录屏用例" value={index} onChange={e=>open({kind:'video',index:Number(e.target.value)})}>{videos.map(i=><option key={i} value={i}>{i+1}. {run.cases[i]?.name}</option>)}</select>}
+   </div>
+  </div>
+  {kind==='report'?<Summary run={run} open={open}/>:kind==='script'?<Script index={index} run={run}/>:kind==='screenshot'?<Shot runId={run.id} index={index}/>:<Media key={kind+index} kind={kind} index={index} run={run} close={close}/>}
+ </DialogContent></Dialog>
+}
+

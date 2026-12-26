@@ -1,0 +1,5 @@
+# Keep the official skill files byte-identical on every platform.
+.agents/skills/** -text
+.agents/licenses/** -text
+# Keep the original trailing space in the published dotenv guide.
+.agents/skills/dotenv/SKILL.md whitespace=-blank-at-eol

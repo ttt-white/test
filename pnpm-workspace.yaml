@@ -1,0 +1,8 @@
+# The project prepare script installs hooks only in its own Git repository.
+allowBuilds:
+  # esbuild already ships the native binary as a platform dependency.
+  esbuild: false
+  lefthook: false
+
+# Re-run prepare even if git init happened after the first install.
+optimisticRepeatInstall: false

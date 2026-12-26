@@ -1,0 +1,259 @@
+package main
+
+import (
+	"crypto/rand"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/egoist/mygo"
+)
+
+//go:embed e2e/examples.json
+var examples []byte
+
+type TestCase struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Steps    string `json:"steps"`
+	Expected string `json:"expected"`
+	Mode     string `json:"mode"`
+	Script   string `json:"script"`
+	YAML     string `json:"yaml"`
+}
+
+type Model struct {
+	ID     string `json:"id"`
+	Family string `json:"family"`
+}
+
+type Provider struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	BaseURL  string  `json:"baseURL"`
+	Protocol string  `json:"protocol"`
+	KeyName  string  `json:"keyName"`
+	Icon     string  `json:"icon"`
+	Models   []Model `json:"models"`
+}
+
+type Workspace struct {
+	Cases     []TestCase `json:"cases"`
+	Providers []Provider `json:"providers"`
+	Selected  string     `json:"selected"`
+}
+
+type keyStore interface {
+	Get(string) ([]byte, error)
+	Set(string, []byte, ...mygo.SecretOptions) error
+	Delete(string) error
+}
+
+type Workbench struct {
+	root, home string
+	store      keyStore
+	mu         sync.Mutex
+	state      Workspace
+	replayMu   sync.Mutex
+	runMu      sync.Mutex
+	active     *task
+	last       *Run
+	closing    bool
+	media      *http.Server
+	mediaBase  string
+}
+
+func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
+	if err := os.MkdirAll(filepath.Join(home, "runs"), 0700); err != nil {
+		return nil, err
+	}
+	w := &Workbench{root: root, home: home, store: store}
+	data, err := os.ReadFile(w.path())
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		w.state = Workspace{Providers: []Provider{}, Selected: "env"}
+		err = json.Unmarshal(examples, &w.state.Cases)
+	case err == nil:
+		err = json.Unmarshal(data, &w.state)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("无法读取工作台数据 %s，请检查原文件：%w", w.path(), err)
+	}
+	for i := range w.state.Cases {
+		if w.state.Cases[i].Mode == "" {
+			w.state.Cases[i].Mode = "ai"
+		}
+	}
+	return w, nil
+}
+func (w *Workbench) path() string { return filepath.Join(w.home, "workspace.json") }
+
+func writeAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".save-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, data)
+}
+func (w *Workbench) save(next Workspace) error {
+	if err := writeJSON(w.path(), next); err != nil {
+		return fmt.Errorf("保存失败：%w", err)
+	}
+	w.state = next
+	return nil
+}
+
+// Writes replace the affected slice. Readers can safely use their snapshot.
+func (w *Workbench) Library() Workspace { w.mu.Lock(); defer w.mu.Unlock(); return w.state }
+
+func httpURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
+		return errors.New("请填写不含账号密码的完整 HTTP 或 HTTPS 网址")
+	}
+	return nil
+}
+func (c *TestCase) validate() error {
+	c.Name = strings.TrimSpace(c.Name)
+	c.URL = strings.TrimSpace(c.URL)
+	c.Steps = strings.TrimSpace(c.Steps)
+	c.Expected = strings.TrimSpace(c.Expected)
+	if c.Mode == "" {
+		c.Mode = "ai"
+	}
+	if c.Mode == "yaml" {
+		if strings.TrimSpace(c.YAML) == "" && c.Steps == "" && c.Expected == "" {
+			return errors.New("请填写 YAML 脚本")
+		}
+		return nil
+	}
+	if c.Mode != "ai" && c.Mode != "script" {
+		return errors.New("请选择 AI、Playwright 或 YAML 模式")
+	}
+	if c.Mode == "script" {
+		if c.Name == "" || strings.TrimSpace(c.Script) == "" {
+			return errors.New("请填写用例名称和 Playwright 脚本")
+		}
+		return httpURL(c.URL)
+	}
+	if c.Name == "" || c.Steps == "" || c.Expected == "" {
+		return errors.New("请填写用例名称、操作步骤和预期结果")
+	}
+	return httpURL(c.URL)
+}
+func (w *Workbench) SaveCase(c TestCase) (TestCase, error) {
+	if c.Mode == "yaml" {
+		if strings.TrimSpace(c.YAML) == "" || strings.TrimSpace(c.Name) == "" {
+			return TestCase{}, errors.New("请填写用例名称和 YAML 脚本")
+		}
+		rows := []TestCase{c}
+		if _, err := w.prepareYAML(rows); err != nil {
+			return TestCase{}, err
+		}
+		c = rows[0]
+	}
+	if err := c.validate(); err != nil {
+		return TestCase{}, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	next := w.state
+	if c.ID == "" {
+		c.ID = rand.Text()
+		next.Cases = append([]TestCase{c}, next.Cases...)
+	} else {
+		i := slices.IndexFunc(next.Cases, func(row TestCase) bool { return row.ID == c.ID })
+		if i < 0 {
+			return TestCase{}, errors.New("用例已不存在")
+		}
+		next.Cases = slices.Clone(next.Cases)
+		next.Cases[i] = c
+	}
+	return c, w.save(next)
+}
+func (w *Workbench) DeleteCase(id string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	next := w.state
+	next.Cases = slices.DeleteFunc(slices.Clone(next.Cases), func(c TestCase) bool { return c.ID == id })
+	return w.save(next)
+}
+
+func (s Workspace) provider(id string) (Provider, bool) {
+	for _, p := range s.Providers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Provider{}, false
+}
+
+func (s Workspace) model(ref string) (Provider, Model, error) {
+	var p Provider
+	var m Model
+	for _, provider := range s.Providers {
+		for _, model := range provider.Models {
+			if provider.ID+":"+model.ID == ref {
+				return provider, model, nil
+			}
+			if model.ID == ref {
+				if m.ID != "" {
+					return Provider{}, Model{}, errors.New("存在同名模型，请使用 供应商ID:模型ID")
+				}
+				p = provider
+				m = model
+			}
+		}
+	}
+	if m.ID == "" {
+		return p, m, errors.New("找不到指定的模型，请重新选择")
+	}
+	return p, m, nil
+}
+func (w *Workbench) SelectModel(ref string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	next := w.state
+	if ref != "env" {
+		p, m, err := next.model(ref)
+		if err != nil {
+			return err
+		}
+		ref = p.ID + ":" + m.ID
+	}
+	next.Selected = ref
+	return w.save(next)
+}
+
+func (s *Workspace) ensureSelection() {
+	if s.Selected != "env" {
+		if _, _, err := s.model(s.Selected); err != nil {
+			s.Selected = "env"
+		}
+	}
+}
