@@ -1,7 +1,8 @@
 import { currentWindow, isMyGo } from 'mygo-runtime'
 import examples from '../e2e/examples.json'
 import { config } from './config'
-import { Workbench, type Run, type TestCase, type Workspace } from './mygo'
+import { projectPath } from './lib/projects'
+import { Workbench, type LoginChange, type Project, type Run, type TestCase, type Workspace } from './mygo'
 
 export const desktop = isMyGo()
 export const previewMessage = '网页预览仅支持编辑本地用例。请运行 pnpm dev，在桌面端执行测试和管理密钥。'
@@ -14,8 +15,11 @@ export function errorText(error: unknown) {
 export async function library(): Promise<Workspace> {
   if (desktop) return Workbench.library()
   const saved = localStorage.getItem(storageKey)
-  const rows: Partial<TestCase>[] = saved ? JSON.parse(saved) : examples
+  const parsed: Partial<TestCase>[] | Workspace = saved ? JSON.parse(saved) : examples
+  const legacy = Array.isArray(parsed)
+  const rows = legacy ? parsed : parsed.cases
   return {
+    projects: legacy ? [{ id: 'default', name: '默认项目', parentID: '' }] : parsed.projects,
     cases: rows.map((c) => ({
       id: '',
       name: '',
@@ -23,6 +27,7 @@ export async function library(): Promise<Workspace> {
       steps: '',
       expected: '',
       ...c,
+      projectID: legacy ? 'default' : c.projectID || '',
       mode: c.mode || 'ai',
       script: c.script || '',
       egoScript: c.egoScript || '',
@@ -32,20 +37,56 @@ export async function library(): Promise<Workspace> {
     selected: 'env',
   }
 }
-export async function saveCase(row: TestCase) {
-  if (desktop) return Workbench.saveCase(row)
+export async function saveCase(row: TestCase, login: LoginChange | null) {
+  if (desktop) return login ? Workbench.saveCaseWithLogin(row, login) : Workbench.saveCase(row)
+  if (login || row.hasLogin) throw new Error(previewMessage)
   const data = await library()
   const saved = { ...row, id: row.id || crypto.randomUUID() }
-  localStorage.setItem(
-    storageKey,
-    JSON.stringify(row.id ? data.cases.map((c) => (c.id === row.id ? saved : c)) : [saved, ...data.cases]),
-  )
+  data.cases = row.id ? data.cases.map((c) => (c.id === row.id ? saved : c)) : [saved, ...data.cases]
+  localStorage.setItem(storageKey, JSON.stringify(data))
   return saved
 }
 export async function deleteCase(id: string) {
   if (desktop) return Workbench.deleteCase(id)
   const data = await library()
-  localStorage.setItem(storageKey, JSON.stringify(data.cases.filter((c) => c.id !== id)))
+  data.cases = data.cases.filter((c) => c.id !== id)
+  localStorage.setItem(storageKey, JSON.stringify(data))
+}
+export async function saveProject(project: Project, wrapID = '') {
+  if (desktop) return Workbench.saveProject(project, wrapID)
+  const data = await library()
+  const p = { ...project, name: project.name.trim(), id: project.id || crypto.randomUUID() }
+  if (!p.name) throw new Error('请填写项目组名称')
+  const child = data.projects.find((item) => item.id === wrapID)
+  if (child) {
+    p.parentID = child.parentID
+    child.parentID = p.id
+  }
+  if (projectPath(data.projects, p.parentID).some((item) => item.id === p.id)) throw new Error('不能移到自身或子组下')
+  if (
+    data.projects.some(
+      (item) => item.id !== p.id && item.parentID === p.parentID && item.name.toLowerCase() === p.name.toLowerCase(),
+    )
+  )
+    throw new Error('同一层级的项目组不能重名')
+  if (project.id) data.projects = data.projects.map((item) => (item.id === p.id ? p : item))
+  else data.projects.push(p)
+  localStorage.setItem(storageKey, JSON.stringify(data))
+  return p
+}
+export async function deleteProject(id: string) {
+  if (desktop) return Workbench.deleteProject(id)
+  const data = await library()
+  if (data.projects.some((p) => p.parentID === id) || data.cases.some((c) => c.projectID === id))
+    throw new Error('请先移出组内的用例和子组')
+  data.projects = data.projects.filter((p) => p.id !== id)
+  localStorage.setItem(storageKey, JSON.stringify(data))
+}
+export async function moveCases(ids: string[], projectID: string) {
+  if (desktop) return Workbench.moveCases(ids, projectID)
+  const data = await library()
+  for (const c of data.cases) if (ids.includes(c.id)) c.projectID = projectID
+  localStorage.setItem(storageKey, JSON.stringify(data))
 }
 export function setWindowTitle() {
   if (desktop) void currentWindow.setTitle(config.title).catch(() => {})

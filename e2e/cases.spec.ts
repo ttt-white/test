@@ -5,13 +5,24 @@ import { createRequire, stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { configureAgent } from './agent'
+import { loginToSite } from './login'
 import { findNativeChoice, isChoiceSelected, type SelectRequest } from './native-select'
 import { observeTargets } from './record'
 import { planningLimit } from './settings'
 import { executableYaml, parseYaml } from './yaml'
 
 const dir = process.env.WB_DIR!
-type Case = { name: string; url: string; steps: string; expected: string; mode: string; script: string; yaml: string }
+type Case = {
+  id: string
+  hasLogin?: boolean
+  name: string
+  url: string
+  steps: string
+  expected: string
+  mode: string
+  script: string
+  yaml: string
+}
 const cases: Case[] = JSON.parse(readFileSync(join(dir, 'input.json'), 'utf8'))
 // Load the CJS build to avoid re-entering semver's circular ESM imports on Node 24.2.
 const modelTest = () => {
@@ -26,7 +37,9 @@ const ai = cases.some((c) => c.mode !== 'script') ? modelTest() : null
 // AI and script cases in registration order. Credentials are removed while
 // an explicitly trusted local script is active, including for mixed batches.
 async function withoutModel(run: () => Promise<void>) {
-  const settings = Object.entries(process.env).filter(([key]) => key.startsWith('MIDSCENE_') || key.startsWith('OPENAI_'))
+  const settings = Object.entries(process.env).filter(
+    ([key]) => key.startsWith('MIDSCENE_') || key.startsWith('OPENAI_') || key === 'WB_LOGIN_SOCKET',
+  )
   for (const [key] of settings) delete process.env[key]
   try {
     await run()
@@ -40,8 +53,36 @@ async function open(page: Page, url: string) {
     if (response && !response.ok()) throw new Error(`页面返回 HTTP ${response.status()}`)
   })
 }
-async function screenshot(page: Page, index: number) {
-  if (!page.isClosed()) await page.screenshot({ path: join(dir, `case-${index}.png`), timeout: 5000 }).catch(() => undefined)
+async function runCase(page: Page, index: number, row: Case, execute: () => Promise<void>) {
+  const socket = process.env.WB_LOGIN_SOCKET
+  let capture = !row.hasLogin
+  let save: (() => void) | undefined
+  // Start manual recording after login, or before opening the page for other
+  // cases in mixed batches. Never record the protected navigation on failure.
+  async function record() {
+    if (!socket) return
+    const started = Date.now()
+    await page.screencast.start({ path: join(dir, 'case-' + index + '.webm'), size: { width: 1920, height: 1080 }, fps: 30 })
+    base.info().annotations.push({ type: 'workbench:video-start', description: String(started) })
+  }
+  try {
+    if (capture) await record()
+    if (row.mode !== 'script' && capture) save = await observeTargets(page, join(dir, 'targets-' + index + '.json'))
+    await open(page, row.url)
+    if (row.hasLogin) {
+      await base.step('网站登录 · 使用本机钥匙串', () => loginToSite(page, { socket: socket!, index, id: row.id, url: row.url }))
+      capture = true
+      await record()
+      if (row.mode !== 'script') save = await observeTargets(page, join(dir, 'targets-' + index + '.json'), true)
+    }
+    await execute()
+  } finally {
+    save?.()
+    if (!capture) await page.close().catch(() => {})
+    if (capture && !page.isClosed())
+      await page.screenshot({ path: join(dir, 'case-' + index + '.png'), timeout: 5000 }).catch(() => {})
+    if (socket && capture) await page.screencast.stop().catch(() => {})
+  }
 }
 function compile(body: string) {
   // Interpret only the user's own script, never a model response. Generated
@@ -65,35 +106,23 @@ for (const [index, row] of cases.entries()) {
   const title = `${index + 1} · ${row.name}`
   if (row.mode === 'script') {
     base(title, async ({ page, context }) => {
-      try {
-        const run = compile(row.script)
-        await open(page, row.url)
-        await withoutModel(() => run(page, expect, base, context))
-      } finally {
-        await screenshot(page, index)
-      }
+      const run = compile(row.script)
+      await runCase(page, index, row, () => withoutModel(() => run(page, expect, base, context)))
     })
   } else if (ai && row.mode === 'yaml') {
     ai(title, async ({ page, runYaml, agentForPage }) => {
       configureAgent(await agentForPage(), (request) => selectOption(page, request))
-      const save = await observeTargets(page, join(dir, `targets-${index}.json`))
-      try {
+      await runCase(page, index, row, async () => {
         const plan = parseYaml(row.yaml)
-        await open(page, row.url)
         await ai.step(`YAML · ${plan.tasks.map((task) => task.name).join('、')}（${plan.steps} 步）`, async () => {
           await runYaml(executableYaml(row.yaml))
         })
-      } finally {
-        save()
-        await screenshot(page, index)
-      }
+      })
     })
   } else if (ai) {
     ai(title, async ({ page, act, assert, agentForPage }) => {
       configureAgent(await agentForPage(), (request) => selectOption(page, request))
-      const save = await observeTargets(page, join(dir, `targets-${index}.json`))
-      try {
-        await open(page, row.url)
+      await runCase(page, index, row, async () => {
         for (const step of row.steps
           .split(/\r?\n/)
           .map((s) => s.trim())
@@ -105,10 +134,7 @@ for (const [index, row] of cases.entries()) {
         await ai.step(`验证 · ${row.expected}`, async () => {
           await assert(row.expected)
         })
-      } finally {
-        save()
-        await screenshot(page, index)
-      }
+      })
     })
   }
 }

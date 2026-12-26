@@ -19,7 +19,7 @@ func TestBatchValidation(t *testing.T) {
 	if err != nil || len(group) != 2 || group[0].ID != cases[2].ID || group[1].ID != cases[0].ID {
 		t.Fatal("deduplication or order failed", err)
 	}
-	for _, count := range []int{-1, 0, 5} {
+	for _, count := range []int{-1, 0} {
 		if _, err := w.Start(nil, "headless", true, count); err == nil {
 			t.Fatal("accepted invalid worker count", count)
 		}
@@ -27,7 +27,10 @@ func TestBatchValidation(t *testing.T) {
 	if _, err := w.Start(nil, "other", true, 1); err == nil {
 		t.Error("unknown browser accepted")
 	}
-	for _, value := range []string{"0", "-1", "5", "1.5"} {
+	if err := w.cli([]string{"--workers", "16", "--list"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"0", "-1", "", "1.5"} {
 		if err := w.cli([]string{"--workers", value, "--list"}); err == nil {
 			t.Error("accepted invalid CLI worker count", value)
 		}

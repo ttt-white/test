@@ -18,10 +18,10 @@ import (
 func (w *Workbench) cli(args []string) error {
 	flags := flag.NewFlagSet("pnpm e2e", flag.ContinueOnError)
 	var workers int
-	flags.Func("workers", "同时执行的用例数（1 至 4，Chromium 默认 1，ego lite 默认 4）", func(value string) error {
+	flags.Func("workers", "同时执行的用例数（正整数，Chromium 默认 1，ego lite 默认 4）", func(value string) error {
 		n, err := strconv.Atoi(value)
-		if err != nil || n < 1 || n > 4 {
-			return errors.New("并发数应为 1 到 4 之间的整数")
+		if err != nil || n < 1 {
+			return errors.New("并发数应为正整数")
 		}
 		workers = n
 		return nil

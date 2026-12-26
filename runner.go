@@ -164,8 +164,8 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 			}
 		}
 	}
-	if workers < 1 || workers > 4 {
-		return nil, errors.New("并发数应为 1 到 4 之间的整数")
+	if workers < 1 {
+		return nil, errors.New("并发数应为正整数")
 	}
 	workers = min(workers, len(cases))
 	var model connection
@@ -205,7 +205,7 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 	t := &task{run: r, cancel: cancel, done: make(chan struct{}), dir: dir}
 	w.active = t
 	go func() {
-		err := w.runBatch(ctx, t, model, logLine)
+		err := w.runBatch(ctx, t, cases, model, logLine)
 		// Prepare derived files before taking the state lock. The UI can still
 		// read the latest progress while the merged report is being indexed.
 		replay := collectReplay(t.dir)
@@ -230,7 +230,7 @@ func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int
 	return t, nil
 }
 
-func (w *Workbench) runBatch(ctx context.Context, t *task, model connection, logLine func(string)) (err error) {
+func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, model connection, logLine func(string)) (err error) {
 	defer os.Remove(filepath.Join(t.dir, "input.json"))
 	var extraEnv []string
 	if t.run.Browser == "ego" {
@@ -243,10 +243,18 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, model connection, log
 		}
 		extraEnv = append(extraEnv, egoRecordingEnv(ctx, t.run.Workers)...)
 	}
-	return w.execute(ctx, t, model, extraEnv, logLine)
+	logins, err := w.openLoginPipe(cases)
+	if err != nil {
+		return err
+	}
+	if logins != nil {
+		defer logins.close()
+		extraEnv = append(extraEnv, "WB_LOGIN_SOCKET="+logins.path)
+	}
+	return w.execute(ctx, t, model, extraEnv, logins, logLine)
 }
 
-func (w *Workbench) execute(ctx context.Context, t *task, model connection, extraEnv []string, logLine func(string)) error {
+func (w *Workbench) execute(ctx context.Context, t *task, model connection, extraEnv []string, logins *loginPipe, logLine func(string)) error {
 	deadline, cancel := context.WithTimeout(ctx, time.Duration(len(t.run.Cases))*210*time.Second+45*time.Second)
 	defer cancel()
 	cfg := filepath.Join(w.root, "e2e", "playwright.config.ts")
@@ -306,6 +314,7 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 		if model.Key != "" {
 			e.Text = strings.ReplaceAll(e.Text, model.Key, "[已隐藏]")
 		}
+		e.Text = logins.redact(e.Index, e.Text)
 		w.runMu.Lock()
 		msg := t.apply(e)
 		w.runMu.Unlock()

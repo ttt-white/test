@@ -30,6 +30,8 @@ type TestCase struct {
 	Script    string `json:"script"`
 	EgoScript string `json:"egoScript"`
 	YAML      string `json:"yaml"`
+	HasLogin  bool   `json:"hasLogin,omitempty"`
+	ProjectID string `json:"projectID,omitempty"`
 }
 
 type Model struct {
@@ -48,6 +50,7 @@ type Provider struct {
 }
 
 type Workspace struct {
+	Projects  []Project  `json:"projects"`
 	Cases     []TestCase `json:"cases"`
 	Providers []Provider `json:"providers"`
 	Selected  string     `json:"selected"`
@@ -100,6 +103,12 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("无法读取工作台数据 %s，请检查原文件：%w", w.path(), err)
+	}
+	if w.state.Projects == nil {
+		w.state.Projects = []Project{{ID: "default", Name: "默认项目"}}
+		for i := range w.state.Cases {
+			w.state.Cases[i].ProjectID = "default"
+		}
 	}
 	for i := range w.state.Cases {
 		if w.state.Cases[i].Mode == "" {
@@ -180,6 +189,10 @@ func (c *TestCase) validate() error {
 	return httpURL(c.URL)
 }
 func (w *Workbench) SaveCase(c TestCase) (TestCase, error) {
+	return w.saveCase(c, nil)
+}
+
+func (w *Workbench) saveCase(c TestCase, change *LoginChange) (TestCase, error) {
 	if c.Mode == "yaml" {
 		if strings.TrimSpace(c.YAML) == "" || strings.TrimSpace(c.Name) == "" {
 			return TestCase{}, errors.New("请填写用例名称和 YAML 脚本")
@@ -196,25 +209,44 @@ func (w *Workbench) SaveCase(c TestCase) (TestCase, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	next := w.state
+	if c.ProjectID != "" && next.projectIndex(c.ProjectID) < 0 {
+		return TestCase{}, errNoProject
+	}
+	var prev TestCase
+	i := 0
 	if c.ID == "" {
 		c.ID = rand.Text()
-		next.Cases = append([]TestCase{c}, next.Cases...)
+		next.Cases = append([]TestCase{{}}, next.Cases...)
 	} else {
-		i := slices.IndexFunc(next.Cases, func(row TestCase) bool { return row.ID == c.ID })
+		i = slices.IndexFunc(next.Cases, func(row TestCase) bool { return row.ID == c.ID })
 		if i < 0 {
 			return TestCase{}, errors.New("用例已不存在")
 		}
+		prev = next.Cases[i]
 		next.Cases = slices.Clone(next.Cases)
-		next.Cases[i] = c
 	}
-	return c, w.save(next)
+	// The library owns this flag. A copy or a supplied flag cannot inherit a secret.
+	c.HasLogin = prev.HasLogin
+	if change != nil {
+		c.HasLogin = !change.Remove
+	}
+	next.Cases[i] = c
+	if err := w.commitLogin(next, prev, c, change); err != nil {
+		return TestCase{}, err
+	}
+	return c, nil
 }
 func (w *Workbench) DeleteCase(id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	next := w.state
-	next.Cases = slices.DeleteFunc(slices.Clone(next.Cases), func(c TestCase) bool { return c.ID == id })
-	return w.save(next)
+	i := slices.IndexFunc(next.Cases, func(c TestCase) bool { return c.ID == id })
+	if i < 0 {
+		return nil
+	}
+	prev := next.Cases[i]
+	next.Cases = slices.Delete(slices.Clone(next.Cases), i, i+1)
+	return w.commitLogin(next, prev, TestCase{}, &LoginChange{Remove: true})
 }
 
 func (s Workspace) provider(id string) (Provider, bool) {

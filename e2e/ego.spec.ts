@@ -19,6 +19,7 @@ type Case = {
   expected: string
   yaml: string
   egoScript: string
+  hasLogin?: boolean
 }
 const rows: Case[] = JSON.parse(readFileSync(join(dir, 'input.json'), 'utf8'))
 
@@ -80,6 +81,10 @@ for (const [index, row] of rows.entries()) {
       const isolated = isTodoExample(row)
       const titlePrefix = isolated ? '使用独立待办列表打开 ' : '打开 '
       await test.step(titlePrefix + row.url, () => client.call('open', { url: row.url, isolated }))
+      if (row.hasLogin) {
+        await test.step('网站登录 · 使用本机钥匙串', () =>
+          client.call('login', { socket: process.env.WB_LOGIN_SOCKET, id: row.id, url: row.url, index }))
+      }
       opened = true
       await client.call('record').catch(() => {})
       if (!agent) {

@@ -23,6 +23,7 @@ export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: ego ? 'ego.spec.ts' : smoke ? 'smoke.spec.ts' : 'cases.spec.ts',
   outputDir: join(dir, 'playwright'),
+  preserveOutput: process.env.WB_LOGIN_SOCKET ? 'never' : 'always',
   timeout: 180_000,
   retries: 0,
   workers,
@@ -43,7 +44,7 @@ export default defineConfig({
     },
     ...(stableChrome ? { channel: 'chrome' } : {}),
     navigationTimeout: 35_000,
-    video: { mode: 'on', size, fps: 30 },
+    video: process.env.WB_LOGIN_SOCKET ? 'off' : { mode: 'on', size, fps: 30 },
     ...(headless ? { viewport: size, screen: size, deviceScaleFactor: 1 } : { viewport: null }),
   },
 })

@@ -1,12 +1,14 @@
-export const workerOptions = [1, 2, 3, 4] as const
+export function workerLimit(value: string | null) {
+  const n = Number(value)
+  return value && /^\d+$/.test(value) && Number.isSafeInteger(n) && n > 0 ? n : null
+}
 export const workerKeys = { chromium: 'midscene.workers', ego: 'midscene.ego.workers' }
 
 // The old shared setting defaults to one. Keep it for Chromium only, so
 // switching to ego lite never silently inherits a sequential Chromium run.
 export function readWorkerLimits(storage: Pick<Storage, 'getItem'>) {
   function read(key: string, fallback: number) {
-    const value = Number(storage.getItem(key))
-    return workerOptions.find((n) => n === value) ?? fallback
+    return workerLimit(storage.getItem(key)) ?? fallback
   }
   return { chromium: read(workerKeys.chromium, 1), ego: read(workerKeys.ego, 4) }
 }

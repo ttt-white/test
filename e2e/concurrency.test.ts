@@ -18,7 +18,10 @@ await test('ego lite starts in parallel even after sequential Chromium runs', ()
   assert.deepEqual(batchPlan(4, limits().ego), { workers: 1, label: '顺序运行 4 条' })
   saved.set(workerKeys.ego, '2')
   assert.equal(batchPlan(5, limits().ego).workers, 2)
-  for (const invalid of ['-1', '0', '2.5', '5', 'NaN']) {
+  saved.set(workerKeys.ego, '17')
+  assert.equal(batchPlan(26, limits().ego).workers, 17)
+  assert.equal(batchPlan(6, limits().ego).workers, 6)
+  for (const invalid of ['-1', '0', '2.5', '1e2', '9007199254740992', 'NaN']) {
     saved.set(workerKeys.ego, invalid)
     assert.deepEqual(limits(), { chromium: 3, ego: 4 })
   }

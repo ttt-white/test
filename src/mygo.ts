@@ -54,9 +54,27 @@ export interface Frame {
   y: number;
 }
 
+/**
+ * LoginChange is write-only. It is never a field of TestCase, Workspace or Run.
+ * Target is the address shown when the credentials were entered, before any
+ * subsequent edits (including a YAML import) could change the effective site.
+ */
+export interface LoginChange {
+  target: string;
+  username: string;
+  password: string;
+  remove: boolean;
+}
+
 export interface Model {
   id: string;
   family: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  parentID: string;
 }
 
 export interface Provider {
@@ -100,9 +118,12 @@ export interface TestCase {
   script: string;
   egoScript: string;
   yaml: string;
+  hasLogin?: boolean;
+  projectID?: string;
 }
 
 export interface Workspace {
+  projects: Project[];
   cases: TestCase[];
   providers: Provider[];
   selected: string;
@@ -115,6 +136,7 @@ export const Workbench = {
   checkModel: bind<[Provider, string, Model], Check[]>("Workbench.CheckModel", (p: Provider, key: string, m: Model) => [p, key, m]),
   current: bind<[], Run | null>("Workbench.Current", () => []),
   deleteCase: bind<[string], void>("Workbench.DeleteCase", (id: string) => [id]),
+  deleteProject: bind<[string], void>("Workbench.DeleteProject", (id: string) => [id]),
   deleteProvider: bind<[string], void>("Workbench.DeleteProvider", (id: string) => [id]),
   detectProtocol: bind<[Provider, string, string], Check[]>("Workbench.DetectProtocol", (p: Provider, key: string, modelID: string) => [p, key, modelID]),
   environment: bind<[], EnvInfo>("Workbench.Environment", () => []),
@@ -130,8 +152,12 @@ export const Workbench = {
    * these two fixed artifact kinds are reachable. No workspace or RPC is served.
    */
   mediaURL: bind<[string, string, number], string>("Workbench.MediaURL", (id: string, kind: string, index: number) => [id, kind, index]),
+  moveCases: bind<[string[], string], void>("Workbench.MoveCases", (ids: string[], projectID: string) => [ids, projectID]),
   replay: bind<[string], Frame[]>("Workbench.Replay", (id: string) => [id]),
   saveCase: bind<[TestCase], TestCase>("Workbench.SaveCase", (c: TestCase) => [c]),
+  saveCaseWithLogin: bind<[TestCase, LoginChange], TestCase>("Workbench.SaveCaseWithLogin", (c: TestCase, change: LoginChange) => [c, change]),
+  /** A new group can wrap an existing group in the same atomic update. */
+  saveProject: bind<[Project, string], Project>("Workbench.SaveProject", (p: Project, wrapID: string) => [p, wrapID]),
   saveProvider: bind<[Provider, string], Provider>("Workbench.SaveProvider", (p: Provider, key: string) => [p, key]),
   screenshot: bind<[string, number], string>("Workbench.Screenshot", (id: string, index: number) => [id, index]),
   selectModel: bind<[string], void>("Workbench.SelectModel", (ref: string) => [ref]),

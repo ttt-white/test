@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Spinner } from '@/components/ui/spinner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { batchPlan, readWorkerLimits, workerKeys } from '@/lib/concurrency'
+import { projectTree } from '@/lib/projects'
 import { cn } from '@/lib/utils'
 import {
   ArrowUpRight,
@@ -29,7 +30,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { isTodoExample } from '../e2e/todo'
 import { parseYaml } from '../e2e/yaml'
 import { defaultEnv, desktop, errorText, library, previewMessage, running, saveCase, setWindowTitle } from './desktop'
-import { Workbench, type Run, type TestCase, type Workspace } from './mygo'
+import { Workbench, type LoginChange, type Run, type TestCase, type Workspace } from './mygo'
 
 const tabs = [
   { label: '测试用例', icon: ClipboardList },
@@ -41,7 +42,7 @@ const modes = [
   { value: 'headless', label: '无头', icon: EyeOff },
   { value: 'ego', label: 'ego lite', icon: Globe },
 ]
-const blank: Workspace = { cases: [], providers: [], selected: 'env' }
+const blank: Workspace = { projects: [], cases: [], providers: [], selected: 'env' }
 const Models = lazy(() => import('@/components/Models').then((m) => ({ default: m.Models })))
 function localOnly(row: TestCase) {
   if (row.mode !== 'yaml') return row.mode === 'script'
@@ -71,6 +72,8 @@ export default function App() {
   const [lib, setLib] = useState(blank)
   const [env, setEnv] = useState(defaultEnv)
   const [draft, setDraft] = useState<TestCase | null>(null)
+  // Keep unsaved secrets separate from every serializable case draft.
+  const [login, setLogin] = useState<LoginChange | null>(null)
   const [checked, setChecked] = useState<string[]>([])
   const [history, setHistory] = useState<Run[]>([])
   const [current, setCurrent] = useState<Run | null>(null)
@@ -90,10 +93,10 @@ export default function App() {
       : []
   const scriptsOnly = selectedCases.length > 0 && selectedCases.every(localOnly)
   const plan = batchPlan(selectedCases.length, limits[engine])
-  // A restored run may use a different limit. Only the picker changes preferences.
+  // A restored run may use a different limit. Only explicit edits change preferences.
   const workers = active ? active.workers || 1 : limits[engine]
   const egoSpaces = active ? workers : plan.workers
-  const dirty = Boolean(draft && (!focused || JSON.stringify(draft) !== JSON.stringify(focused)))
+  const dirty = Boolean(draft && (login || !focused || JSON.stringify(draft) !== JSON.stringify(focused)))
   const showError = useCallback((e: unknown) => setError(errorText(e)), [])
   const refresh = useCallback(async () => {
     const [data, info] = await Promise.all([library(), desktop ? Workbench.environment() : defaultEnv])
@@ -189,7 +192,7 @@ export default function App() {
       showError(e)
     }
   }
-  async function save(row: TestCase) {
+  async function save(row: TestCase, change: LoginChange | null) {
     const item = { ...row, name: row.name.trim(), url: row.url.trim(), steps: row.steps.trim(), expected: row.expected.trim() }
     if (item.mode === 'yaml') item.url = parseYaml(item.yaml).url || item.url
     if (!item.name || !item.url) throw new Error('请填写用例名称和目标网址')
@@ -198,9 +201,10 @@ export default function App() {
     } else if (item.mode === 'ai' && (!item.steps || !item.expected)) throw new Error('请填写操作步骤和预期结果')
     if (!URL.canParse(item.url) || !/^https?:\/\//i.test(item.url) || new URL(item.url).username || new URL(item.url).password)
       throw new Error('请填写不含账号密码的完整 HTTP 或 HTTPS 网址')
-    const saved = await saveCase(item)
-    await refresh()
+    const saved = await saveCase(item, change)
+    setLogin(null)
     setDraft(saved)
+    await refresh()
     setError('')
     setNotice('用例已保存')
     return saved
@@ -226,8 +230,12 @@ export default function App() {
           }
         }
         const inBatch = draft && checked.includes(draft.id)
-        const row = dirty && draft && (!checked.length || inBatch) ? await save(draft) : draft
-        ids = checked.length ? lib.cases.filter((c) => checked.includes(c.id)).map((c) => c.id) : row ? [row.id] : []
+        const row = dirty && draft && (!checked.length || inBatch) ? await save(draft, login) : draft
+        if (checked.length) {
+          const selection = new Set(checked)
+          const rows = row && inBatch ? lib.cases.map((c) => (c.id === row.id ? row : c)) : lib.cases
+          ids = projectTree(lib.projects, rows).ids.filter((id) => selection.has(id))
+        } else if (row) ids = [row.id]
       }
       const result = await Workbench.start(ids, browser, smoke, smoke ? 1 : plan.workers)
       setCurrent(result)
@@ -387,9 +395,12 @@ export default function App() {
                 <Cases
                   workers={workers}
                   onWorkers={setConcurrency}
+                  projects={lib.projects}
                   cases={lib.cases}
                   draft={draft}
                   edit={setDraft}
+                  login={login}
+                  onLogin={setLogin}
                   dirty={dirty}
                   onSave={save}
                   onRefresh={refresh}
@@ -446,8 +457,16 @@ export default function App() {
                 并填入密钥。运行时，页面截图与指令会发送给选定的模型，可能产生费用。
               </p>
               <p>
+                点击项目组名称展开或收起。组名右侧的加号可新建子组，更多菜单可增加父级、改名和移动。勾选项目组可选择全部下级用例。
+              </p>
+              <p>
+                需要登录时，将网址指向登录页，在「网站账号」填写测试账号和密码。保存用例后，两者存入本机钥匙串。
+                工作台会先提交一次同站点登录表单。请从登录后的页面编写步骤，不要把密码写进脚本或指令。
+              </p>
+              <p>
                 未勾选时运行当前用例。勾选多条后，ego lite 默认最多并行 4 条，Chromium
-                默认顺序执行。在「全选」右侧可以调整并发数，两种浏览器分别记住设置。并行 AI 测试可能同时消耗多份模型额度。
+                默认顺序执行。在「全选」右侧输入正整数设置并行数，填 1 顺序执行，两种浏览器分别记住设置。并行 AI
+                测试可能同时消耗多份模型额度。
               </p>
               <p>
                 默认打开独立浏览器窗口，无头模式使用 1920 × 1080。ego lite

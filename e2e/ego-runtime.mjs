@@ -100,6 +100,10 @@ async function perform(page, op, args) {
       if (status >= 400) throw Error('页面返回 HTTP ' + status)
       return
     }
+    case 'login': {
+      const { loginToSite } = await import('./login.ts')
+      return loginToSite(page, args)
+    }
     case 'select': {
       const { findNativeChoice, isChoiceSelected } = await import('./native-select.ts')
       const option = await page.evaluate(findNativeChoice, args)
