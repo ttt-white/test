@@ -1,9 +1,9 @@
 import { dateText, desktop, previewMessage } from '@/desktop'
 import { projectPath } from '@/lib/projects'
 import { cn } from '@/lib/utils'
-import { Workbench, type Draft, type TestCase, type Workspace } from '@/mygo'
+import { Workbench, type Draft, type SearchHit, type TestCase, type Workspace } from '@/mygo'
 import { Check, FilePenLine, GitCompare, RefreshCw, Save, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { Confirm, IconButton, Picker, Segment } from './shared'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
@@ -85,6 +85,9 @@ function Editor({ row, change }: { row: TestCase; change: (value: TestCase) => v
   )
 }
 interface Props {
+  destination?: SearchHit | undefined
+  edited: Record<string, TestCase>
+  setEdited: Dispatch<SetStateAction<Record<string, TestCase>>>
   library: Workspace
   revision: number
   onError: (e: unknown) => void
@@ -92,12 +95,21 @@ interface Props {
   afterReview: () => Promise<void>
   dirtyID: string
 }
-export default function Drafts({ library, revision, onError, onNotice, afterReview, dirtyID }: Props) {
+export default function Drafts({
+  library,
+  revision,
+  onError,
+  onNotice,
+  afterReview,
+  dirtyID,
+  destination,
+  edited,
+  setEdited,
+}: Props) {
   const [drafts, setDrafts] = useState<Draft[]>()
-  const [filter, setFilter] = useState('pending')
-  const [selected, setSelected] = useState('')
+  const [filter, setFilter] = useState(destination?.status ?? 'pending')
+  const [selected, setSelected] = useState(destination?.draftId ?? '')
   const [checked, setChecked] = useState<string[]>([])
-  const [edited, setEdited] = useState<Record<string, TestCase>>({})
   const [view, setView] = useState('diff')
   const [refresh, setRefresh] = useState(0)
   const [confirm, setConfirm] = useState<'accept' | 'reject' | null>(null)
@@ -116,6 +128,10 @@ export default function Drafts({ library, revision, onError, onNotice, afterRevi
   }, [revision, refresh, onError])
   const visible = drafts?.filter((d) => d.status === filter) ?? []
   const d = visible.find((item) => item.id === selected) ?? visible[0]
+  useEffect(() => {
+    if (d?.id && d.id === destination?.draftId)
+      document.querySelector('.draft-row.selected')?.scrollIntoView({ block: 'nearest' })
+  }, [d?.id, destination])
   const row = d && (edited[d.id] ?? d.case)
   const original = library.cases.find((c) => c.id === row?.id)
   const reviewable = filter === 'pending'
@@ -280,7 +296,7 @@ export default function Drafts({ library, revision, onError, onNotice, afterRevi
           )}
           {confirm && (
             <Confirm
-              title={(confirm === 'accept' ? '接受' : '拒绝') + targets.length + ' 份草稿？'}
+              title={(confirm === 'accept' ? '接受 ' : '拒绝 ') + targets.length + ' 份草稿？'}
               action={confirm === 'accept' ? '确认接受' : '确认拒绝'}
               description={
                 (confirm === 'accept' ? '将保存所选草稿及其编辑内容，不会启动测试。' : '拒绝后不会更改原用例。') +

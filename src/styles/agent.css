@@ -608,3 +608,139 @@
     right: -3px;
   }
 }
+/* Keep entire rows readable on smaller windows, including the last permission
+   and diagnosis columns. The table retains semantic headers for assistive tech. */
+@media (max-width: 850px) {
+  .grant-table,
+  .findings-table,
+  .grant-table tbody,
+  .findings-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .grant-table thead,
+  .findings-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .grant-table tr,
+  .findings-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    padding: 6px;
+    gap: 3px;
+    background: var(--card);
+  }
+  .grant-table tr + tr,
+  .findings-table tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .data-table:is(.grant-table, .findings-table) td {
+    min-width: 0;
+    max-width: 100%;
+    border: 0;
+    padding: 4px;
+    position: static;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  .grant-table td:first-child,
+  .findings-table td:first-child {
+    grid-column: span 2;
+    font-weight: 600;
+  }
+  .grant-table .picker[data-slot='select-trigger'] {
+    min-width: 0;
+    padding-inline: 6px;
+    gap: 3px;
+  }
+  .grant-table td[data-label] {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .grant-table td[data-label]::after {
+    content: attr(data-label);
+  }
+  .grant-table [data-slot='checkbox'] {
+    margin: 0;
+  }
+  .findings-table td:nth-child(2) {
+    text-align: right;
+  }
+  .findings-table td:nth-child(5)::before {
+    content: '最近通过 ';
+    display: block;
+    color: var(--muted-foreground);
+  }
+  .findings-table td:nth-child(4)::before {
+    content: '耗时 ';
+    color: var(--muted-foreground);
+  }
+  .findings-table td:last-child {
+    grid-column: 1/-1;
+  }
+  .findings-table button[data-slot='button'] {
+    height: auto;
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 540px) {
+  .audit-list .data-table,
+  .audit-list tbody {
+    display: block;
+  }
+  .audit-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .audit-list tr {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    background: var(--card);
+    padding: 6px 8px;
+  }
+  .audit-list tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  .audit-list td {
+    font-size: 12px;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .audit-list td:nth-child(3) {
+    order: 1;
+    flex: 1;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .audit-list td:nth-child(4) {
+    order: 2;
+    min-width: 0;
+    max-width: 48%;
+    text-align: right;
+    color: var(--muted-foreground);
+  }
+  .audit-list td:nth-child(5) {
+    margin-left: auto;
+  }
+  .audit-list tr::after {
+    content: '';
+    flex-basis: 100%;
+  }
+}

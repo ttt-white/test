@@ -17,8 +17,9 @@ import (
 )
 
 type Step struct {
-	At   int64  `json:"at"`
-	Text string `json:"text"`
+	Order int    `json:"order,omitempty"`
+	At    int64  `json:"at"`
+	Text  string `json:"text"`
 }
 type CaseResult struct {
 	ProjectID    string `json:"projectID,omitempty"`
@@ -69,14 +70,16 @@ func (r Run) snapshot() Run {
 }
 
 type task struct {
-	queue      []*ticket
-	held       map[int]bool
-	logLine    func(string)
-	run        Run
-	cancel     context.CancelFunc
-	done       chan struct{}
-	dir        string
-	cleanupErr error
+	planningLimit *string
+	stepCount     int
+	queue         []*ticket
+	held          map[int]bool
+	logLine       func(string)
+	run           Run
+	cancel        context.CancelFunc
+	done          chan struct{}
+	dir           string
+	cleanupErr    error
 }
 
 type event struct {
@@ -145,6 +148,7 @@ func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int)
 // Only trusted local clients can supply temporary overrides. Agent requests
 // always resolve a fresh, authorized snapshot of saved cases on the server.
 type launchOptions struct {
+	CLIEnv                                 cliEnvironment
 	IDs                                    []string
 	Browser, Source, Mode, Model, ParentID string
 	Files                                  []TestCase
@@ -248,7 +252,11 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 		if ref == "" {
 			ref = state.Selected
 		}
-		model, err = w.resolve(ref)
+		if ref == "env" && opts.CLIEnv != nil {
+			model, err = w.envConnection(opts.CLIEnv)
+		} else {
+			model, err = w.resolve(ref)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -284,6 +292,13 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &task{run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
+	limit, ok := os.LookupEnv(planningKey)
+	if opts.CLIEnv != nil {
+		limit, ok = opts.CLIEnv[planningKey]
+	}
+	if ok && model.Name != "" {
+		t.planningLimit = &limit
+	}
 	w.tasks = append(w.tasks, t)
 	go func() {
 		err := w.runBatch(ctx, t, cases, model, logLine)
@@ -379,8 +394,8 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 	cmd.Env = append(cmd.Env, extraEnv...)
 	// Forward only the explicitly supported planning override. Provider settings
 	// and debug flags remain isolated, and non-model batches do not need it.
-	if value, ok := os.LookupEnv("MIDSCENE_REPLANNING_CYCLE_LIMIT"); ok && model.Name != "" {
-		cmd.Env = append(cmd.Env, "MIDSCENE_REPLANNING_CYCLE_LIMIT="+value)
+	if t.planningLimit != nil {
+		cmd.Env = append(cmd.Env, planningKey+"="+*t.planningLimit)
 	}
 	// The reporter has its own pipe. Do not forward SDK diagnostics or arbitrary
 	// browser output to persisted history, the WebView or the CLI.
@@ -475,7 +490,8 @@ func (t *task) apply(e event) string {
 		r.EgoSpace = e.EgoSpace
 		e.Text = "开始执行"
 	case "step":
-		r.Steps = append(r.Steps, Step{At: now, Text: e.Text})
+		t.stepCount++
+		r.Steps = append(r.Steps, Step{At: now, Text: e.Text, Order: t.stepCount})
 	case "end":
 		r.Duration = e.Duration
 		r.VideoStarted = e.VideoStarted

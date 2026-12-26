@@ -16,10 +16,46 @@ import (
 	"time"
 )
 
+// A long-lived service must not substitute the shell environment of its first
+// caller for the current e2e invocation. The private request carries only the
+// documented overrides, including explicit empty values, never a full environ.
+type cliEnvironment map[string]string
+
+const planningKey = "MIDSCENE_REPLANNING_CYCLE_LIMIT"
+
+var modelKeys = []string{"MIDSCENE_MODEL_NAME", "MIDSCENE_MODEL_BASE_URL", "MIDSCENE_MODEL_API_KEY", "MIDSCENE_MODEL_PROTOCOL", "MIDSCENE_MODEL_FAMILY", planningKey}
+
+func cliOverrides() cliEnvironment {
+	values := cliEnvironment{}
+	for _, k := range modelKeys {
+		if v, ok := os.LookupEnv(k); ok {
+			values[k] = v
+		}
+	}
+	return values
+}
+
+func (env cliEnvironment) apply(base []string) []string {
+	if env == nil {
+		return base
+	}
+	values := slices.DeleteFunc(base, func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(modelKeys, key)
+	})
+	for _, key := range modelKeys {
+		if v, ok := env[key]; ok {
+			values = append(values, key+"="+v)
+		}
+	}
+	return values
+}
+
 func (w *Workbench) cli(args []string) error {
 	return (&Desktop{client: &localClient{root: w.root, home: w.home, direct: w}}).cli(args)
 }
 func (d *Desktop) cli(args []string) error {
+	d.client.e2e = true
 	var files []TestCase
 	flags := flag.NewFlagSet("pnpm e2e", flag.ContinueOnError)
 	var workers int
@@ -134,7 +170,7 @@ func (d *Desktop) cli(args []string) error {
 		fmt.Println("正在检测模型能力，可能产生费用")
 		var results []Check
 		if ref == "env" {
-			results, err = d.CheckEnvironment(ctx)
+			err = d.client.call(ctx, "checkEnvironment", desktopArgs{Options: launchOptions{CLIEnv: cliOverrides()}}, &results)
 		} else {
 			p, m, e := s.model(ref)
 			if e != nil {
@@ -184,7 +220,11 @@ func (d *Desktop) cli(args []string) error {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupts)
-	r, err := localCall[Run](d.client, "start", desktopArgs{Options: launchOptions{Source: "e2e", IDs: ids, Files: files, Mode: *mode, Model: *model, Browser: browserMode, Smoke: *smoke, Workers: workers}})
+	opts := launchOptions{Source: "e2e", IDs: ids, Files: files, Mode: *mode, Model: *model, Browser: browserMode, Smoke: *smoke, Workers: workers}
+	if !*smoke && *mode != "script" {
+		opts.CLIEnv = cliOverrides()
+	}
+	r, err := localCall[Run](d.client, "start", desktopArgs{Options: opts})
 	if err != nil {
 		return err
 	}

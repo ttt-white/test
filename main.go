@@ -23,6 +23,20 @@ func projectRoot() string {
 	return cwd
 }
 
+// On macOS the View menu handles Cmd+R before the page receives keydown.
+func disableReloadShortcut(menu *mygo.Menu) {
+	if menu == nil {
+		return
+	}
+	for _, section := range menu.Items() {
+		for _, item := range section.Submenu {
+			if item.Role == mygo.RoleReload {
+				item.SetAccelerator("")
+			}
+		}
+	}
+}
+
 func main() {
 	home := os.Getenv("MIDSCENE_WORKBENCH_HOME")
 	if home == "" {
@@ -67,10 +81,13 @@ func main() {
 	}
 	mygo.BindAs("Workbench", app)
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		disableReloadShortcut(mygo.App.Menu())
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title: "Midscene 工作台", Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
 			StateKey: "workbench", URL: "/",
 		})
+		// Also cover the sandboxed replay frame, whose events don't reach the page.
+		win.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
 	})
 	mygo.App.OnQuit(func() { client.close(); app.media.shutdown() })
 	if err := mygo.App.Run(); err != nil {

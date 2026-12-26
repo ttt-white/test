@@ -1,6 +1,6 @@
 import { Cases } from '@/components/Cases'
 import { HistoryView } from '@/components/Results'
-import { IconButton, Message, Picker, Segment } from '@/components/shared'
+import { Confirm, IconButton, Message, Picker, Segment } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
@@ -26,6 +26,7 @@ import {
   Moon,
   Play,
   RefreshCw,
+  Search,
   Square,
   Sun,
   X,
@@ -34,7 +35,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { isTodoExample } from '../e2e/todo'
 import { parseYaml } from '../e2e/yaml'
 import { defaultEnv, desktop, errorText, library, previewMessage, running, saveCase, setWindowTitle } from './desktop'
-import { Workbench, type LoginChange, type Run, type TaskBoard, type TestCase, type Workspace } from './mygo'
+import { Workbench, type LoginChange, type Run, type SearchHit, type TaskBoard, type TestCase, type Workspace } from './mygo'
 
 const tabs = [
   { label: '测试用例', icon: ClipboardList, id: 'cases' },
@@ -47,6 +48,7 @@ const tabs = [
 ] as const
 type Tab = (typeof tabs)[number]['id']
 const AgentAccess = lazy(() => import('@/components/AgentAccess'))
+const GlobalSearch = lazy(() => import('@/components/GlobalSearch'))
 const Drafts = lazy(() => import('@/components/Drafts'))
 const TaskCenter = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TaskCenter })))
 const TestAnalysis = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TestAnalysis })))
@@ -76,6 +78,11 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('cases')
   const [board, setBoard] = useState(emptyBoard)
   const [selectedRun, setSelectedRun] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [destination, setDestination] = useState<SearchHit>()
+  const [jump, setJump] = useState(0)
+  const [pendingCase, setPendingCase] = useState<SearchHit>()
+  const [editedDrafts, setEditedDrafts] = useState<Record<string, TestCase>>({})
   const [modelsOpened, setModelsOpened] = useState(false)
   const [browser, setBrowser] = useState('headed')
   const ego = browser === 'ego'
@@ -115,6 +122,16 @@ export default function App() {
   const egoSpaces = plan.workers
   const dirty = Boolean(draft && (login || !focused || JSON.stringify(draft) !== JSON.stringify(focused)))
   const showError = useCallback((e: unknown) => setError(errorText(e)), [])
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (!loaded || e.defaultPrevented || e.isComposing || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return
+      if (document.querySelector('[role=dialog],[role=alertdialog]')) return
+      e.preventDefault()
+      setSearchOpen(true)
+    }
+    document.addEventListener('keydown', shortcut)
+    return () => document.removeEventListener('keydown', shortcut)
+  }, [loaded])
   const refresh = useCallback(async () => {
     const [data, info] = await Promise.all([library(), desktop ? Workbench.environment() : defaultEnv])
     setLib(data)
@@ -195,11 +212,38 @@ export default function App() {
     }
   }, [loaded, showError])
   function changeTab(next: Tab) {
+    setDestination(undefined)
     setTab(next)
     setError('')
     if (['history', 'tasks', 'analysis'].includes(next)) void loadHistory().catch(showError)
     if (next === 'models') setModelsOpened(true)
     if (next === 'models' || next === 'agent') void refresh().catch(showError)
+  }
+  function chooseHit(hit: SearchHit, discard = false) {
+    setSearchOpen(false)
+    if (hit.kind === 'case') {
+      const row = lib.cases.find((c) => c.id === hit.caseId)
+      if (!row) {
+        showError('用例已变更，请刷新后再试')
+        return
+      }
+      if (draft?.id !== row.id) {
+        if (dirty && !discard) {
+          setPendingCase(hit)
+          return
+        }
+        setLogin(null)
+        setDraft(row)
+      }
+    }
+    if (hit.runId) {
+      setSelectedRun(hit.runId)
+      changeTab(
+        board.active.some((r) => r.id === hit.runId) || running(hit.status) || hit.status === 'pending' ? 'tasks' : 'history',
+      )
+    } else changeTab(hit.kind === 'draft' ? 'drafts' : 'cases')
+    setDestination(hit)
+    setJump((n) => n + 1)
   }
   async function afterReview() {
     const data = await refresh()
@@ -216,6 +260,7 @@ export default function App() {
     changeTab(view)
   }
   const taskProps = {
+    destination,
     board,
     history,
     selected: selectedRun,
@@ -326,6 +371,19 @@ export default function App() {
             <img src="/mark.svg" width="34" height="34" alt="" />
             Midscene
           </div>
+          <Button
+            variant="outline"
+            className="search-launch"
+            aria-keyshortcuts="Meta+K Control+K"
+            aria-label="全局搜索"
+            title="全局搜索 (⌘ K)"
+            disabled={!loaded}
+            onClick={() => setSearchOpen(true)}
+          >
+            <Search data-icon="inline-start" />
+            <span>全局搜索</span>
+            <kbd>⌘ K</kbd>
+          </Button>
           <div className="rail-caption">工作空间</div>
           <nav aria-label="工作空间">
             {tabs.map(({ label, icon: Icon, id }) => (
@@ -418,10 +476,10 @@ export default function App() {
               <span>
                 {egoSpaces > 1 ? (
                   <strong>ego lite · {egoSpaces} 个独立空间并行。 </strong>
-                ) : workers === 1 ? (
+                ) : Math.min(workers, board.limit) === 1 ? (
                   '当前为顺序执行，可在「全选」右侧切换为并行。 '
                 ) : (
-                  `勾选多条用例后，最多 ${workers} 个独立空间并行。 `
+                  `勾选多条用例后，最多 ${Math.min(workers, board.limit)} 个独立空间并行。 `
                 )}
                 {selectedCases.some(isTodoExample) && !active?.smoke
                   ? '内置 TodoMVC 示例各用一份临时待办列表。其他同站点用例可能共享登录状态和数据。'
@@ -443,6 +501,9 @@ export default function App() {
             <>
               {tab === 'cases' && (
                 <Cases
+                  key={jump}
+                  destination={destination}
+                  globalLimit={desktop ? board.limit : Infinity}
                   workers={workers}
                   onWorkers={setConcurrency}
                   projects={lib.projects}
@@ -467,7 +528,14 @@ export default function App() {
                 />
               )}
               {tab === 'history' && (
-                <HistoryView history={history} current={null} onAnalyze={taskProps.onAnalyze} onTasks={taskProps.onTasks} />
+                <HistoryView
+                  key={jump}
+                  destination={destination}
+                  history={history}
+                  current={null}
+                  onAnalyze={taskProps.onAnalyze}
+                  onTasks={taskProps.onTasks}
+                />
               )}
               <Suspense
                 fallback={
@@ -483,6 +551,10 @@ export default function App() {
                 )}
                 {tab === 'drafts' && (
                   <Drafts
+                    key={jump}
+                    destination={destination}
+                    edited={editedDrafts}
+                    setEdited={setEditedDrafts}
                     library={lib}
                     revision={board.revision}
                     onError={showError}
@@ -502,6 +574,20 @@ export default function App() {
             </>
           )}
         </div>
+        {searchOpen && (
+          <Suspense fallback={null}>
+            <GlobalSearch library={lib} board={board} onChoose={chooseHit} close={() => setSearchOpen(false)} />
+          </Suspense>
+        )}
+        {pendingCase && (
+          <Confirm
+            title="放弃未保存的用例更改？"
+            description={'切换到「' + pendingCase.title + '」会丢失当前用例的未保存内容。'}
+            action="放弃并切换"
+            onClose={() => setPendingCase(undefined)}
+            onConfirm={() => chooseHit(pendingCase, true)}
+          />
+        )}
         {notice && (
           <div role="status" className="toast-notice">
             {notice}
@@ -556,6 +642,7 @@ export default function App() {
                 切到 YAML 可把中文操作转成任务，或导入本机 .yaml / .yml 文件。AI
                 操作与断言使用当前模型。测试报告中可以查看原版回放和连续录屏。
               </p>
+              <p>⌘ K 打开全局搜索，⌘ F 筛选用例列表。空格分隔多个搜索词，选择历史结果可定位对应步骤。</p>
               <p>
                 任务中心可分别停止批次，关闭窗口后测试继续。Agent 接入可配置共享并行数与项目权限。Agent
                 提交的草稿需要审核后才入库。

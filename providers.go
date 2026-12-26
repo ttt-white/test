@@ -196,13 +196,13 @@ func nodeBinary() string {
 	}
 	return "node"
 }
-func (w *Workbench) envConnection() (connection, error) {
+func (w *Workbench) envConnection(env cliEnvironment) (connection, error) {
 	var c connection
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, nodeBinary(), "e2e/environment.mjs")
 	cmd.Dir = w.root
-	cmd.Env = append(os.Environ(), "WB_PRIVATE_CONFIG=1")
+	cmd.Env = append(env.apply(os.Environ()), "WB_PRIVATE_CONFIG=1")
 	data, err := cmd.Output()
 	if err != nil || json.Unmarshal(data, &c) != nil {
 		return c, errors.New("无法加载环境配置，请检查项目路径、Node.js 及 pnpm install")
@@ -220,7 +220,7 @@ func (w *Workbench) envConnection() (connection, error) {
 	return c, nil
 }
 func (w *Workbench) Environment() EnvInfo {
-	c, err := w.envConnection()
+	c, err := w.envConnection(nil)
 	info := EnvInfo{Name: c.Name, Family: c.Family, Protocol: c.Protocol, BaseURL: c.BaseURL, Ready: err == nil}
 	if err != nil {
 		info.Message = err.Error()
@@ -229,7 +229,7 @@ func (w *Workbench) Environment() EnvInfo {
 }
 func (w *Workbench) resolve(ref string) (connection, error) {
 	if ref == "env" {
-		return w.envConnection()
+		return w.envConnection(nil)
 	}
 	p, m, err := w.Library().model(ref)
 	if err != nil {
@@ -390,8 +390,8 @@ func (w *Workbench) CheckModel(ctx context.Context, p Provider, key string, m Mo
 	}
 	return w.verify(ctx, c)
 }
-func (w *Workbench) CheckEnvironment(ctx context.Context) ([]Check, error) {
-	c, err := w.envConnection()
+func (w *Workbench) checkEnvironment(ctx context.Context, env cliEnvironment) ([]Check, error) {
+	c, err := w.envConnection(env)
 	if err != nil {
 		return nil, err
 	}

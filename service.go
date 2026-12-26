@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -22,14 +23,21 @@ import (
 const serviceVersion = "midscene-workbench-v1"
 const idleTimeout = 60 * time.Second
 
+// Revision 2 adds permission-aware search and invocation-scoped e2e settings.
+// An attached development client can outlive a hot reload of the app.
+const serviceRevision = 2
+
+var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
+
 type LocalRequest struct {
 	Operation string
 	Params    []byte
 }
 type LocalReply struct {
-	Data    []byte
-	Message string
-	Code    int
+	Revision int
+	Data     []byte
+	Message  string
+	Code     int
 }
 type workspaceService struct{ w *Workbench }
 
@@ -131,6 +139,8 @@ func runService(root, home string, store keyStore) error {
 
 type localClient struct {
 	direct     *Workbench // in-process test host
+	e2e        bool       // keep invocation-specific model overrides out of a new server
+	legacy     atomic.Bool
 	root, home string
 	mu         sync.Mutex
 	client     *rpc.Client
@@ -161,6 +171,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 		return nil, errors.New("后台版本不一致，请等待旧服务退出")
 	}
 	_ = conn.SetDeadline(time.Time{})
+	c.legacy.Store(reply.Revision < serviceRevision)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -186,6 +197,9 @@ func (c *localClient) connect() (*rpc.Client, error) {
 		cmd := exec.Command(exe, "workbench-service")
 		cmd.Dir = c.root
 		cmd.Env = append(os.Environ(), "MIDSCENE_WORKBENCH_HOME="+c.home)
+		if c.e2e {
+			cmd.Env = cliEnvironment{}.apply(cmd.Env)
+		}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err = cmd.Start(); err != nil {
 			return nil, errors.New("后台服务启动失败")
@@ -259,6 +273,15 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	if err != nil {
 		return err
 	}
+	if c.legacy.Load() {
+		// Never emulate an Agent search via the unrestricted desktop API or
+		// let an older server silently ignore caller-specific model settings.
+		a, _ := in.(agentInput)
+		d, _ := in.(desktopArgs)
+		if op == "search" || a.Op == "search_workbench" || len(d.Options.CLIEnv) != 0 {
+			return errServiceUpgrade
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	var reply LocalReply
@@ -294,6 +317,7 @@ func localCall[T any](c *localClient, op string, input any) (T, error) {
 }
 func (s *workspaceService) Call(req LocalRequest, res *LocalReply) error {
 	if req.Operation == "ping" {
+		res.Revision = serviceRevision
 		res.Data = []byte(serviceVersion)
 		return nil
 	}
@@ -335,6 +359,7 @@ type desktopArgs struct {
 	Model                   Model
 	Project                 Project
 	Settings                AgentSettings
+	Search                  SearchQuery
 	Review                  []ReviewItem
 }
 
@@ -351,6 +376,8 @@ func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 		return w.board(), nil
 	case "history":
 		return w.History()
+	case "search":
+		return w.search(a.Search, false)
 	case "run":
 		return w.findRun(a.ID)
 	case "start":
@@ -404,7 +431,7 @@ func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	case "environment":
 		return w.Environment(), nil
 	case "checkEnvironment":
-		return w.CheckEnvironment(ctx)
+		return w.checkEnvironment(ctx, a.Options.CLIEnv)
 	case "fetch":
 		return w.FetchModels(ctx, a.Provider, a.Key)
 	case "check":

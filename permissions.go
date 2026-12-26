@@ -126,6 +126,22 @@ func (s Workspace) authorizeCases(cases []TestCase, reqs map[string]caseRequirem
 	}
 	return nil
 }
+func (s Workspace) canReadDraft(d Draft) bool {
+	g := s.grant(d.Case.ProjectID)
+	if !g.Read || !g.Draft {
+		return false
+	}
+	// An accepted draft can refer to a case that has since moved. Do not
+	// expose that link via either the draft list or global search.
+	if d.Case.ID != "" {
+		if c, ok := s.caseByID(d.Case.ID); ok && c.ProjectID != d.Case.ProjectID {
+			now := s.grant(c.ProjectID)
+			return now.Read && now.Draft
+		}
+	}
+	return true
+}
+
 func (s Workspace) canRead(r Run) bool {
 	if !s.Agent.Enabled || len(r.Cases) == 0 {
 		return false

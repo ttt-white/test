@@ -17,6 +17,7 @@ import (
 const agentHelp = `Midscene Agent · 本机测试工作台
   pnpm agent doctor [--json]
   pnpm agent projects list
+  pnpm agent search [关键词] [--kind run|case|project|draft] [--status failed] [--project ID]
   pnpm agent cases list [--project ID] [--search 关键词]
   pnpm agent cases get CASE_ID
   pnpm agent drafts submit --file ./cases.json
@@ -82,7 +83,7 @@ func agentCLI(c *localClient, args []string, out, errOut io.Writer) int {
 		cmd += " " + args[0]
 		args = args[1:]
 	}
-	op := map[string]string{"doctor": "get_environment", "projects list": "list_projects", "cases list": "list_cases", "cases get": "get_case", "drafts list": "list_drafts", "drafts submit": "submit_draft", "run": "run_tests", "smoke": "run_smoke", "runs list": "list_runs", "runs status": "get_run", "runs stop": "stop_run", "runs logs": "get_run_logs", "runs retry-failed": "retry_failed", "runs diagnose": "diagnose_run", "runs compare": "compare_runs", "runs screenshot": "get_screenshot"}[cmd]
+	op := map[string]string{"search": "search_workbench", "doctor": "get_environment", "projects list": "list_projects", "cases list": "list_cases", "cases get": "get_case", "drafts list": "list_drafts", "drafts submit": "submit_draft", "run": "run_tests", "smoke": "run_smoke", "runs list": "list_runs", "runs status": "get_run", "runs stop": "stop_run", "runs logs": "get_run_logs", "runs retry-failed": "retry_failed", "runs diagnose": "diagnose_run", "runs compare": "compare_runs", "runs screenshot": "get_screenshot"}[cmd]
 	if op == "" {
 		return fail(errors.New("未知命令，请查看 pnpm agent --help"))
 	}
@@ -94,6 +95,9 @@ func agentCLI(c *localClient, args []string, out, errOut io.Writer) int {
 		v := args[0]
 		args = args[1:]
 		return v
+	}
+	if op == "search_workbench" {
+		in.Query = take()
 	}
 	if op == "get_case" {
 		in.CaseID = take()
@@ -146,10 +150,14 @@ func agentCLI(c *localClient, args []string, out, errOut io.Writer) int {
 			return nil
 		})
 	}
-	if slices.Contains([]string{"run_tests", "run_smoke", "list_cases", "list_drafts", "list_runs"}, op) {
+	if op == "search_workbench" {
+		flags.StringVar(&in.Kind, "kind", "", "")
+		flags.StringVar(&in.Status, "status", "", "")
+	}
+	if slices.Contains([]string{"run_tests", "run_smoke", "list_cases", "list_drafts", "list_runs", "search_workbench"}, op) {
 		flags.StringVar(&in.ProjectID, "project", "", "")
 	}
-	if strings.HasPrefix(op, "list_") || op == "get_run_logs" {
+	if strings.HasPrefix(op, "list_") || op == "get_run_logs" || op == "search_workbench" {
 		flags.IntVar(&in.Limit, "limit", 0, "")
 		flags.IntVar(&in.Offset, "offset", 0, "")
 	}
@@ -225,7 +233,11 @@ func agentCLI(c *localClient, args []string, out, errOut io.Writer) int {
 		}
 	}
 	for {
-		printResult(result)
+		// Skip idle log polls. Emit the terminal page even when it is empty
+		// so NDJSON consumers learn the final status.
+		if !follow || int(result["nextOffset"].(float64)) > in.Offset || complete(Run{Status: fmt.Sprint(result["status"])}) {
+			printResult(result)
+		}
 		if !follow {
 			return 0
 		}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,29 @@ func (d *Desktop) Board() (TaskBoard, error) {
 }
 func (d *Desktop) History() ([]Run, error) {
 	return localCall[[]Run](d.client, "history", desktopArgs{})
+}
+func (d *Desktop) Search(query SearchQuery) (SearchPage, error) {
+	page, err := localCall[SearchPage](d.client, "search", desktopArgs{Search: query})
+	if !errors.Is(err, errServiceUpgrade) || d.media == nil {
+		return page, err
+	}
+	// The original desktop service already exposes these snapshots. Keep the
+	// search UI usable during an upgrade without restarting an active batch.
+	board, err := d.Board()
+	if err != nil {
+		return page, err
+	}
+	s, err := d.Library()
+	if err != nil {
+		return page, err
+	}
+	if query.Kind == "" || query.Kind == "draft" {
+		s.Drafts, err = d.Drafts()
+		if err != nil {
+			return page, err
+		}
+	}
+	return d.media.searchIn(query, false, s, board.Revision, board.Active)
 }
 func (d *Desktop) Start(ids []string, browser string, smoke bool, workers int) (Run, error) {
 	return localCall[Run](d.client, "start", desktopArgs{Options: launchOptions{IDs: ids, Browser: browser, Smoke: smoke, Workers: workers, Source: "desktop"}})

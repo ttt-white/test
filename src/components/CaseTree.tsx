@@ -49,7 +49,7 @@ export function CaseTree({
           const running = ids.filter((id) => recent.get(id)?.status === 'running').length
           return (
             <div key={p.id} className="project-branch">
-              <div className="project-row" style={style}>
+              <div className="project-row" data-project={p.id} style={style}>
                 <Checkbox
                   aria-label={'选择项目组' + p.name}
                   disabled={!ids.length}
@@ -100,7 +100,7 @@ export function CaseTree({
           const space = result?.status === 'running' && result.egoSpace
           const mode = row.mode === 'script' ? '脚本' : row.mode === 'yaml' ? 'YAML' : 'AI'
           return (
-            <div key={row.id} className={cn('case-row', current === row.id && 'active')} style={style}>
+            <div key={row.id} data-case={row.id} className={cn('case-row', current === row.id && 'active')} style={style}>
               <Checkbox
                 aria-label={'选择' + row.name}
                 checked={checked.has(row.id)}

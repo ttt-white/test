@@ -1,6 +1,6 @@
 import { browserLabel, dateText, desktop, duration, previewMessage, running } from '@/desktop'
 import { cn } from '@/lib/utils'
-import { Workbench, type Finding, type Run, type TaskBoard } from '@/mygo'
+import { Workbench, type Finding, type Run, type SearchHit, type TaskBoard } from '@/mygo'
 import { Activity, ChartNoAxesCombined, ChevronRight, Clipboard, RotateCcw, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Results } from './Results'
@@ -18,6 +18,7 @@ function title(r: Run) {
       : r.cases[0]?.name || '测试批次'
 }
 interface Props {
+  destination?: SearchHit | undefined
   board: TaskBoard
   history: Run[]
   onError: (e: unknown) => void
@@ -77,7 +78,7 @@ function NoRuns({ analysis = false }: { analysis?: boolean }) {
     </Empty>
   )
 }
-export function TaskCenter({ board, history, selected, onSelect, onError, onAnalyze, onRetry, onNotice }: Props) {
+export function TaskCenter({ board, history, selected, onSelect, onError, onAnalyze, onRetry, onNotice, destination }: Props) {
   const entries = [...board.active, ...history.filter((r) => !board.active.some((a) => a.id === r.id))]
   const run = entries.find((r) => r.id === selected) ?? entries[0]
   const pending = board.active.reduce((n, r) => n + r.cases.filter((c) => c.status === 'pending').length, 0)
@@ -189,7 +190,7 @@ export function TaskCenter({ board, history, selected, onSelect, onError, onAnal
                 )}
               </div>
             </section>
-            <Results key={run.id} run={run} />
+            <Results key={run.id} run={run} destination={destination} />
           </div>
         </div>
       )}

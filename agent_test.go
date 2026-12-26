@@ -406,7 +406,7 @@ func TestAgentCLIAndMCP(t *testing.T) {
 	}
 	defer conn.Close()
 	list, err := conn.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 16 {
+	if err != nil || len(list.Tools) != len(toolNames) {
 		t.Fatal("incomplete MCP tool list", err)
 	}
 	for _, name := range toolNames {

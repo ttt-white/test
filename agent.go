@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -20,6 +21,9 @@ type agentInput struct {
 	CaseID    string       `json:"caseId,omitempty"`
 	CaseIDs   []string     `json:"caseIds,omitempty"`
 	Search    string       `json:"search,omitempty"`
+	Query     string       `json:"query,omitempty"`
+	Kind      string       `json:"kind,omitempty"`
+	Status    string       `json:"status,omitempty"`
 	RunID     string       `json:"runId,omitempty"`
 	BaseID    string       `json:"baseRunId,omitempty"`
 	RequestID string       `json:"requestId,omitempty"`
@@ -110,17 +114,11 @@ func logsFor(r Run) []agentReply {
 	var logs []agentReply
 	for _, c := range r.Cases {
 		for i, step := range c.Steps {
-			logs = append(logs, agentReply{"at": step.At, "caseId": c.ID, "step": i + 1, "text": safeStep(step.Text)})
+			logs = append(logs, agentReply{"at": step.At, "caseId": c.ID, "step": i + 1, "text": safeStep(step.Text), "order": step.Order})
 		}
 	}
 	slices.SortStableFunc(logs, func(a, b agentReply) int {
-		if a["at"].(int64) < b["at"].(int64) {
-			return -1
-		}
-		if a["at"] == b["at"] {
-			return 0
-		}
-		return 1
+		return cmp.Or(cmp.Compare(a["order"].(int), b["order"].(int)), cmp.Compare(a["at"].(int64), b["at"].(int64)))
 	})
 	return logs
 }
@@ -136,7 +134,7 @@ func pageOf(items []agentReply, in agentInput, key string) agentReply {
 func (w *Workbench) environmentForAgent(s Workspace) agentReply {
 	_, node := exec.LookPath(nodeBinary())
 	b := w.board()
-	return agentReply{"enabled": s.Agent.Enabled, "service": "local", "node": node == nil, "playwright": fileExists(filepath.Join(w.root, "node_modules", "@playwright", "test", "cli.js")), "ego": egoBinary() != "", "globalWorkers": b.Limit, "protocol": "stdio", "tools": 16, "modelConfigured": s.Selected != "env" || w.Environment().Ready}
+	return agentReply{"enabled": s.Agent.Enabled, "service": "local", "node": node == nil, "playwright": fileExists(filepath.Join(w.root, "node_modules", "@playwright", "test", "cli.js")), "ego": egoBinary() != "", "globalWorkers": b.Limit, "protocol": "stdio", "tools": len(toolNames), "modelConfigured": s.Selected != "env" || w.Environment().Ready}
 }
 func (w *Workbench) agent(source string, in agentInput) (out agentReply, err error) {
 	if !agentSource(source) {
@@ -151,6 +149,10 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 	}
 	addProject(in.ProjectID)
 	defer func() {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			err = errors.New("无法读写工作台文件，请在桌面端检查数据目录和权限")
+		}
 		// Only known operation names and project IDs enter the bounded audit log.
 		op := in.Op
 		if !slices.Contains(toolNames, op) {
@@ -172,6 +174,15 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 	}
 	var items []agentReply
 	switch in.Op {
+	case "search_workbench":
+		page, e := w.search(SearchQuery{Query: in.Query, Kind: in.Kind, Status: in.Status, ProjectID: in.ProjectID, Offset: in.Offset, Limit: in.Limit}, true)
+		if e != nil {
+			return nil, e
+		}
+		for _, hit := range page.Hits {
+			addProject(hit.ProjectID)
+		}
+		return agentReply{"hits": page.Hits, "total": page.Total, "nextOffset": page.NextOffset, "hasMore": page.HasMore}, nil
 	case "list_projects":
 		for _, p := range s.Projects {
 			g := s.grant(p.ID)
@@ -223,8 +234,7 @@ func (w *Workbench) agent(source string, in agentInput) (out agentReply, err err
 		return agentReply{"drafts": items, "status": "pending"}, nil
 	case "list_drafts":
 		for _, d := range s.Drafts {
-			g := s.grant(d.Case.ProjectID)
-			if !g.Read || !g.Draft || !s.within(d.Case.ProjectID, in.ProjectID) {
+			if !s.canReadDraft(d) || !s.within(d.Case.ProjectID, in.ProjectID) {
 				continue
 			}
 			items = append(items, draftInfo(d))
@@ -372,6 +382,9 @@ func (w *Workbench) submitAgent(source string, in agentInput, addProject func(st
 	}
 	if in.RequestID != "" {
 		o.RequestHash = digest(in.RequestID)
+		// --headless defaults to --browser chromium on the CLI. MCP may omit
+		// browser or use "headless". Hash the same effective request for both.
+		in.Browser, in.Headless = o.Browser, false
 		o.InputHash = digest(in)
 		runs, err := w.allRuns()
 		if err != nil {

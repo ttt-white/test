@@ -66,23 +66,24 @@ type keyStore interface {
 }
 
 type Workbench struct {
-	root, home string
-	store      keyStore
-	mu         sync.Mutex
-	state      Workspace
-	replayMu   sync.Mutex
-	runMu      sync.Mutex
-	tasks      []*task
-	slots      scheduler
-	requests   sync.Mutex
-	revision   atomic.Uint64
-	clients    atomic.Int64
-	auditMu    sync.Mutex
-	audit      []AuditEntry
-	last       *Run
-	closing    bool
-	media      *http.Server
-	mediaBase  string
+	root, home  string
+	store       keyStore
+	mu          sync.Mutex
+	state       Workspace
+	replayMu    sync.Mutex
+	runMu       sync.Mutex
+	tasks       []*task
+	slots       scheduler
+	requests    sync.Mutex
+	revision    atomic.Uint64
+	searchIndex searchCache
+	clients     atomic.Int64
+	auditMu     sync.Mutex
+	audit       []AuditEntry
+	last        *Run
+	closing     bool
+	media       *http.Server
+	mediaBase   string
 }
 
 func newWorkbench(root, home string, store keyStore) (*Workbench, error) {

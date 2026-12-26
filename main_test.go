@@ -78,6 +78,34 @@ func TestCases(t *testing.T) {
 
 const demoKey = "sk-IntegrationTestTokenNotReal012345"
 
+func TestCommandEnvironment(t *testing.T) {
+	w := newTestApp(t)
+	t.Setenv("MIDSCENE_MODEL_NAME", "deepseek-flash")
+	t.Setenv("MIDSCENE_MODEL_BASE_URL", "http://127.0.0.1:1234/v1")
+	t.Setenv("MIDSCENE_MODEL_FAMILY", "deepseek")
+	t.Setenv("MIDSCENE_MODEL_PROTOCOL", chat)
+	t.Setenv("MIDSCENE_MODEL_API_KEY", demoKey)
+	t.Setenv(planningKey, "31")
+	overrides := cliOverrides()
+	overrides["MIDSCENE_MODEL_NAME"] = "other"
+	overrides["MIDSCENE_MODEL_BASE_URL"] = "http://127.0.0.1:1235/v1"
+	overrides["NODE_OPTIONS"] = "invalid"
+	if c, err := w.envConnection(overrides); err != nil || c.Name != "other" || c.BaseURL != overrides["MIDSCENE_MODEL_BASE_URL"] || c.Key != demoKey {
+		t.Fatal("missing command-specific settings", err)
+	}
+	overrides["MIDSCENE_MODEL_API_KEY"] = ""
+	if _, err := w.envConnection(overrides); err == nil {
+		t.Fatal("empty key inherited from service")
+	}
+	if c, err := w.envConnection(nil); err != nil || c.Name != "deepseek-flash" || c.Key != demoKey {
+		t.Fatal("command changed service environment", err)
+	}
+	clean := cliEnvironment{}.apply([]string{"A=x", "MIDSCENE_MODEL_API_KEY=" + demoKey, planningKey + "=11"})
+	if len(clean) != 1 || clean[0] != "A=x" {
+		t.Fatal("service inherited a transient CLI override")
+	}
+}
+
 func mockProvider(base string) Provider {
 	return Provider{Name: "本地测试", BaseURL: base, Protocol: chat, Models: []Model{{ID: "deepseek-flash", Family: "deepseek"}, {ID: "other", Family: "gpt-5"}}}
 }

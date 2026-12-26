@@ -326,7 +326,7 @@ export default function AgentAccess({ library: lib, board, onError, onNotice, re
                       />
                     </td>
                     {permissions.map(([key, title]) => (
-                      <td key={key}>
+                      <td key={key} data-label={title}>
                         <Checkbox
                           aria-label={label + ' · ' + title}
                           disabled={

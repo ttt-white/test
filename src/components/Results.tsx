@@ -1,6 +1,6 @@
 import { browserLabel, dateText, duration, runLabel, running, timeText } from '@/desktop'
 import { cn } from '@/lib/utils'
-import type { Run } from '@/mygo'
+import type { Run, SearchHit } from '@/mygo'
 import {
   ArrowUpRight,
   ChevronRight,
@@ -14,7 +14,7 @@ import {
   Terminal,
   Video,
 } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { explainFailure } from '../../e2e/failures'
 import type { Panel, ReportPage } from './ReportViewer'
 import { Elapsed, Message, Status } from './shared'
@@ -43,12 +43,25 @@ function IdleGraphic() {
   )
 }
 interface ResultProps {
+  destination?: SearchHit | undefined
   run: Run | null
   onHistory?: () => void
   onSmoke?: () => void
   headless?: boolean
 }
-export function Results({ run, onHistory, onSmoke, headless }: ResultProps) {
+export function Results({ run, onHistory, onSmoke, headless, destination }: ResultProps) {
+  const target = destination?.runId === run?.id ? destination : undefined
+  const view = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!target) return
+    document.querySelector('.history-entry.active')?.scrollIntoView({ block: 'nearest' })
+    const details = view.current?.querySelector<HTMLDetailsElement>('.search-target')
+    if (!details) return
+    details.open = true
+    const match = details.querySelector('.search-step') ?? details
+    match.scrollIntoView({ block: 'nearest' })
+    details.querySelector('summary')?.focus({ preventScroll: true })
+  }, [target])
   const active = run?.cases.filter((c) => c.status === 'running').length ?? 0
   const pending = run?.cases.filter((c) => c.status === 'pending').length ?? 0
   const [viewer, setViewer] = useState<Panel | null>(null)
@@ -122,9 +135,13 @@ export function Results({ run, onHistory, onSmoke, headless }: ResultProps) {
             </div>
           )}
           {run.error && <Message>{run.error}</Message>}
-          <div className="case-results" aria-live="polite">
+          <div className="case-results" ref={view} aria-live="polite">
             {run.cases.map((c, i) => (
-              <details key={run.id + c.id} open={run.cases.length === 1 || c.status === 'running' || c.status === 'failed'}>
+              <details
+                key={run.id + c.id}
+                className={cn(target?.caseId === c.id && 'search-target')}
+                open={target?.caseId === c.id || run.cases.length === 1 || c.status === 'running' || c.status === 'failed'}
+              >
                 <summary>
                   <ChevronRight />
                   <strong>{c.name}</strong>
@@ -135,12 +152,18 @@ export function Results({ run, onHistory, onSmoke, headless }: ResultProps) {
                 </summary>
                 <div className="step-log">
                   {c.steps.map((s, j) => (
-                    <div key={j}>
+                    <div key={j} className={cn(target?.caseId === c.id && target.step === j + 1 && 'search-step')}>
                       <time>{timeText(s.at)}</time>
                       <span>{s.text}</span>
                     </div>
                   ))}
-                  {c.error && <p className="failure-text">{explainFailure(c.error)}</p>}
+                  {c.error && (
+                    <p
+                      className={cn('failure-text', target?.caseId === c.id && target.field.startsWith('失败') && 'search-step')}
+                    >
+                      {explainFailure(c.error)}
+                    </p>
+                  )}
                   {c.video && run.cases.length > 1 && (
                     <Button variant="link" size="sm" onClick={() => open('video', i)}>
                       <Video data-icon="inline-start" />
@@ -191,17 +214,19 @@ export function Results({ run, onHistory, onSmoke, headless }: ResultProps) {
   )
 }
 export function HistoryView({
+  destination,
   history,
   current,
   onAnalyze,
   onTasks,
 }: {
+  destination?: SearchHit | undefined
   history: Run[]
   current: Run | null
   onAnalyze: (id: string) => void
   onTasks: (id: string) => void
 }) {
-  const [id, setId] = useState('')
+  const [id, setId] = useState(destination?.runId ?? '')
   const entries = current && running(current.status) ? [current, ...history.filter((h) => h.id !== current.id)] : history
   const selected = entries.find((h) => h.id === id) ?? entries[0]
   if (!selected)
@@ -266,7 +291,7 @@ export function HistoryView({
             )}
           </div>
         </div>
-        <Results key={selected.id} run={selected} />
+        <Results key={selected.id} run={selected} destination={destination} />
       </div>
     </main>
   )

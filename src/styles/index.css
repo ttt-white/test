@@ -3,6 +3,7 @@
 @import '@fontsource-variable/geist';
 @import './workbench.css';
 @import './agent.css';
+@import './search.css';
 
 @custom-variant dark (&:is(.dark *));
 

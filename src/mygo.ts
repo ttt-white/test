@@ -175,6 +175,43 @@ export interface Run {
   replay: boolean;
 }
 
+export interface SearchHit {
+  kind: string;
+  title: string;
+  field: string;
+  snippet: string;
+  projectId?: string;
+  project?: string;
+  caseId?: string;
+  runId?: string;
+  draftId?: string;
+  status?: string;
+  browser?: string;
+  source?: string;
+  at?: number;
+  step?: number;
+}
+
+export interface SearchPage {
+  hits: SearchHit[];
+  total: number;
+  nextOffset: number;
+  hasMore: boolean;
+}
+
+/**
+ * SearchQuery is shared by the desktop, CLI and MCP. Only the service decides
+ * which fields may be searched, before matching, counting or paging.
+ */
+export interface SearchQuery {
+  query: string;
+  kind?: string;
+  projectId?: string;
+  status?: string;
+  offset?: number;
+  limit?: number;
+}
+
 export interface Setup {
   codex: string;
   claude: string;
@@ -183,6 +220,7 @@ export interface Setup {
 }
 
 export interface Step {
+  order?: number;
   at: number;
   text: string;
 }
@@ -257,6 +295,7 @@ export const Workbench = {
   saveProject: bind<[Project, string], Project>("Workbench.SaveProject", (p: Project, wrapID: string) => [p, wrapID]),
   saveProvider: bind<[Provider, string], Provider>("Workbench.SaveProvider", (p: Provider, key: string) => [p, key]),
   screenshot: bind<[string, number], string>("Workbench.Screenshot", (id: string, index: number) => [id, index]),
+  search: bind<[SearchQuery], SearchPage>("Workbench.Search", (query: SearchQuery) => [query]),
   selectModel: bind<[string], void>("Workbench.SelectModel", (ref: string) => [ref]),
   setup: bind<[], Setup>("Workbench.Setup", () => []),
   start: bind<[string[], string, boolean, number], Run>("Workbench.Start", (ids: string[], browser: string, smoke: boolean, workers: number) => [ids, browser, smoke, workers]),

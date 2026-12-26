@@ -1,6 +1,6 @@
 # Midscene 桌面自动化测试工作台
 
-在 Mac 上用中文步骤、浏览器脚本或 Midscene YAML 测试网页。桌面端和 CLI 共用 Go 服务、用例库、模型选择和运行记录。前端采用 MyGo、React、Tailwind CSS 和 shadcn/ui，Node 进程负责 Playwright Test 调度、Midscene 操作及回放。
+在 Mac 上用中文步骤、浏览器脚本或 Midscene YAML 测试网页。桌面端、CLI 和 MCP 共用本机 Go 服务、用例库、模型选择和运行记录。前端采用 MyGo、React、Tailwind CSS 和 shadcn/ui，Node 进程负责 Playwright Test 调度、Midscene 操作及回放。
 
 ## 第一次运行
 
@@ -25,22 +25,39 @@ pnpm dev
 
 ## 用例与批次
 
-- 在「测试用例」新建、复制或编辑用例。⌘ K 搜索，⌘ S 保存，Esc 关闭弹窗。运行会保存本次选中的编辑内容。
+- 在「测试用例」新建、复制或编辑用例。⌘ K 全局搜索，⌘ F 筛选当前用例列表，⌘ S 保存，Esc 关闭弹窗。运行会保存本次选中的编辑内容。
 - 旧用例自动归入「默认项目」，用例 ID、脚本和历史保持原样。左侧按项目组单行显示，悬停在用例上可看目标域名，点击组名或聚焦后按空格可展开或折叠。工作台会记住折叠状态。
 - 点击「项目组」可新建顶层组。组名旁的「+」可继续添加子组，「…」可在当前组上方插入父级、改名、更换父级、在组内新建用例或删除空组。只有不含用例和子组的项目组才能删除。
 - 用例名称右侧可更改所属组，保存后生效。勾选多条后点「移动」可直接批量归组，也可以移到「未分组」。整组勾选包含所有下级用例。搜索时仅勾选匹配项，已有选择会保留，点「清空」可取消全部选择。
-- 不勾选时运行当前用例。勾选多条后，按项目树顺序调度。在「全选」右侧输入正整数设置并行数量，填 1 顺序执行。Chromium 默认 1，ego lite 默认 4，两者分别记住设置。实际并行数取设定值和所选用例数中的较小值。单条用例和自检只使用一个空间或窗口。并行数量越高，对内存、CPU、录屏编码能力和供应商限流的要求越高。
-- 每条用例默认 180 秒，不自动重试。单条失败时继续其他用例。「停止运行」或 CLI 的 Ctrl+C 会中断当前批次，取消剩余用例。运行中刷新窗口可恢复进度。并行 AI 测试可能同时消耗多份模型额度。
+- 不勾选时运行当前用例。勾选多条后，按项目树顺序调度。在「全选」右侧输入正整数设置并行数量，填 1 顺序执行。Chromium 默认 1，ego lite 默认 4，两者分别记住设置。实际并行数同时受批次设置、用例数和全局可用名额限制。单条用例和自检只使用一个空间或窗口。并行数量越高，对内存、CPU、录屏编码能力和供应商限流的要求越高。
+- 每条用例默认 180 秒，不自动重试。单条失败时继续其他用例。「停止运行」或 `pnpm e2e` 的 Ctrl+C 会中断当前批次，取消剩余用例。运行中刷新窗口可恢复进度。并行 AI 测试可能同时消耗多份模型额度。
 
-| 模式 | 执行方式 |
-| --- | --- |
-| 可视化 | 默认打开独立窗口，视口随实际窗口变化。macOS 优先使用已安装的稳定版 Chrome，缺少时使用 Playwright Chromium。使用临时配置，逐条创建独立上下文。 |
-| 无头 | Playwright Chromium，视口与屏幕均为 1920 × 1080，DPR 为 1，原始截图同尺寸。 |
+| 模式     | 执行方式                                                                                                                                                                               |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 可视化   | 默认打开独立窗口，视口随实际窗口变化。macOS 优先使用已安装的稳定版 Chrome，缺少时使用 Playwright Chromium。使用临时配置，逐条创建独立上下文。                                          |
+| 无头     | Playwright Chromium，视口与屏幕均为 1920 × 1080，DPR 为 1，原始截图同尺寸。                                                                                                            |
 | ego lite | 需安装 ego lite 并启用 ego-browser。每条并行用例独占一个任务空间（TaskSpace），使用该空间的初始页 p1。批次结束或停止后自动关闭本批测试空间，用户已接管的空间会保留。视口跟随实际窗口。 |
 
-**ego lite 并行执行**支持 AI 操作、ego lite 脚本和 YAML 混合编排。在顶部选择「ego lite」，勾选 4 条用例，点击「并行运行 4 条」，即可在 ego lite 中看到 4 个独立空间。空间名为「Midscene · 空间 1 · 批次 ID」等，编号与执行日志和报告对应。并行数填 5 且勾选 5 条时会创建 5 个空间。超过并行数的用例会复用最先空出的空间。填 1 时整个批次共用一个空间。截图、录屏和回放按用例保存。运行中刷新可以恢复浏览器模式、选中项和进度。
+**ego lite 并行执行**支持 AI 操作、ego lite 脚本和 YAML 混合编排。在顶部选择「ego lite」，勾选 4 条用例，点击「并行运行 4 条」，即可在 ego lite 中看到 4 个独立空间。空间名为「Midscene · 空间 1 · 批次 ID」等，编号与执行日志和报告对应。全局并行数至少为 5 时，批次并行数填 5 且勾选 5 条会创建 5 个空间。超过并行数的用例会复用最先空出的空间。填 1 时整个批次共用一个空间。截图、录屏和回放按用例保存。运行中刷新可以恢复浏览器模式、选中项和进度。
 
 **ego lite 使用本机浏览器环境**。不同空间使用同一浏览器配置时，访问同一站点仍可能共享 Cookie、登录状态和本地存储。请使用专门的测试账号和无敏感信息的页面，避免并发修改同一份数据。需要独立浏览器上下文时请选择可视化或无头 Chromium。三个内置 TodoMVC 示例在原网址运行时，每条用例使用各自的临时待办列表，保留个人浏览器里已有的待办。复制出的用例、自建用例、外部 YAML 和改过目标网址的用例仍使用站点原有存储。
+
+## 全局搜索
+
+点击侧栏「全局搜索」，或在任意工作台页面按 **⌘ K / Ctrl+K**。用 ↑ ↓ 选择，回车定位，Esc 关闭。⌘ F / Ctrl+F 只筛选「测试用例」中的项目树。切换到其他用例前，工作台会确认是否放弃未保存的内容。
+
+- 范围包括已保存的用例、项目组、草稿、运行中的任务和历史记录。选择项目组时包含其子组。选择「运行记录」或「草稿」可进一步筛选状态。每页 30 条。
+- 多个词用空格分隔，必须同时命中同一条记录，英文忽略大小写。可搜名称、网址、中文步骤、预期、脚本、YAML、项目路径、ID、失败原因、模型名、浏览器、来源和本机日期。例如 `结算 断言`、`2026-12-26 无头`、`12/26`、`登录 录屏`。名称与 ID 命中优先，同等相关时新记录在前。
+- 批次按用例返回。点击历史结果展开对应的用例和命中步骤，进行中的任务进入「任务中心」。按 `截图`、`回放`、`录屏` 或 `生成脚本` 可以找有对应附件的记录。搜索不解析附件内容。只读本机数据，不请求模型，不检索钥匙串或供应商密钥。升级前缺失项目快照的旧记录，在桌面端按同 ID 用例的当前项目归组，原始报告保持不变。
+- 纯网页预览仅搜索预览用例和项目组。Agent 接口按项目过滤后再匹配、统计和分页，能看到的字段少于桌面端。
+
+## 任务中心与测试分析
+
+桌面端、`pnpm e2e`、Agent CLI 和 MCP 可同时提交多个批次。工作台在「Agent 接入」配置共享的**全局并行数**，即使接入开关关闭也生效。首次使用桌面端时沿用已有两种浏览器设置中的较大值，未设置时默认 4。批次提交时锁定本批上限，空出的名额在有等待用例的批次间轮转。调低全局上限时让正在执行的用例正常结束，调高时按各批已有的并行上限补位。等待调度不占用单条用例的 180 秒预算。
+
+「任务中心」列出来源、进度、并行占用和历史批次。停止只影响指定批次。关闭桌面窗口、退出 Agent CLI 或断开 MCP 后，已提交的任务继续。工作区通过私有 Unix Socket 和文件锁共用一个后台进程。没有客户端连接和活动任务约 60 秒后退出。异常退出后，下次启动保留已完成结果，未完成项标记为「已中断」，不会自动重放操作。升级后台代码后请等已有任务结束并关闭旧客户端，待旧服务退出后重新打开。
+
+「测试分析」按用例 ID、浏览器和执行模式对比，展示耗时差异、版本变化、最近通过记录及失败分类。可选基准批次，也可自动比较最近记录。分类根据错误文本推断，需结合报告确认。仅重跑失败项会用当前保存内容和模型创建关联批次，可能再次产生费用或网站写入。
 
 ## 网站账号（选填）
 
@@ -101,7 +118,7 @@ tasks:
 
 AI 操作、断言、协议检测和模型测试会请求选定的供应商，可能产生费用。运行 AI 用例会向该服务发送指令与页面截图。协议检测、模型列表和能力测试由用户主动触发。命令行默认沿用桌面选择。
 
-**环境变量模式**可在项目根目录新建 .env.local，已有文件直接编辑，避免覆盖原有密钥。模板见 [.env.example](.env.example)。系统环境变量优先，其次为 .env.local 和 .env。
+**环境变量模式**可在项目根目录新建 .env.local，已有文件直接编辑，避免覆盖原有密钥。模板见 [.env.example](.env.example)。系统环境变量优先，其次为 .env.local 和 .env。`pnpm e2e` 运行和模型检测使用本次终端的配置，临时环境变量不会写入常驻服务。桌面端和 Agent 共用服务启动时的环境，读取文件配置时会重新解析 .env.local。
 
 ```dotenv
 MIDSCENE_MODEL_BASE_URL=https://api.deepseek.com
@@ -116,7 +133,9 @@ MIDSCENE_REPLANNING_CYCLE_LIMIT=
 
 .env 中的 VITE_APP_TITLE、VITE_APP_PORT、VITE_API_BASE_URL、VITE_ENABLE_DEBUG 均属于公开前端配置。请勿将密钥写进 VITE_*、用例、脚本、网址或报告。
 
-## 命令行
+## 本机命令行
+
+`pnpm e2e` 供本机操作者直接使用，支持临时 YAML 和模型覆盖。向 Agent 提供访问时请用下文的 `pnpm agent` 或 MCP。
 
 ```sh
 pnpm e2e --list
@@ -139,7 +158,97 @@ pnpm e2e --case web-form --mode ai --model deepseek-flash
 pnpm e2e --case web-form --mode yaml --browser ego
 ```
 
-不指定用例时执行库中仍然存在的内置示例，使用已保存的模式。--model 接受 env、唯一模型 ID 或「供应商ID:模型ID」。--mode、--model、--workers 仅覆盖当次运行。--yaml 文件不会写入用例库。ego lite 只支持可视化，未指定 --workers 时默认最多创建 4 个独立空间并行执行。--workers 可指定任意正整数，实际并行数不超过用例数。Chromium 默认顺序执行。可用 --workers 1 强制顺序运行，命令行不改动工作台的并发设置。批次结束输出统计和报告路径。
+不指定用例时执行库中仍然存在的内置示例，使用已保存的模式。--model 接受 env、唯一模型 ID 或「供应商ID:模型ID」。--mode、--model、--workers 仅覆盖当次运行。--yaml 文件不会写入用例库。ego lite 只支持可视化，未指定 --workers 时默认最多创建 4 个独立空间并行执行。--workers 可指定任意正整数，实际并行数还受用例数和全局并行数限制。Chromium 默认顺序执行。可用 --workers 1 强制顺序运行，命令行不改动工作台的并发设置。批次结束输出统计和报告路径。
+
+## Agent 接入
+
+### 开启与授权
+
+1. 在「Agent 接入」勾选「开启 Agent 接入」。默认关闭时只开放环境检查。选择要开放的项目组，授权方式选「自定义」，默认只勾选查询与含子组。点击「保存设置」。未分组用例无法授权。
+2. 根据需要勾选执行、草稿、付费 AI、网站账号、脚本、ego lite、截图。最近的适用规则生效，子组可以覆盖父级。在子组配置自定义规则、保留「含子组」并关闭「查询」，即可阻止整棵子树继承。跨组批次全部通过授权检查才会启动。缺少项目快照的旧批次和含不可见项目的批次不会返回给 Agent。
+3. 「检测 MCP 连接」实际通过 stdio 握手、核对工具列表并调用只读环境检查。它不会提交测试或调用模型。选择 Codex、Claude Code、通用 MCP 或 CLI 可复制当前程序和工作区的接入配置。
+
+工作台仅开放已保存的用例执行，草稿须人工审核。脚本权限涵盖 Playwright、ego lite 和 YAML 中的 JavaScript。脚本以本机进程权限运行，登录和页面截图可能涉及业务数据。只向可信客户端授权。项目规则约束工作台的 Agent CLI 和 MCP 工具，无法限制同时拥有本机终端、文件或完整桌面权限的程序。请用独立测试数据，勿在用例、网址、草稿或脚本中写入凭据。
+
+工作台只向 Agent 返回脱敏的用例、草稿摘要、步骤类别及失败分类，不提供原始执行错误、模型配置、报告文件或视频。原始 PNG 须单独授权并按用例读取，最大 16 MB。调用审计保留最近 500 次操作的时间、来源、操作名、项目及结果，不保存搜索词和请求正文。关闭接入不会自动停止已提交任务。
+
+### CLI 与 MCP 对照
+
+根目录运行 `pnpm agent --help`。`--json` 供程序读取。构建版也可直接执行 `build/darwin-arm64/test.app/Contents/MacOS/test agent doctor --json`。项目附有 [midscene-workbench 技能](.agents/skills/midscene-workbench/SKILL.md)。
+
+| Agent CLI（省略 `pnpm agent`）                    | MCP 工具           | 用途                                         |
+| ------------------------------------------------- | ------------------ | -------------------------------------------- |
+| `doctor`                                          | `get_environment`  | 检查服务、接入开关、依赖和模型配置状态       |
+| `projects list`                                   | `list_projects`    | 项目树与有效权限                             |
+| `search '结算 断言' --kind run --status failed`   | `search_workbench` | 统一搜索，条件可省略                         |
+| `cases list --project ID --search 名称`           | `list_cases`       | 按项目或关键词列出用例                       |
+| `cases get CASE_ID`                               | `get_case`         | 查看当前模式内容和版本                       |
+| `drafts submit --file cases.json`                 | `submit_draft`     | 批量提交待审核草稿                           |
+| `drafts list --project ID`                        | `list_drafts`      | 查看审核状态                                 |
+| `smoke --headless`                                | `run_smoke`        | 本机免模型自检，ego 自检需指定已授权项目     |
+| `run --case ID,ID --workers 2 --headless --async` | `run_tests`        | 运行指定用例，可换成 `--project ID` 执行整组 |
+| `runs list --project ID`                          | `list_runs`        | 活动和历史批次                               |
+| `runs status RUN_ID`                              | `get_run`          | 进度、结果、失败分类                         |
+| `runs logs RUN_ID --follow`                       | `get_run_logs`     | 脱敏步骤，CLI 支持持续跟踪                   |
+| `runs stop RUN_ID`                                | `stop_run`         | 仅停止有权限的 Agent 批次                    |
+| `runs diagnose RUN_ID`                            | `diagnose_run`     | 分析失败和最近通过记录                       |
+| `runs compare RUN_ID BASE_RUN_ID`                 | `compare_runs`     | 指定基准对比                                 |
+| `runs retry-failed RUN_ID`                        | `retry_failed`     | 仅重跑失败用例，返回新的批次 ID              |
+| `runs screenshot RUN_ID --case CASE_ID --json`    | `get_screenshot`   | CLI 返回 data URL，MCP 返回 PNG 图片         |
+
+```sh
+pnpm agent doctor --json
+pnpm agent projects list --json
+pnpm agent search '断言' --kind run --status failed --limit 10 --json
+pnpm agent cases list --project default --json
+pnpm agent smoke --headless --async --request-id "smoke-$(uuidgen)" --json
+```
+
+- 搜索支持 `--kind run|case|project|draft`、`--project ID`、`--status failed|passed|running|pending|canceled|interrupted|accepted|rejected`。MCP 示例为 `{"query":"断言","kind":"run","status":"failed","projectId":"default","limit":10}`。空查询可浏览记录。`step` 从 1 开始。搜索默认 50 条，其余列表与日志默认 100 条。`--offset` 从 0 开始，`--limit` 最多 500。按 `hasMore` 和 `nextOffset` 翻页。
+- MCP 启动操作异步返回 `runId`，示例参数为 `{"caseIds":["CASE_ID"],"browser":"headless","workers":2,"requestId":"本次请求的唯一标识"}`。`caseIds` 和 `projectId` 二选一。`browser` 支持 `chromium`、`headless`、`ego`。使用当前模型，可能产生费用。CLI 默认等待终态，`--async` 只等提交。`runs logs --follow --json` 按行返回 JSON，最终以批次状态为准。
+- 运行、自检和重跑均支持 `--request-id` / `requestId`，最长 128 字节。一个操作用一个新 ID，网络或进程断开后重发时保持相同参数和 ID。在原记录保留期间，CLI 和 MCP 共用去重结果。相同 ID 换参数会报冲突。服务不保存该 ID 的原文。
+- CLI 退出码为 `0` 成功、`1` 同步测试失败、`2` 参数或配置错误、`3` 权限不足、`4` 同步测试已停止或中断、`5` 版本或请求冲突。异步提交成功不代表测试通过。
+
+### 注册 stdio MCP
+
+先运行 `pnpm build`。在项目根目录按使用的客户端选择一条命令，或从桌面「Agent 接入」复制。自定义工作区建议用桌面生成的命令，确保 `MIDSCENE_WORKBENCH_HOME` 一致。不要在 MCP 参数里写模型密钥。
+
+```sh
+APP="$PWD/build/darwin-arm64/test.app/Contents/MacOS/test"
+codex mcp add midscene -- "$APP" mcp
+claude mcp add --transport stdio midscene -- "$APP" mcp
+```
+
+通用客户端将以下配置合并到现有 MCP 设置，把路径换成本机绝对路径。可执行文件以 `mcp` 子命令启动，标准输出只传输协议消息。连接后应能列出上表的 17 个工具。程序需要从应用所在项目找到 `e2e`、`node_modules` 及本机 Node.js。
+
+```json
+{
+  "mcpServers": {
+    "midscene": {
+      "command": "/项目绝对路径/build/darwin-arm64/test.app/Contents/MacOS/test",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### 提交草稿
+
+在已授权的项目中，把下列数组保存为 `cases.json`，执行 `pnpm agent drafts submit --file ./cases.json --json`。MCP 使用 `{"drafts":[…]}`。批量提交 1 至 100 条，单条最多 1 MB，CLI 文件最多 4 MB。
+
+```json
+[
+  {
+    "projectId": "default",
+    "name": "检查示例页面标题",
+    "url": "https://example.com/",
+    "mode": "script",
+    "script": "await expect(page).toHaveTitle('Example Domain')"
+  }
+]
+```
+
+`ai` 模式填写 `steps` 和 `expected`，`yaml` 填写 `yaml`，`script` 填写 `script` 或 `egoScript`。修改已有用例还需提供 `caseId` 和从 `get_case` 获取的 `version` 作为 `baseVersion`。桌面「用例草稿」可核对差异、编辑、保存、批量接受或拒绝。接受后才更新用例库，审核不会触发执行。版本变化、移组、删除或变更已绑定账号的网站来源时会阻止覆盖。
 
 ## 运行记录和回放
 
@@ -157,6 +266,8 @@ pnpm lint
 node --test e2e/*.test.ts
 pnpm build:web
 go test ./...
+go test -race -run TestSearch -count=1 ./...
+WORKBENCH_INTEGRATION=1 go test -race -run TestAgentServiceIntegration -count=1 ./...
 WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -run TestEgoParallelIntegration -v .
 WORKBENCH_INTEGRATION=1 WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -race ./...
 pnpm build

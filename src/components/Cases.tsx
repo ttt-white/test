@@ -1,7 +1,7 @@
 import { deleteCase } from '@/desktop'
 import { workerLimit } from '@/lib/concurrency'
 import { projectOptions, projectPath, projectTree, readCollapsed } from '@/lib/projects'
-import type { CaseResult, LoginChange, Project, Run, TestCase, Workspace } from '@/mygo'
+import type { CaseResult, LoginChange, Project, Run, SearchHit, TestCase, Workspace } from '@/mygo'
 import { ClipboardList, Copy, FilePenLine, FilePlus2, FolderPlus, Globe, Plus, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { parseYaml } from '../../e2e/yaml'
@@ -19,6 +19,8 @@ import { Input } from './ui/input'
 import { Separator } from './ui/separator'
 
 interface Props {
+  destination?: SearchHit | undefined
+  globalLimit: number
   ego: boolean
   workers: number
   onWorkers: (n: number) => void
@@ -47,7 +49,7 @@ function WorkerInput({ workers, onWorkers, busy }: Pick<Props, 'workers' | 'onWo
   const value = busy ? String(workers) : (typing ?? String(workers))
   const invalid = !workerLimit(value)
   return (
-    <label className="batch-picker" title="填写同时运行的用例数，1 为顺序执行。实际并行数不超过用例数。">
+    <label className="batch-picker" title="填写同时运行的用例数，1 为顺序执行。实际并行数受用例数量和全局上限限制。">
       并行
       <Input
         type="number"
@@ -75,6 +77,8 @@ function WorkerInput({ workers, onWorkers, busy }: Pick<Props, 'workers' | 'onWo
   )
 }
 export function Cases({
+  destination,
+  globalLimit,
   ego,
   workers,
   onWorkers,
@@ -103,7 +107,19 @@ export function Cases({
   const search = useRef<HTMLInputElement>(null)
   const name = useRef<HTMLInputElement>(null)
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [collapsed, setCollapsed] = useState(() => {
+    const path = projectPath(projects, destination?.projectId ?? '')
+    return readCollapsed().filter((id) => !path.some((p) => p.id === id))
+  })
+  const effectiveWorkers = Math.min(workers, globalLimit)
+  useEffect(() => {
+    const target =
+      destination?.kind === 'case' ? destination.caseId : destination?.kind === 'project' ? destination.projectId : ''
+    if (!target) return
+    const row = document.querySelector<HTMLElement>('[data-' + destination?.kind + '="' + CSS.escape(target) + '"]')
+    row?.scrollIntoView({ block: 'nearest' })
+    row?.querySelector<HTMLButtonElement>('.project-toggle,.case-link')?.focus({ preventScroll: true })
+  }, [destination])
   const [foldedMatches, setFoldedMatches] = useState<string[]>([])
   const tree = useMemo(() => projectTree(projects, cases, query), [projects, cases, query])
   const options = useMemo(() => [{ value: 'root', label: '未分组' }, ...projectOptions(projects)], [projects])
@@ -153,7 +169,7 @@ export function Cases({
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (!(e.metaKey || e.ctrlKey) || document.querySelector('[role=dialog],[role=alertdialog]')) return
-      if (e.key.toLowerCase() === 'k') {
+      if (e.key.toLowerCase() === 'f' && !e.defaultPrevented) {
         e.preventDefault()
         search.current?.focus()
         search.current?.select()
@@ -239,7 +255,7 @@ export function Cases({
               setFoldedMatches([])
             }}
           />
-          {!query && <kbd>⌘ K</kbd>}
+          {!query && <kbd>⌘ F</kbd>}
         </div>
         <div className="all-row">
           <Checkbox
@@ -298,8 +314,9 @@ export function Cases({
             {checked.length
               ? checked.length === 1
                 ? '已选 1 条 · 单条运行'
-                : `已选 ${checked.length} 条 · ${workers > 1 ? `最多并行 ${Math.min(workers, checked.length)} 条` : '顺序执行'}`
+                : `已选 ${checked.length} 条 · ${effectiveWorkers > 1 ? `最多并行 ${Math.min(effectiveWorkers, checked.length)} 条` : '顺序执行'}`
               : '未勾选时运行当前用例'}
+            {workers > globalLimit && <small className="worker-cap">全局上限 {globalLimit} 条，可在 Agent 接入中调整</small>}
           </span>
         </div>
       </section>
