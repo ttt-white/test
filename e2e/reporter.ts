@@ -5,7 +5,6 @@ import { stripVTControlCharacters } from 'node:util'
 import { explainFailure } from './failures'
 
 const inputs: { mode: string }[] = JSON.parse(readFileSync(join(process.env.WB_DIR!, 'input.json'), 'utf8'))
-const egoPages: string[] = JSON.parse(process.env.WB_EGO_PAGES ?? '[]')
 function describeFailure(error?: TestError) {
   const message = explainFailure(stripVTControlCharacters(error?.message ?? error?.value ?? ''))
   if (message.includes("Executable doesn't exist")) return '未安装 Chromium，请运行 pnpm exec playwright install chromium'
@@ -70,15 +69,15 @@ function operation(title: string) {
 
 export default class WorkbenchReporter implements Reporter {
   onTestBegin(test: TestCase, result: TestResult) {
-    send('begin', test)
+    const egoSpace = process.env.WB_BROWSER === 'ego' ? result.parallelIndex + 1 : undefined
+    send('begin', test, { egoSpace })
     if (process.env.WB_HEADLESS !== 'true')
       send('step', test, {
-        text:
-          process.env.WB_BROWSER === 'ego'
-            ? 'ego lite · 测试标签页 ' + egoPages[result.parallelIndex]
-            : process.env.WB_BROWSER === 'chrome'
-              ? '可视化 · Chrome 稳定版 · 临时配置'
-              : '可视化 · Chromium · 临时配置',
+        text: egoSpace
+          ? 'ego lite · 空间 ' + egoSpace
+          : process.env.WB_BROWSER === 'chrome'
+            ? '可视化 · Chrome 稳定版 · 临时配置'
+            : '可视化 · Chromium · 临时配置',
       })
   }
   onStepBegin(test: TestCase, _result: TestResult, step: TestStep) {

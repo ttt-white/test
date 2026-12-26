@@ -173,18 +173,18 @@ func (w *Workbench) cli(args []string) error {
 			workers = 1
 		}
 	}
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(interrupts)
 	t, err := w.launch(ids, browserMode, *smoke, workers, *model, func(msg string) { fmt.Println(msg) })
 	if err != nil {
 		return err
 	}
 	if t.run.Browser == "ego" && t.run.Workers > 1 {
-		fmt.Printf("ego lite · %d 个标签页并行，同一站点的标签页共享登录状态和站点数据\n", t.run.Workers)
+		fmt.Printf("ego lite · %d 个独立空间并行，同一站点可能共享登录状态和数据\n", t.run.Workers)
 	} else if t.run.Workers > 1 {
 		fmt.Printf("并行运行 · 最多同时执行 %d 条用例\n", t.run.Workers)
 	}
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(interrupts)
 	select {
 	case <-interrupts:
 		w.Stop()

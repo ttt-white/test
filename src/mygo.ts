@@ -7,6 +7,7 @@ import { bind } from "mygo-runtime";
 export interface CaseResult {
   id: string;
   name: string;
+  egoSpace?: number;
   status: string;
   started: number;
   duration: number;

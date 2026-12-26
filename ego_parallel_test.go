@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,8 +17,49 @@ import (
 	"time"
 )
 
-// Hold the form submissions (not just navigation) until all four real pages
-// have acted. The fifth case can only start after a slot has been released.
+// Inspect the live TaskSpaces, including their current pages, independently
+// of Playwright's worker count and progress messages.
+func assertEgoSpaces(t *testing.T, r *Run, origin string, cases ...int) []int {
+	t.Helper()
+	pool := newEgoPool(r.ID, r.Workers)
+	result, err := pool.round(t.Context(), `const list = await listTaskSpaces();
+ const workers = [];
+ for (const {name} of spaces) {
+   const entry = list.find(s => s.name === name && s.ownership === 'agent');
+   if (!entry) continue;
+   const task = await useTaskSpace(entry.id);
+   const tabs = await task.tabs();
+   workers.push({id: entry.id, pages: tabs.map(({label, url}) => ({label, url}))});
+ }
+ console.log('WB_RESULT=' + JSON.stringify(workers));`)
+	var workers []struct {
+		ID    int
+		Pages []struct{ Label, URL string }
+	}
+	if err != nil || json.Unmarshal([]byte(result), &workers) != nil || len(workers) != len(cases) {
+		t.Fatalf("wanted %d distinct live spaces, got %s (%v)", len(cases), result, err)
+	}
+	var ids []int
+	for slot, worker := range workers {
+		if worker.ID <= 0 || slices.Contains(ids, worker.ID) || len(worker.Pages) != 1 || worker.Pages[0].Label != "p1" {
+			t.Fatalf("invalid space %d: %+v", slot+1, worker)
+		}
+		ids = append(ids, worker.ID)
+		step := fmt.Sprintf("ego lite · 空间 %d", slot+1)
+		idx := slices.IndexFunc(cases, func(i int) bool {
+			c := r.Cases[i]
+			return c.Status == "running" && c.EgoSpace == slot+1 && len(c.Steps) > 0 && c.Steps[0].Text == step
+		})
+		if idx < 0 || worker.Pages[0].URL != fmt.Sprintf("%s/%d", origin, cases[idx]) {
+			t.Fatalf("%s does not match its running case: %+v", step, worker)
+		}
+	}
+	t.Logf("live ego lite space IDs %v, each has one p1", ids)
+	return ids
+}
+
+// Hold the form submissions until all four spaces have acted. The fifth
+// case can only start after a slot has been released.
 func TestEgoParallelIntegration(t *testing.T) {
 	if os.Getenv("WORKBENCH_EGO_INTEGRATION") != "1" {
 		t.Skip("set WORKBENCH_EGO_INTEGRATION=1 to run installed ego lite")
@@ -95,29 +138,22 @@ func TestEgoParallelIntegration(t *testing.T) {
 			waitFor(t, func() bool { return active.Load() == 4 || w.Current().Status != "running" })
 			snapshot := w.Current()
 			if active.Load() != 4 || opened.Load() != 4 || snapshot.Workers != 4 || snapshot.Cases[4].Status != "pending" {
-				t.Fatalf("expected four active tabs and one queued case %+v", snapshot)
+				t.Fatalf("expected four active spaces and one queued case %+v", snapshot)
 			}
-			pages := map[string]bool{}
-			for _, c := range snapshot.Cases[:4] {
-				if c.Status != "running" || len(c.Steps) == 0 {
-					t.Fatal("not running", c)
-				}
-				label := strings.TrimPrefix(c.Steps[0].Text, "ego lite · 测试标签页 ")
-				if !egoLabel.MatchString(label) || pages[label] {
-					t.Fatalf("invalid or reused page %q", label)
-				}
-				pages[label] = true
-			}
+			spaceIDs := assertEgoSpaces(t, snapshot, site.URL, 0, 1, 2, 3)
 			if stop {
 				w.Stop()
 			} else {
 				// The failed worker is replaced by Playwright. Its replacement
-				// must reuse the free tab while the other three are still busy.
+				// must reuse the free space while the other three are still busy.
 				close(failFirst)
 				waitFor(t, func() bool { return submissions.Load() == 5 || w.Current().Status != "running" })
 				refill := w.Current()
 				if active.Load() != 4 || refill.Cases[0].Status != "failed" || len(refill.Cases[4].Steps) == 0 || refill.Cases[4].Steps[0].Text != snapshot.Cases[0].Steps[0].Text {
-					t.Fatalf("failed worker did not release its own tab %+v", refill)
+					t.Fatalf("failed worker did not release its own space %+v", refill)
+				}
+				if !slices.Equal(spaceIDs, assertEgoSpaces(t, refill, site.URL, 1, 2, 3, 4)) {
+					t.Fatal("refill created or replaced a space")
 				}
 				close(release)
 			}

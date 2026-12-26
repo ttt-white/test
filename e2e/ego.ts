@@ -12,10 +12,9 @@ import { planningLimit } from './settings'
 // paths, including the script, are passed via stdin, never command arguments.
 export async function connectEgo(slot: number, base: string) {
   const cli = process.env.WB_EGO_CLI!
-  const name = process.env.WB_EGO_SPACE!
-  const pages: string[] = JSON.parse(process.env.WB_EGO_PAGES!)
-  const label = pages[slot]
-  if (!label) throw Error('没有为本用例分配 ego lite 标签页')
+  const spaces: { id: number; name: string }[] = JSON.parse(process.env.WB_EGO_SPACES ?? '[]')
+  const space = spaces[slot]
+  if (!space) throw Error('没有为本用例分配 ego lite 测试空间，请重启工作台后重试')
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:MIDSCENE_|OPENAI_|WB_)/.test(key)))
   const folder = mkdtempSync('/tmp/midscene-ego-')
   const path = folder + '/page.sock'
@@ -33,25 +32,17 @@ export async function connectEgo(slot: number, base: string) {
   })
   child.stdin.on('error', () => {})
   child.stdin.end(
-    'const task=await useTaskSpace(' +
-      JSON.stringify(name) +
-      ');\n' +
-      'const {serve}=await import(' +
-      JSON.stringify(runtime) +
-      ');\n' +
-      'await serve(task.page(' +
-      JSON.stringify(label) +
-      '),' +
-      JSON.stringify(path) +
-      ',' +
-      String(pages.length > 1) +
-      ');',
+    `const space = ${JSON.stringify(space)};
+     const task = await useTaskSpace(space.id);
+     if (task.name !== space.name) throw Error('测试空间已变更');
+     const { serve } = await import(${JSON.stringify(runtime)});
+     await serve(task.page('p1'), ${JSON.stringify(path)}, ${spaces.length > 1});`,
   )
   const timeout = setTimeout(() => child.kill(), 12000)
   let socket: Socket
   try {
     const connection = await Promise.race([accepted, done])
-    if (!connection) throw Error('ego lite 未连接到测试标签页。请检查 CLI 版本及测试空间是否已被接管。')
+    if (!connection) throw Error(`ego lite 未连接到空间 ${slot + 1}，请检查 CLI 版本及该空间是否已被接管或关闭`)
     socket = connection
   } catch (e) {
     child.kill()

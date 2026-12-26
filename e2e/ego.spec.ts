@@ -37,7 +37,7 @@ async function selfCheck(client: Awaited<ReturnType<typeof connectEgo>>) {
     })
     const addr = server.address()
     if (!addr || typeof addr === 'string') throw Error('无法启动本机自检页面')
-    await test.step('在独立标签页打开本机测试页', () => client.call('open', { url: 'http://127.0.0.1:' + addr.port + '/' }))
+    await test.step('在独立空间打开本机测试页', () => client.call('open', { url: 'http://127.0.0.1:' + addr.port + '/' }))
     await client.call('record').catch(() => {})
     await test.step('输入文字，点击添加并验证结果', () =>
       client.call('script', {

@@ -92,7 +92,7 @@ export default function App() {
   const plan = batchPlan(selectedCases.length, limits[engine])
   // A restored run may use a different limit. Only the picker changes preferences.
   const workers = active ? active.workers || 1 : limits[engine]
-  const egoTabs = active ? workers : plan.workers
+  const egoSpaces = active ? workers : plan.workers
   const dirty = Boolean(draft && (!focused || JSON.stringify(draft) !== JSON.stringify(focused)))
   const showError = useCallback((e: unknown) => setError(errorText(e)), [])
   const refresh = useCallback(async () => {
@@ -352,22 +352,22 @@ export default function App() {
             <div className="ego-note">
               <Globe />
               <span>
-                {egoTabs > 1 ? (
-                  <strong>ego lite · {egoTabs} 个标签页并行。 </strong>
+                {egoSpaces > 1 ? (
+                  <strong>ego lite · {egoSpaces} 个独立空间并行。 </strong>
                 ) : active ? (
                   active.cases.length > 1 ? (
-                    '本批次按顺序执行，每次使用 1 个标签页。 '
+                    '本批次在同一个空间内顺序执行。 '
                   ) : (
-                    'ego lite · 单标签页执行。 '
+                    'ego lite · 单空间执行。 '
                   )
                 ) : workers === 1 ? (
                   '当前为顺序执行，可在「全选」右侧切换为并行。 '
                 ) : (
-                  `勾选多条用例后，最多 ${workers} 个标签页并行。 `
+                  `勾选多条用例后，最多 ${workers} 个独立空间并行。 `
                 )}
                 {selectedCases.some(isTodoExample) && !active?.smoke
-                  ? '内置 TodoMVC 示例各用一份临时待办列表。其他同站点用例共享登录状态和数据。'
-                  : '同一站点的标签页共享登录状态和站点数据。'}
+                  ? '内置 TodoMVC 示例各用一份临时待办列表。其他同站点用例可能共享登录状态和数据。'
+                  : '不同空间访问同一站点时，仍可能共享登录状态和数据。'}
               </span>
             </div>
           )}
@@ -447,12 +447,12 @@ export default function App() {
               </p>
               <p>
                 未勾选时运行当前用例。勾选多条后，ego lite 默认最多并行 4 条，Chromium
-                默认顺序执行。在「全选」右侧可以调整并发数， 两种浏览器分别记住设置。空出的标签页或窗口会继续执行下一条用例。并行
-                AI 测试会同时消耗多份模型额度。
+                默认顺序执行。在「全选」右侧可以调整并发数，两种浏览器分别记住设置。并行 AI 测试可能同时消耗多份模型额度。
               </p>
               <p>
                 默认打开独立浏览器窗口，无头模式使用 1920 × 1080。ego lite
-                为每条正在运行的用例分配一个标签页，使用本机登录状态。同一站点的标签页共享数据，请避免同时修改同一条记录。
+                为每条并行用例创建独立空间，空出的空间会继续执行下一条。日志里的空间编号与 ego lite 中的名称对应。
+                同一站点仍可能共享登录状态和数据，请避免同时修改同一条记录。
               </p>
               <p>
                 AI 操作执行后可载入生成的 Playwright 脚本。脚本只在你切换模式并点击运行后执行，请先检查内容。浏览器自检与纯

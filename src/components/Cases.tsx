@@ -1,7 +1,7 @@
 import { deleteCase, host } from '@/desktop'
 import { workerOptions } from '@/lib/concurrency'
 import { cn } from '@/lib/utils'
-import type { Run, TestCase, Workspace } from '@/mygo'
+import type { CaseResult, Run, TestCase, Workspace } from '@/mygo'
 import {
   CheckCheck,
   ClipboardList,
@@ -99,10 +99,10 @@ export function Cases({
     }
   }
   const count = visible.filter((c) => checked.includes(c.id)).length
-  const recent = new Map<string, string>()
+  const recent = new Map<string, CaseResult>()
   for (const run of current ? [current, ...history] : history) {
     if (run.smoke) continue
-    for (const c of run.cases) if (!recent.has(c.id)) recent.set(c.id, c.status)
+    for (const c of run.cases) if (!recent.has(c.id)) recent.set(c.id, c)
   }
   async function persist(row: TestCase) {
     if (saving) return
@@ -207,7 +207,7 @@ export function Cases({
             className="batch-picker"
             title={
               ego
-                ? '每条并行用例使用一个 ego lite 标签页，同一站点共享登录状态和数据'
+                ? '每条并行用例独占一个 ego lite 空间，后续用例会复用空闲空间'
                 : '勾选多条用例后生效，并行执行会同时占用模型与浏览器资源'
             }
           >
@@ -223,6 +223,8 @@ export function Cases({
         <div className="case-rows">
           {visible.map((row) => {
             const Glyph = glyphs[row.id] ?? ListTodo
+            const result = recent.get(row.id)
+            const space = result?.status === 'running' && result.egoSpace
             return (
               <div key={row.id} className={cn('case-row', draft?.id === row.id && 'active')}>
                 <Checkbox
@@ -242,12 +244,13 @@ export function Cases({
                   <span className="row-text">
                     <strong>{row.name}</strong>
                     <small>
+                      {space ? <span className="text-primary font-medium">空间 {space} · </span> : null}
                       {row.mode === 'script' && '脚本 · '}
                       {row.mode === 'yaml' && 'YAML · '}
                       {host(row.url)}
                     </small>
                   </span>
-                  <Status compact status={recent.get(row.id) ?? 'idle'} />
+                  <Status compact status={result?.status ?? 'idle'} />
                 </button>
               </div>
             )
@@ -281,7 +284,7 @@ export function Cases({
               <h2>
                 <FilePenLine />
                 {draft.id ? '用例详情' : '新建用例'}
-                {dirty ? <span className="unsaved">未保存</span> : <Status status={recent.get(draft.id) ?? 'idle'} />}
+                {dirty ? <span className="unsaved">未保存</span> : <Status status={recent.get(draft.id)?.status ?? 'idle'} />}
               </h2>
               <div className="action-group">
                 <IconButton

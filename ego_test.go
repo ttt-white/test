@@ -123,9 +123,10 @@ func TestEgoIntegration(t *testing.T) {
 func assertEgoClosed(t *testing.T, id string) {
 	t.Helper()
 	// Verify cleanup without inspecting the contents of other task spaces.
-	s := egoSpace{binary: egoBinary(), name: "Midscene · " + id}
-	result, e := s.round(t.Context(), `const spaces=await listTaskSpaces();console.log('WB_RESULT='+spaces.some(item=>item.name===name));`)
+	pool := newEgoPool(id, 4)
+	result, e := pool.round(t.Context(), `const list = await listTaskSpaces();
+ console.log('WB_RESULT=' + list.some(item => spaces.some(s => s.name === item.name)));`)
 	if e != nil || result != "false" {
-		t.Error("test space was not closed", e)
+		t.Error("test spaces were not closed", id, e)
 	}
 }

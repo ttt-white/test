@@ -23,6 +23,7 @@ type Step struct {
 type CaseResult struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
+	EgoSpace     int    `json:"egoSpace,omitempty"`
 	Status       string `json:"status"`
 	Started      int64  `json:"started"`
 	Duration     int64  `json:"duration"`
@@ -59,14 +60,16 @@ func (r Run) snapshot() Run {
 }
 
 type task struct {
-	run    Run
-	cancel context.CancelFunc
-	done   chan struct{}
-	dir    string
+	run        Run
+	cancel     context.CancelFunc
+	done       chan struct{}
+	dir        string
+	cleanupErr error
 }
 
 type event struct {
 	Index        int    `json:"index"`
+	EgoSpace     int    `json:"egoSpace"`
 	Type         string `json:"type"`
 	Text         string `json:"text"`
 	Status       string `json:"status"`
@@ -231,16 +234,10 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, model connection, log
 	defer os.Remove(filepath.Join(t.dir, "input.json"))
 	var extraEnv []string
 	if t.run.Browser == "ego" {
-		space := egoSpace{binary: egoBinary(), name: "Midscene · " + t.run.ID}
-		// Keep cleanup in the parent so worker crashes and Stop still release our pages.
-		defer func() {
-			if cleanupErr := space.finish(); cleanupErr != nil {
-				w.runMu.Lock()
-				t.run.Error = strings.TrimSpace(t.run.Error + " " + cleanupErr.Error())
-				w.runMu.Unlock()
-			}
-		}()
-		extraEnv, err = space.create(ctx, t.run.Workers)
+		pool := newEgoPool(t.run.ID, t.run.Workers)
+		// The parent releases all owned spaces on partial startup, Stop and worker failure.
+		defer func() { t.cleanupErr = pool.finish() }()
+		extraEnv, err = pool.create(ctx)
 		if err != nil {
 			return err
 		}
@@ -350,6 +347,7 @@ func (t *task) apply(e event) string {
 	case "begin":
 		r.Status = "running"
 		r.Started = now
+		r.EgoSpace = e.EgoSpace
 		e.Text = "开始执行"
 	case "step":
 		r.Steps = append(r.Steps, Step{At: now, Text: e.Text})
@@ -399,6 +397,12 @@ func (w *Workbench) finish(t *task, err error, canceled bool) {
 		if !failed && r.Error == "" {
 			r.Error = err.Error()
 		}
+	}
+	if t.cleanupErr != nil {
+		if !canceled {
+			r.Status = "failed"
+		}
+		r.Error = strings.TrimSpace(r.Error + " " + t.cleanupErr.Error())
 	}
 	if err := makeReport(t.dir, *r); err != nil {
 		r.Error += " 无法生成 HTML 报告"
