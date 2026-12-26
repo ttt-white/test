@@ -25,32 +25,34 @@ type Step struct {
 	Text     string `json:"text"`
 }
 type CaseResult struct {
-	API          *APIStats `json:"api,omitempty"`
-	BaseID       string    `json:"baseID,omitempty"`
-	Origin       string    `json:"origin,omitempty"`
-	SourceOrigin string    `json:"sourceOrigin,omitempty"`
-	FailedStep   int       `json:"failedStep,omitempty"`
-	FailureKind  string    `json:"failureKind,omitempty"`
-	Tokens       int64     `json:"tokens,omitempty"`
-	Replans      int       `json:"replans,omitempty"`
-	ProjectID    string    `json:"projectID,omitempty"`
-	Version      string    `json:"version,omitempty"`
-	HasLogin     bool      `json:"hasLogin,omitempty"`
-	UsesAI       bool      `json:"usesAI,omitempty"`
-	UsesScript   bool      `json:"usesScript,omitempty"`
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	EgoSpace     int       `json:"egoSpace,omitempty"`
-	Status       string    `json:"status"`
-	Started      int64     `json:"started"`
-	Duration     int64     `json:"duration"`
-	Steps        []Step    `json:"steps"`
-	Error        string    `json:"error"`
-	Screenshot   bool      `json:"screenshot"`
-	Mode         string    `json:"mode"`
-	Generated    bool      `json:"generated"`
-	Video        string    `json:"video"`
-	VideoStarted int64     `json:"videoStarted"`
+	Capture      *APIFlowCapture `json:"capture,omitempty"`
+	Flow         *APIFlowLink    `json:"flow,omitempty"`
+	API          *APIStats       `json:"api,omitempty"`
+	BaseID       string          `json:"baseID,omitempty"`
+	Origin       string          `json:"origin,omitempty"`
+	SourceOrigin string          `json:"sourceOrigin,omitempty"`
+	FailedStep   int             `json:"failedStep,omitempty"`
+	FailureKind  string          `json:"failureKind,omitempty"`
+	Tokens       int64           `json:"tokens,omitempty"`
+	Replans      int             `json:"replans,omitempty"`
+	ProjectID    string          `json:"projectID,omitempty"`
+	Version      string          `json:"version,omitempty"`
+	HasLogin     bool            `json:"hasLogin,omitempty"`
+	UsesAI       bool            `json:"usesAI,omitempty"`
+	UsesScript   bool            `json:"usesScript,omitempty"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	EgoSpace     int             `json:"egoSpace,omitempty"`
+	Status       string          `json:"status"`
+	Started      int64           `json:"started"`
+	Duration     int64           `json:"duration"`
+	Steps        []Step          `json:"steps"`
+	Error        string          `json:"error"`
+	Screenshot   bool            `json:"screenshot"`
+	Mode         string          `json:"mode"`
+	Generated    bool            `json:"generated"`
+	Video        string          `json:"video"`
+	VideoStarted int64           `json:"videoStarted"`
 }
 
 func (c CaseResult) subject() string {
@@ -96,6 +98,7 @@ func (r Run) snapshot() Run {
 }
 
 type task struct {
+	captureFlows  bool
 	planningLimit *string
 	stepCount     int
 	queue         []*ticket
@@ -179,6 +182,7 @@ func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int)
 // Only trusted local clients can supply temporary overrides. Agent requests
 // always resolve a fresh, authorized snapshot of saved cases on the server.
 type launchOptions struct {
+	FlowRefs                                                                      []APIFlowRef
 	PreviousModelKey                                                              string
 	Timed                                                                         TimedSuite
 	ConfirmOrigins                                                                bool
@@ -303,21 +307,22 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	r := Run{ModelKey: identity, VideoPolicy: state.Video, SuiteID: opts.SuiteID, SuiteName: plan.preview.Suite, EnvironmentID: opts.EnvironmentID, EnvironmentName: plan.preview.Environment, Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
 	for i, c := range cases {
 		pc := plan.preview.Cases[i]
-		r.Cases = append(r.Cases, CaseResult{Origin: loginSite(c.URL), SourceOrigin: pc.Source, ID: pc.ID, BaseID: pc.BaseID, ProjectID: c.ProjectID, Version: pc.Version, HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
+		r.Cases = append(r.Cases, CaseResult{Flow: pc.Flow, Origin: loginSite(c.URL), SourceOrigin: pc.Source, ID: pc.ID, BaseID: pc.BaseID, ProjectID: c.ProjectID, Version: pc.Version, HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
 	}
 	dir := filepath.Join(w.home, "runs", r.ID)
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
+	captureFlows := browser != "api" && !isAgent && !smoke && opts.Files == nil && opts.Mode == ""
 	if err = writeJSON(filepath.Join(dir, "progress.json"), r); err == nil && browser != "api" {
-		err = writeJSON(filepath.Join(dir, "input.json"), cases)
+		err = writeJSON(filepath.Join(dir, "input.json"), state.browserInputs(cases, captureFlows))
 	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &task{run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
+	t := &task{captureFlows: captureFlows, run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
 	limit, ok := os.LookupEnv(planningKey)
 	if opts.CLIEnv != nil {
 		limit, ok = opts.CLIEnv[planningKey]
@@ -332,7 +337,7 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 			err = w.runAPIBatch(ctx, t, cases)
 		} else {
 			err = w.runBatch(ctx, t, cases, model, logLine)
-			w.collectBrowserResults(ctx, t)
+			w.collectBrowserResults(ctx, t, state, plan.original)
 		}
 		w.runMu.Lock()
 		defer w.runMu.Unlock()
@@ -355,7 +360,22 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	return t, nil
 }
 
-func (w *Workbench) collectBrowserResults(ctx context.Context, t *task) {
+func (w *Workbench) collectBrowserResults(ctx context.Context, t *task, state Workspace, original []TestCase) {
+	versions := map[string]string{}
+	if t.captureFlows {
+		for _, c := range original {
+			versions[c.ID] = state.flowVersion(c, t.run.Browser)
+		}
+	}
+	captures := make([]*APIFlowCapture, len(t.run.Cases))
+	for i, c := range t.run.Cases {
+		if version := versions[c.subject()]; version != "" {
+			captures[i] = readAPICapture(t.dir, i, c, version, state.additionalSites(c.subject()))
+			if captures[i] == nil {
+				captures[i] = &APIFlowCapture{Version: version, Unavailable: true}
+			}
+		}
+	}
 	// Prepare derived files before taking the state lock. The UI can still
 	// read the latest progress while the merged report is being indexed.
 	replay := collectReplay(t.dir)
@@ -384,6 +404,7 @@ func (w *Workbench) collectBrowserResults(ctx context.Context, t *task) {
 		}
 	}
 	for i := range t.run.Cases {
+		t.run.Cases[i].Capture = captures[i]
 		t.run.Cases[i].Generated = recorded.script(i) != ""
 		t.run.Cases[i].Video = videos[i]
 	}
@@ -398,6 +419,9 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, mod
 	}
 	defer closeGate()
 	extraEnv := []string{"WB_VIDEO=" + t.run.VideoPolicy}
+	if t.captureFlows {
+		extraEnv = append(extraEnv, "WB_API_FLOW=1")
+	}
 	if t.run.Browser == "ego" {
 		pool := newEgoPool(t.run.ID, t.run.Workers)
 		// The parent releases all owned spaces on partial startup, Stop and worker failure.

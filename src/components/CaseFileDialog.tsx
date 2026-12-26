@@ -84,7 +84,7 @@ function CasePreview({
           <Input
             type="search"
             aria-label="筛选导入用例"
-            placeholder="按名称、分组、网址或方法筛选"
+            placeholder={bundle.cases.some((c) => c.mode === 'api') ? '按名称、分组、网址或方法筛选' : '按名称、分组或网址筛选'}
             value={query}
             disabled={disabled}
             onChange={(e) => {
@@ -204,7 +204,8 @@ export default function CaseFileDialog({
     try {
       await work()
     } catch (e) {
-      setError(errorText(e))
+      const message = errorText(e)
+      setError(!apiOnly && message.includes('接口') ? '请使用有效的端到端用例文件' : message)
     } finally {
       setPending('')
     }
@@ -221,7 +222,10 @@ export default function CaseFileDialog({
     } catch {
       throw Error('请将文件保存为 UTF-8 编码后重试')
     }
-    const bundle = parseCaseFile(text, /\.csv$/i.test(f.name) ? 'csv' : 'json')
+    const parsed = parseCaseFile(text, /\.csv$/i.test(f.name) ? 'csv' : 'json')
+    const rows = apiOnly ? parsed.cases : parsed.cases.filter((c) => c.mode !== 'api')
+    if (!rows.length) throw Error('文件中没有端到端用例')
+    const bundle = selectCaseBundle(parsed, rows)
     setFile({ name: f.name, bundle })
     setSelected(new Set(bundle.cases.map((c) => c.id)))
   }
@@ -258,7 +262,8 @@ export default function CaseFileDialog({
           <DialogTitle>{importing ? '导入测试用例' : '导出测试用例'}</DialogTitle>
           <DialogDescription>
             {importing
-              ? '选择 UTF-8 编码的 JSON 或 CSV 文件，最大 32 MB。导入会创建副本，保留现有用例。'
+              ? '选择 UTF-8 编码的 JSON 或 CSV 文件，最大 32 MB。' +
+                (apiOnly ? '导入会创建副本，保留现有用例。' : '仅导入端到端用例，保留现有用例。')
               : apiOnly
                 ? '导出当前列表中已保存的接口用例、项目层级、请求配置和断言。不会导出钥匙串密钥。'
                 : '导出当前列表中已保存的网页用例、项目层级、测试数据和引用的公共步骤。不会导出网站账号绑定。'}
@@ -324,7 +329,7 @@ export default function CaseFileDialog({
                     disabled={busy}
                   />
                   {destination !== 'new' && (
-                    <p className="console-hint">所选用例直接放入目标组，沿用该组的权限和接口认证配置。</p>
+                    <p className="console-hint">所选用例直接放入目标组，沿用该组的权限{apiOnly ? '和接口认证配置' : ''}。</p>
                   )}
                 </Field>
               </FieldGroup>
@@ -380,8 +385,9 @@ export default function CaseFileDialog({
             />
             <p className="console-hint">
               {importing
-                ? '网页和接口用例分别显示在「测试用例」和「接口测试」。导入不会执行用例，运行前请核对脚本和目标网址。'
-                : '文件以明文保存。分享前请检查脚本、请求体和测试数据中的敏感信息。'}
+                ? (apiOnly ? '网页和接口用例分别显示在「端到端测试」和「接口测试」。' : '') +
+                  '导入不会执行用例，运行前请核对脚本和目标网址。'
+                : '文件以明文保存。分享前请检查脚本、' + (apiOnly ? '请求体和' : '') + '测试数据中的敏感信息。'}
             </p>
           </>
         )}

@@ -31,7 +31,8 @@ function unescapeCell(value: string) {
 // Each CSV row carries its own dependencies so filtered rows remain usable.
 export function* caseCSVLines(bundle: CaseBundle, references: (c: TestCase) => SharedStep[]) {
   const groups = new Map(bundle.projects.map((p) => [p.id, p]))
-  yield '\uFEFF' + Object.values(headers).join(',') + '\r\n'
+  const columns = bundle.cases.some((c) => c.mode === 'api') ? keys : keys.filter((k) => k !== 'api')
+  yield '\uFEFF' + columns.map((key) => headers[key]).join(',') + '\r\n'
   for (const c of bundle.cases) {
     const path: string[] = []
     for (let p = groups.get(c.projectID || ''); p; p = groups.get(p.parentID)) path.unshift(p.name)
@@ -42,7 +43,7 @@ export function* caseCSVLines(bundle: CaseBundle, references: (c: TestCase) => S
       api: c.api ? JSON.stringify(c.api) : '',
       sharedSteps: steps.length ? JSON.stringify(steps) : '',
     }
-    yield keys.map((key) => cell(fields[key] ?? '')).join(',') + '\r\n'
+    yield columns.map((key) => cell(fields[key] ?? '')).join(',') + '\r\n'
   }
 }
 

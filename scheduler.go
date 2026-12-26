@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -190,6 +191,7 @@ func (w *Workbench) recoverRuns() error {
 			run.Duration = max(0, info.ModTime().UnixMilli()-run.Started)
 		}
 		for i, c := range run.Cases {
+			_ = os.Remove(filepath.Join(dir, fmt.Sprintf("flow-%d.json", i)))
 			if c.Status == "running" || c.Status == "pending" {
 				run.Cases[i].Status = "interrupted"
 			}

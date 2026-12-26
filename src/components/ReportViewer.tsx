@@ -45,6 +45,11 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
         <span>
           已停止 <b>{count('canceled')}</b>
         </span>
+        {count('skipped') > 0 && (
+          <span>
+            已跳过 <b>{count('skipped')}</b>
+          </span>
+        )}
         <span>
           耗时 <b>{duration(run.duration)}</b>
         </span>
@@ -61,7 +66,9 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
               {run.smoke
                 ? '浏览器自检'
                 : item.mode === 'api'
-                  ? '接口测试'
+                  ? item.flow
+                    ? '接口动线'
+                    : '接口测试'
                   : item.mode === 'script'
                     ? run.browser === 'ego'
                       ? 'ego lite 脚本'

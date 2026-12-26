@@ -25,6 +25,11 @@ func summarize(r Run) Run {
 	for i := range r.Cases {
 		r.Cases[i].Steps = []Step{}
 		r.Cases[i].API = nil
+		if c := r.Cases[i].Capture; c != nil {
+			summary := *c
+			summary.Calls = nil
+			r.Cases[i].Capture = &summary
+		}
 		r.Cases[i].Error = ""
 	}
 	return r
@@ -38,7 +43,7 @@ type diskSummary struct {
 	Row            Run
 }
 
-const summarySchema = 3
+const summarySchema = 4
 
 func cacheSummary(dir string, info os.FileInfo, r Run) {
 	_ = writeJSON(filepath.Join(dir, "summary.json"), diskSummary{summarySchema, info.Size(), info.ModTime().UnixNano(), summarize(r)})
@@ -181,11 +186,13 @@ type LatestCase struct {
 	ScriptIndex int        `json:"scriptIndex"`
 }
 type RecentResults struct {
-	Cases       []LatestCase `json:"cases"`
-	Suites      []Run        `json:"suites"`
-	LatestID    string       `json:"latestID"`
-	LatestWebID string       `json:"latestWebID,omitempty"`
-	LatestAPIID string       `json:"latestAPIID,omitempty"`
+	Flows        []APIFlowSource `json:"flows,omitempty"`
+	LatestFlowID string          `json:"latestFlowID,omitempty"`
+	Cases        []LatestCase    `json:"cases"`
+	Suites       []Run           `json:"suites"`
+	LatestID     string          `json:"latestID"`
+	LatestWebID  string          `json:"latestWebID,omitempty"`
+	LatestAPIID  string          `json:"latestAPIID,omitempty"`
 }
 
 func (w *Workbench) recentResults() (RecentResults, error) {
@@ -193,16 +200,36 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 	if err != nil {
 		return RecentResults{}, err
 	}
-	recent := RecentResults{Cases: []LatestCase{}, Suites: []Run{}}
+	recent := RecentResults{Flows: w.Library().flowSources(rows), Cases: []LatestCase{}, Suites: []Run{}}
 	if len(rows) > 0 {
 		recent.LatestID = rows[0].ID
 	}
 	subjects := map[string]int{}
 	latestBatch := map[string]string{}
 	suites := map[string]bool{}
+	flows := map[APIFlowRef]*APIFlowSource{}
+	for i := range recent.Flows {
+		flows[recent.Flows[i].Ref] = &recent.Flows[i]
+	}
 	for _, r := range rows {
+		if !r.Smoke && r.SuiteID != "" && r.ParentID == "" && !suites[r.SuiteID] {
+			recent.Suites = append(recent.Suites, r)
+			suites[r.SuiteID] = true
+		}
 		// Each editor restores its own results, independently of history pagination.
-		if r.Browser == "api" {
+		if r.Browser == "api" && len(r.Cases) > 0 && r.Cases[0].Flow != nil {
+			for _, c := range r.Cases {
+				if c.Flow != nil {
+					if item := flows[c.Flow.Ref]; item != nil && item.ResultID == "" {
+						item.ResultID = r.ID
+					}
+				}
+			}
+			if recent.LatestFlowID == "" {
+				recent.LatestFlowID = r.ID
+			}
+			continue
+		} else if r.Browser == "api" {
 			if recent.LatestAPIID == "" {
 				recent.LatestAPIID = r.ID
 			}
@@ -211,10 +238,6 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 		}
 		if r.Smoke {
 			continue
-		}
-		if r.SuiteID != "" && r.ParentID == "" && !suites[r.SuiteID] {
-			recent.Suites = append(recent.Suites, r)
-			suites[r.SuiteID] = true
 		}
 		for i, c := range r.Cases {
 			if strings.HasPrefix(c.ID, "yaml-file-") || strings.HasPrefix(c.ID, "yaml-path-") {

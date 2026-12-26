@@ -51,7 +51,14 @@ interface Common {
   onNotice: (text: string) => void
 }
 type Editor<T> = Common & { initial: T; close: () => void }
-export function SuiteEditor({ initial, library: lib, refresh, onNotice, close }: Editor<Suite>) {
+export function SuiteEditor({
+  initial,
+  library: lib,
+  refresh,
+  onNotice,
+  close,
+  lockKind,
+}: Editor<Suite> & { lockKind?: boolean }) {
   const [row, setRow] = useState(initial)
   const [workers, setWorkers] = useState(String(initial.workers))
   const [query, setQuery] = useState('')
@@ -64,9 +71,12 @@ export function SuiteEditor({ initial, library: lib, refresh, onNotice, close }:
   const invalid = selected.length !== members.size
   const hasWeb = lib.cases.some((c) => c.mode !== 'api')
   const hasAPI = lib.cases.some((c) => c.mode === 'api')
-  const apiOnly = selected.length ? selected.every((c) => c.mode === 'api') : hasAPI && (!hasWeb || row.browser === 'api')
+  const flow = !!row.flow
+  const apiOnly =
+    !flow && (selected.length ? selected.every((c) => c.mode === 'api') : hasAPI && (!hasWeb || row.browser === 'api'))
   const mixed = !apiOnly && selected.some((c) => c.mode === 'api')
-  const browser = apiOnly ? 'api' : row.browser === 'api' ? 'headed' : row.browser
+  const browser = flow || apiOnly ? 'api' : row.browser === 'api' ? 'headed' : row.browser
+  const chooseKind = !lockKind && hasWeb && (hasAPI || desktop)
   // A bulk add must never create a batch that the scheduler cannot launch.
   const candidates = lib.cases.filter((c) => (c.mode === 'api') === apiOnly && !members.has(c.id))
   const available = mixed ? [] : projectTree(lib.projects, candidates, query).ids
@@ -82,7 +92,8 @@ export function SuiteEditor({ initial, library: lib, refresh, onNotice, close }:
       <span className="member-title">
         <strong>{c.name}</strong>
         <small>
-          {names.get(c.projectID ?? '') || '未分组'} · {c.api?.method || (c.mode === 'script' ? '脚本' : c.mode.toUpperCase())}
+          {names.get(c.projectID ?? '') || '未分组'} ·{' '}
+          {flow ? '来源用例' : c.api?.method || (c.mode === 'script' ? '脚本' : c.mode.toUpperCase())}
         </small>
       </span>
     ) : (
@@ -115,21 +126,28 @@ export function SuiteEditor({ initial, library: lib, refresh, onNotice, close }:
           <DialogTitle>{row.id ? '编辑测试套件' : '新建测试套件'}</DialogTitle>
           <DialogDescription>
             跨项目保存固定清单。编辑或移动用例会同步生效，新增用例需手动加入。
-            {hasWeb && hasAPI && '网页和接口分开运行，清空清单后可切换类型。'}
+            {flow
+              ? '按来源用例保存，每次运行使用所有当前数据行的最新动线。动线内按顺序执行，动线之间可并行。'
+              : chooseKind && '网页和接口分开运行，清空清单后可切换类型。'}
           </DialogDescription>
         </DialogHeader>
-        {hasWeb && hasAPI && (
+        {chooseKind && (
           <Segment
             label="套件类型"
-            value={apiOnly ? 'api' : 'web'}
+            value={flow ? 'flow' : apiOnly ? 'api' : 'web'}
             options={[
               { value: 'web', label: '网页用例' },
-              { value: 'api', label: '接口用例' },
+              ...(desktop ? [{ value: 'flow', label: '调用动线' }] : []),
+              ...(hasAPI ? [{ value: 'api', label: '接口用例' }] : []),
             ]}
             disabled={members.size > 0 || pending}
             onChange={(kind) => {
               setQuery('')
-              setRow({ ...row, browser: kind === 'api' ? 'api' : initial.browser === 'api' ? 'headed' : initial.browser })
+              setRow({
+                ...row,
+                flow: kind === 'flow',
+                browser: kind !== 'web' ? 'api' : initial.browser === 'api' ? 'headed' : initial.browser,
+              })
             }}
           />
         )}
@@ -147,9 +165,9 @@ export function SuiteEditor({ initial, library: lib, refresh, onNotice, close }:
               onChange={(id) => setRow({ ...row, environmentID: id === 'original' ? '' : id })}
             />
           </label>
-          {apiOnly || mixed ? (
+          {flow || apiOnly || mixed ? (
             <div className="preset-field">
-              执行方式<strong>{mixed ? '需分批运行' : '接口测试'}</strong>
+              执行方式<strong>{mixed ? '需分批运行' : flow ? '接口动线' : '接口测试'}</strong>
             </div>
           ) : (
             <label>
@@ -255,13 +273,17 @@ function EnvironmentEditor({
   onNotice,
   close,
   onSaved,
-}: Editor<SiteEnvironment> & { onSaved?: (id: string) => void }) {
+  webOnly,
+}: Editor<SiteEnvironment> & { onSaved?: (id: string) => void; webOnly?: boolean }) {
   const [row, setRow] = useState(initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const origins = [...new Set(lib.cases.flatMap((c) => (URL.canParse(c.url) ? [new URL(c.url).origin] : [])))].filter(
-    (origin) => !row.mappings.some((m) => m.from === origin),
-  )
+  const origins = [
+    ...new Set([
+      ...lib.cases.flatMap((c) => ((!webOnly || c.mode !== 'api') && URL.canParse(c.url) ? [new URL(c.url).origin] : [])),
+      ...(webOnly ? [] : (lib.flowSites?.flatMap((scope) => scope.sites) ?? [])),
+    ]),
+  ].filter((origin) => !row.mappings.some((m) => m.from === origin))
   function update(i: number, key: 'from' | 'to', value: string) {
     setRow({ ...row, mappings: row.mappings.map((m, j) => (j === i ? { ...m, [key]: value } : m)) })
   }
@@ -420,7 +442,7 @@ export function Presets(props: ListProps) {
             <EmptyDescription>
               {environment
                 ? '添加开发、测试或预发布站点，运行前可预览完整网址。'
-                : '也可以在「测试用例」或「接口测试」中跨项目勾选，再点击「保存为套件」。'}
+                : '也可以在「端到端测试」或「接口测试」中跨项目勾选，再点击「保存为套件」。'}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -483,8 +505,14 @@ export function Presets(props: ListProps) {
               <>
                 <div className="batch-meta">
                   <span>{environments(lib).find((e) => e.value === (suite.environmentID || 'original'))?.label}</span> ·{' '}
-                  <span>{suite.browser === 'api' ? '接口测试' : browsers.find((b) => b.value === suite.browser)?.label}</span> ·{' '}
-                  <span>{suite.workers === 1 ? '顺序执行' : '并行 ' + suite.workers + ' 条'}</span>
+                  <span>
+                    {suite.flow
+                      ? '接口动线'
+                      : suite.browser === 'api'
+                        ? '接口测试'
+                        : browsers.find((b) => b.value === suite.browser)?.label}
+                  </span>{' '}
+                  · <span>{suite.workers === 1 ? '顺序执行' : '并行 ' + suite.workers + ' 条'}</span>
                   {!!invalid && <span className="console-negative">有 {invalid} 条用例已删除，运行前请核对清单</span>}
                 </div>
                 <div className="analysis-summary">
@@ -535,6 +563,7 @@ export function Presets(props: ListProps) {
   )
 }
 interface PreviewProps extends Common {
+  generating?: boolean
   request: LaunchRequest
   dirtyIDs: string[]
   close: () => void
@@ -553,6 +582,7 @@ export function LaunchPreview(props: PreviewProps) {
   const retry = !!request.retryID
   const plan = result?.plan
   const api = plan?.browser === 'api'
+  const flow = !!plan?.cases[0]?.flow
   const writes = plan?.cases.filter((c) => c.write).length ?? 0
   const unresolved = plan?.unmapped.filter((o) => !keep.includes(o)) ?? []
   const invalid = !plan || !!plan.modelIssue || plan.cases.some((c) => c.issue) || unresolved.length > 0
@@ -605,17 +635,23 @@ export function LaunchPreview(props: PreviewProps) {
       <DialogContent className="preset-dialog launch-dialog" showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>
-            {retry ? '重跑失败用例' : '运行前检查'}
+            {retry ? '重跑失败用例' : props.generating ? '运行来源用例并生成动线' : '运行前检查'}
             {plan?.suite ? ' · ' + plan.suite : ''}
           </DialogTitle>
           <DialogDescription>
-            {api
-              ? retry
-                ? '沿用原批次实际站点，使用当前保存的接口配置。请确认操作可以重复执行。'
-                : '按实际目标站点匹配认证配置。请核对请求方法和完整地址。'
-              : retry
-                ? '沿用原批次浏览器和已记录的实际站点，使用当前保存的用例与模型。请确认操作可重复执行。'
-                : '仅替换工作台打开的入口网址。脚本内的固定跳转地址保持原样。'}
+            {props.generating
+              ? '将按已保存的内容执行网页操作，可能修改业务数据。数据驱动用例会执行全部数据行。运行结束后自动更新动线。'
+              : api
+                ? retry
+                  ? flow
+                    ? '仅重跑失败的调用，沿用原批次实际站点。请核对写入操作能否重复执行。'
+                    : '沿用原批次实际站点，使用当前保存的接口配置。请确认操作可以重复执行。'
+                  : flow
+                    ? '同一动线按调用顺序执行，遇到失败会跳过后续调用。请核对实际站点、顺序和写入操作。'
+                    : '按实际目标站点匹配认证配置。请核对请求方法和完整地址。'
+                : retry
+                  ? '沿用原批次浏览器和已记录的实际站点，使用当前保存的用例与模型。请确认操作可重复执行。'
+                  : '仅替换工作台打开的入口网址。脚本内的固定跳转地址保持原样。'}
           </DialogDescription>
         </DialogHeader>
         <div className="console-actions">
@@ -651,7 +687,8 @@ export function LaunchPreview(props: PreviewProps) {
           )}
           {plan && (
             <span className="console-hint">
-              {plan.cases.length} 条 · {api ? '接口测试' : browsers.find((b) => b.value === plan.browser)?.label} ·{' '}
+              {plan.cases.length} {flow ? '次调用' : '条'} ·{' '}
+              {flow ? '接口动线' : api ? '接口测试' : browsers.find((b) => b.value === plan.browser)?.label} ·{' '}
               {plan.workers === 1 ? '顺序执行' : '并行 ' + plan.workers + ' 条'} ·{' '}
               {plan.model || (!desktop ? '网页预览' : plan.modelIssue ? '需配置模型' : '免模型')}
             </span>
@@ -687,6 +724,11 @@ export function LaunchPreview(props: PreviewProps) {
                   </label>
                 ))}
               </div>
+            )}
+            {plan.cases.some((c) => c.flow?.sourceStatus && c.flow.sourceStatus !== 'passed') && (
+              <p className="api-warning" role="alert">
+                部分来源用例未通过，动线只包含当时实际发起的调用。请检查执行顺序和完整性。
+              </p>
             )}
             {writes > 0 && (
               <p className="api-warning" role="alert">
@@ -744,7 +786,9 @@ export function LaunchPreview(props: PreviewProps) {
             {retry ? '确认重跑' : writes ? '确认并运行' : '开始运行'}
           </Button>
         </DialogFooter>
-        {editor && <EnvironmentEditor {...props} initial={editor} onSaved={reload} close={() => setEditor(undefined)} />}
+        {editor && (
+          <EnvironmentEditor {...props} webOnly={!api} initial={editor} onSaved={reload} close={() => setEditor(undefined)} />
+        )}
       </DialogContent>
     </Dialog>
   )

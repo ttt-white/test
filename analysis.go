@@ -90,6 +90,16 @@ func (w *Workbench) retrySelection(r Run, source string, ids []string) (launchOp
 		if result.Status != "failed" || len(ids) > 0 && !slices.Contains(ids, result.ID) {
 			continue
 		}
+		if result.Flow != nil {
+			if source != "desktop" {
+				return opts, denied("动线仅支持桌面端运行")
+			}
+			if !slices.Contains(opts.FlowRefs, result.Flow.Ref) {
+				opts.FlowRefs = append(opts.FlowRefs, result.Flow.Ref)
+			}
+			opts.RetryCases[result.ID] = result
+			continue
+		}
 		c, ok := s.caseByID(result.subject())
 		if !ok {
 			return opts, errors.New("失败用例已删除或来自临时文件，无法重跑")
@@ -105,7 +115,7 @@ func (w *Workbench) retrySelection(r Run, source string, ids []string) (launchOp
 	if len(ids) > 0 && len(opts.RetryCases) != len(ids) {
 		return opts, errors.New("只能选择原批次中失败的用例")
 	}
-	if len(opts.IDs) == 0 {
+	if len(opts.IDs) == 0 && len(opts.FlowRefs) == 0 {
 		return opts, errors.New("没有可重跑的失败用例")
 	}
 	return opts, nil

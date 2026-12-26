@@ -40,10 +40,11 @@ type APISecretRef struct {
 	AuthHeader string `json:"authHeader"`
 }
 type APIDebugInput struct {
-	ID            string   `json:"id"`
-	Case          TestCase `json:"case"`
-	EnvironmentID string   `json:"environmentID"`
-	PreviewKey    string   `json:"previewKey"`
+	Flow          *APIFlowLink `json:"flow,omitempty"`
+	ID            string       `json:"id"`
+	Case          TestCase     `json:"case"`
+	EnvironmentID string       `json:"environmentID"`
+	PreviewKey    string       `json:"previewKey"`
 }
 type APITarget struct {
 	URL        string `json:"url"`
@@ -105,6 +106,11 @@ func (w *Workbench) apiDebugTarget(in APIDebugInput) (TestCase, APITarget, error
 	var target APITarget
 	row.URL = strings.TrimSpace(row.URL)
 	s := w.Library()
+	if in.Flow != nil {
+		if err := w.checkFlowDebug(s, *in.Flow, row); err != nil {
+			return row, target, err
+		}
+	}
 	if row.ProjectID != "" && s.projectIndex(row.ProjectID) < 0 {
 		return row, target, errNoProject
 	}
@@ -126,7 +132,7 @@ func (w *Workbench) apiDebugTarget(in APIDebugInput) (TestCase, APITarget, error
 	if err != nil {
 		return row, target, err
 	}
-	target = APITarget{URL: req.URL.String(), Method: req.Method, Write: apiWrite(req.Method), PreviewKey: digest([]any{row, in.EnvironmentID})}
+	target = APITarget{URL: req.URL.String(), Method: req.Method, Write: apiWrite(req.Method), PreviewKey: digest([]any{row, in.EnvironmentID, in.Flow})}
 	return row, target, nil
 }
 func (w *Workbench) debugAPI(in APIDebugInput) (APIResponse, error) {

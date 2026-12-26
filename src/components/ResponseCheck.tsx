@@ -1,7 +1,7 @@
 import { errorText } from '@/desktop'
 import { observedMethods, responseCheckCode, type ResponseCheck } from '@/lib/responseCheck'
-import type { TestCase } from '@/mygo'
-import { useState } from 'react'
+import { Workbench, type APIFlowRef, type ObservedCall, type TestCase } from '@/mygo'
+import { useEffect, useState } from 'react'
 import { Message, Picker } from './shared'
 import { Button } from './ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
@@ -10,13 +10,55 @@ import { Textarea } from './ui/textarea'
 
 const methods = observedMethods.map((value) => ({ value, label: value }))
 interface Props {
+  source?: APIFlowRef | undefined
   draft: TestCase
   edit: (row: TestCase) => void
   close: () => void
 }
-export function ResponseCheckEditor({ draft, edit, close }: Props) {
-  const [form, setForm] = useState<ResponseCheck>({ trigger: '', method: 'GET', status: '200', path: '', field: '', target: '' })
+export function ResponseCheckEditor({ source, draft, edit, close }: Props) {
+  const [form, setForm] = useState<ResponseCheck>({
+    trigger: '',
+    method: 'GET',
+    status: '200',
+    path: '',
+    field: '',
+    target: '',
+  })
+  const [calls, setCalls] = useState<ObservedCall[]>([])
+  const [picked, setPicked] = useState('manual')
+  const [loadError, setLoadError] = useState('')
+  useEffect(() => {
+    if (!source) return
+    let stopped = false
+    void Workbench.apiFlow(source)
+      .then((flow) => {
+        if (!stopped) setCalls(flow.steps.map((step) => step.call))
+      })
+      .catch((e) => {
+        if (!stopped) setLoadError(errorText(e))
+      })
+    return () => {
+      stopped = true
+    }
+  }, [source])
+  const choices = calls.flatMap((call, i) =>
+    !call.origin && !call.path.includes('{') && observedMethods.includes(call.method)
+      ? [{ value: String(i), label: i + 1 + ' · ' + call.method + ' ' + call.path }]
+      : [],
+  )
+  function choose(value: string) {
+    setPicked(value)
+    const call = calls[Number(value)]
+    if (call)
+      setForm({
+        ...form,
+        path: call.path,
+        method: call.method,
+        status: call.status >= 200 && call.status < 300 ? String(call.status) : '200',
+      })
+  }
   function update(key: keyof ResponseCheck, value: string) {
+    if (key === 'path' || key === 'method' || key === 'status') setPicked('manual')
     setForm({ ...form, [key]: value })
   }
   function input(key: keyof ResponseCheck, label: string, hint: string) {
@@ -49,6 +91,18 @@ export function ResponseCheckEditor({ draft, edit, close }: Props) {
           点击一个控件，检查它触发的同站点响应，再核对 JSON 字段与页面文字。仅生成脚本，执行时才点击。
         </DialogDescription>
       </DialogHeader>
+      {choices.length > 0 && (
+        <label className="preset-field">
+          从动线填入
+          <Picker
+            label="选择同站点调用"
+            options={[{ value: 'manual', label: '选择已记录的同站点调用' }, ...choices]}
+            value={picked}
+            onChange={choose}
+          />
+        </label>
+      )}
+      {loadError && <Message>{loadError}</Message>}
       {input('trigger', '点击元素的选择器', '#search')}
       <div className="check-response-fields">
         <label className="preset-field">

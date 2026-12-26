@@ -45,6 +45,25 @@ try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const { port } = server.address()
+  // Exercise the installed observation code with one saved E2E case. A
+  // transient YAML file or browser smoke test must never create a flow.
+  writeFileSync(
+    join(home, 'workspace.json'),
+    JSON.stringify({
+      selected: 'env',
+      providers: [],
+      video: 'off',
+      cases: [
+        {
+          id: 'portable-observation',
+          name: 'portable',
+          mode: 'script',
+          url: 'http://127.0.0.1:' + port + '/start',
+          script: "await page.evaluate(async()=>{await fetch('/orders/123?page=sample-value');await fetch('/summary')})",
+        },
+      ],
+    }),
+  )
   const service = spawn(exe, ['workbench-service'], { cwd, env, stdio: ['ignore', 'ignore', 'inherit'] })
   const stopped = once(service, 'exit')
   try {
@@ -55,21 +74,38 @@ try {
         join(cwd, name + '.yaml'),
         'web: {url: "http://127.0.0.1:' + port + '/case-' + name + '?id=3&id=4#confirm"}\ntasks: [{flow: [{sleep: 20}]}]\n',
       )
-    for (const args of [['--smoke'], ['--yaml', 'a.yaml', '--yaml', 'b.yaml'], ['--yaml', 'b.yaml', '--yaml', 'a.yaml']]) {
+    for (const args of [
+      ['--smoke'],
+      ['--yaml', 'a.yaml', '--yaml', 'b.yaml'],
+      ['--yaml', 'b.yaml', '--yaml', 'a.yaml'],
+      ['--case', 'portable-observation'],
+    ]) {
       await run(exe, ['e2e', '--headless', ...args], { cwd, env, timeout: 110000 })
     }
     const runs = join(home, 'runs')
     const batches = readdirSync(runs)
       .map((name) => JSON.parse(readFileSync(join(runs, name, 'result.json'), 'utf8')))
       .sort((a, b) => a.started - b.started)
-    assert.equal(batches.length, 3)
+    assert.equal(batches.length, 4)
+    assert(batches.slice(0, 3).every((b) => b.cases.every((c) => !c.capture)))
+    const capture = batches[3].cases[0].capture
+    assert.equal(capture.count, 2)
+    assert.deepEqual(
+      capture.calls.map((c) => [c.method, c.path, c.query, c.status]),
+      [
+        ['GET', '/orders/{param1}', ['page'], 200],
+        ['GET', '/summary', [], 200],
+      ],
+    )
+    assert(!JSON.stringify(capture).includes('sample-value'))
+    assert(!existsSync(join(runs, batches[3].id, 'flow-0.json')))
     assert(batches.every((b) => b.status === 'passed' && b.cases.every((c) => c.screenshot)))
     assert(batches[0].smoke)
     const ids = batches[1].cases.map((c) => c.id)
     assert.equal(new Set(ids).size, 2)
     assert.deepEqual(ids, batches[2].cases.map((c) => c.id).reverse())
     assert.deepEqual(seen.sort(), ['/case-a?id=3&id=4', '/case-a?id=3&id=4', '/case-b?id=3&id=4', '/case-b?id=3&id=4'])
-    console.log('通过独立包验收 · 从磁盘映像安装、应用签名、隔离运行、Chromium 自检、YAML 换序、查询参数和截图')
+    console.log('通过独立包验收 · 从磁盘映像安装、应用签名、隔离运行、Chromium 自检、YAML 换序、查询参数、截图与调用动线')
   } finally {
     if (service.exitCode === null) service.kill('SIGTERM')
     await stopped

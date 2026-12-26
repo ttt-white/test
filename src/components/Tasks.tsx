@@ -72,7 +72,7 @@ function NoRuns({ analysis = false }: { analysis?: boolean }) {
             ? previewMessage
             : analysis
               ? '运行用例后，可以比较历史结果、耗时和失败原因。'
-              : '从测试用例、CLI 或 MCP 提交任务后，在此查看进度。'}
+              : '从端到端测试、接口测试、CLI 或 MCP 提交任务后，在此查看进度。'}
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

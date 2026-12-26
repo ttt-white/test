@@ -258,7 +258,7 @@ func restorePlan(s Workspace, b assetBackup) (Workspace, BackupPreview, error) {
 	}
 	s.Suites = slices.Clone(s.Suites)
 	for _, x := range b.Suites {
-		if strings.TrimSpace(x.Name) == "" || x.Workers < 1 || (!validBrowser(x.Browser) && x.Browser != "api") || len(x.CaseIDs) == 0 || x.EnvironmentID != "" && envIDs[x.EnvironmentID] == "" {
+		if strings.TrimSpace(x.Name) == "" || x.Workers < 1 || (!validBrowser(x.Browser) && x.Browser != "api") || x.Flow && x.Browser != "api" || len(x.CaseIDs) == 0 || x.EnvironmentID != "" && envIDs[x.EnvironmentID] == "" {
 			return s, p, errors.New("请检查备份中的套件及默认环境")
 		}
 		x.ID = rand.Text()
@@ -272,6 +272,9 @@ func restorePlan(s Workspace, b assetBackup) (Workspace, BackupPreview, error) {
 			}
 			seen[ref] = true
 			x.CaseIDs[i] = caseIDs[ref]
+			if source, ok := s.caseByID(x.CaseIDs[i]); x.Flow && ok && source.Mode == "api" {
+				return s, p, errors.New("请检查动线套件的来源用例")
+			}
 			if x.CaseIDs[i] == "" {
 				p.Missing++
 				x.CaseIDs[i] = "missing-" + rand.Text()

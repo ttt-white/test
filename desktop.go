@@ -232,6 +232,15 @@ func (d *Desktop) CaseVersions(id string) ([]CaseRevision, error) {
 	return localCall[[]CaseRevision](d.client, "versions", desktopArgs{ID: id})
 }
 
+func (d *Desktop) SaveAPIFlowSites(sites APIFlowSites) error {
+	return d.invoke("api.flowSites", desktopArgs{FlowSites: sites})
+}
+func (d *Desktop) APIFlow(ref APIFlowRef) (APIFlow, error) {
+	return localCall[APIFlow](d.client, "api.flow", desktopArgs{Flow: APIFlow{Ref: ref}})
+}
+func (d *Desktop) SaveAPIFlow(flow APIFlow) (APIFlow, error) {
+	return localCall[APIFlow](d.client, "api.saveFlow", desktopArgs{Flow: flow})
+}
 func (d *Desktop) PreviewAPIDocument(source, raw string) (APIDocument, error) {
 	return localCall[APIDocument](d.client, "api.document", desktopArgs{ID: source, BaseID: raw})
 }

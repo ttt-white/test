@@ -77,7 +77,7 @@ interface Props {
   busy: boolean
 }
 const fresh: TestCase = { id: '', name: '', url: '', steps: '', expected: '', mode: 'ai', script: '', egoScript: '', yaml: '' }
-function WorkerInput({ workers, onWorkers, busy }: Pick<Props, 'workers' | 'onWorkers' | 'busy'>) {
+export function WorkerInput({ workers, onWorkers, busy }: Pick<Props, 'workers' | 'onWorkers' | 'busy'>) {
   const [typing, setTyping] = useState<string | null>(null)
   const value = busy ? String(workers) : (typing ?? String(workers))
   const invalid = !workerLimit(value)
@@ -320,8 +320,8 @@ export function Cases({
         requestAnimationFrame(() => {
           document.querySelector('[data-case="' + CSS.escape(first.id) + '"]')?.scrollIntoView({ block: 'nearest' })
         })
-      } else if (firstID) {
-        message += apiOnly ? ' · 请在「测试用例」查看' : ' · 请在「接口测试」查看'
+      } else if (firstID && apiOnly) {
+        message += ' · 请在「端到端测试」查看'
       }
       onNotice(message + (dirty ? ' · 已保留当前编辑' : ''))
     } catch (e) {

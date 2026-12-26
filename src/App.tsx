@@ -54,7 +54,7 @@ import {
 } from './mygo'
 
 const tabs = [
-  { label: '测试用例', icon: ClipboardList, id: 'cases' },
+  { label: '端到端测试', icon: ClipboardList, id: 'cases' },
   { label: '接口测试', icon: Braces, id: 'api' },
   { label: '测试套件', icon: Layers, id: 'suites' },
   { label: '环境管理', icon: Network, id: 'environments' },
@@ -67,6 +67,11 @@ const tabs = [
   { label: 'Agent 接入', icon: Cable, id: 'agent' },
 ] as const
 type Tab = (typeof tabs)[number]['id']
+const APIFlows = lazy(() => import('@/components/APIFlows'))
+const apiViews = [
+  { value: 'flow', label: '调用动线' },
+  { value: 'requests', label: '独立接口' },
+]
 const Presets = lazy(() => import('@/components/Presets').then((m) => ({ default: m.Presets })))
 const SuiteEditor = lazy(() => import('@/components/Presets').then((m) => ({ default: m.SuiteEditor })))
 const LaunchPreview = lazy(() => import('@/components/Presets').then((m) => ({ default: m.LaunchPreview })))
@@ -130,6 +135,10 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('midscene.caseTab') === 'api' ? 'api' : 'cases'))
   const apiOnly = tab === 'api'
   const casePage = tab === 'cases' || apiOnly
+  const [apiView, setAPIView] = useState(() => (sessionStorage.getItem('midscene.api.view') === 'requests' ? 'requests' : 'flow'))
+  const [flowPinned, setFlowPinned] = useState('')
+  const [flowCase, setFlowCase] = useState('')
+  const flowPage = apiOnly && apiView === 'flow'
   const [board, setBoard] = useState(emptyBoard)
   const [selectedRun, setSelectedRun] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -161,13 +170,23 @@ export default function App() {
   const recent = useRecent(board.revision, showError)
   const { page, paginate, locate } = useHistoryPage(board.revision, showError, tab === 'analysis')
   const history = page.rows
-  const sectionRuns = board.active.filter((r) => (r.browser === 'api') === apiOnly)
-  const activeRun = sectionRuns.find((r) => r.id === pinned) ?? sectionRuns[0]
-  const recentID = apiOnly ? recent.latestAPIID : recent.latestWebID
+  const fits = (r: Run) => (r.browser === 'api') === apiOnly && !!r.cases[0]?.flow === flowPage
+  const sectionRuns = board.active.filter(fits)
+  const pinnedID = flowPage ? flowPinned : pinned
+  const activeRun = sectionRuns.find((r) => r.id === pinnedID) ?? sectionRuns[0]
+  const focusID = flowCase || web.draft?.id || ''
+  const flowResult = flowPage
+    ? (recent.flows?.find((s) => s.ref.rowID === focusID) ?? recent.flows?.find((s) => s.ref.caseID === focusID))?.resultID
+    : undefined
+  const recentID = flowPage ? flowResult || recent.latestFlowID : apiOnly ? recent.latestAPIID : recent.latestWebID
   // Older desktop services only return the single, workspace-wide latest ID.
-  const legacyID = !recent.latestWebID && !recent.latestAPIID ? recent.latestID : ''
-  const latest = useRunDetail(casePage && !activeRun ? pinned || recentID || legacyID : '', board.revision, showError)
-  const current = activeRun ?? (latest && (latest.browser === 'api') === apiOnly ? latest : null)
+  const legacyID = !recent.latestWebID && !recent.latestAPIID && !recent.latestFlowID ? recent.latestID : ''
+  const latest = useRunDetail(
+    casePage && !activeRun ? flowResult || pinnedID || recentID || legacyID : '',
+    board.revision,
+    showError,
+  )
+  const current = activeRun ?? (latest && fits(latest) ? latest : null)
   const [starting, setStarting] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [help, setHelp] = useState(false)
@@ -194,7 +213,8 @@ export default function App() {
   const egoSpaces = plan.workers
   useEffect(() => {
     if (casePage) sessionStorage.setItem('midscene.caseTab', tab)
-  }, [casePage, tab])
+    if (apiOnly) sessionStorage.setItem('midscene.api.view', apiView)
+  }, [casePage, tab, apiOnly, apiView])
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (!loaded || e.defaultPrevented || e.isComposing || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return
@@ -234,7 +254,18 @@ export default function App() {
         const webRun = runs.find((r) => r.browser !== 'api')
         const apiRun = runs.find((r) => r.browser === 'api')
         restoreWeb(data, webRun)
-        restoreAPI(data, apiRun)
+        restoreAPI(
+          data,
+          runs.find((r) => r.browser === 'api' && !r.cases[0]?.flow),
+        )
+        if (apiRun) {
+          const flow = apiRun.cases[0]?.flow
+          setAPIView(flow ? 'flow' : 'requests')
+          if (flow) {
+            setFlowPinned(apiRun.id)
+            setFlowCase(flow.ref.rowID)
+          }
+        }
         if (webRun) setBrowser(webRun.browser || (webRun.headless ? 'headless' : 'headed'))
         if (webRun || apiRun) setTab((prev) => (prev === 'api' && apiRun ? 'api' : webRun ? 'cases' : 'api'))
       })
@@ -291,6 +322,7 @@ export default function App() {
     }
   }, [loaded, showError, refresh])
   function changeTab(next: Tab, anchor = '') {
+    if (next === 'api' && tab === 'cases' && web.draft?.id) setFlowCase(web.draft.id)
     setDestination(undefined)
     setTab(next)
     setError('')
@@ -323,6 +355,7 @@ export default function App() {
     } else if (hit.kind === 'project' && !editor.projects.some((p) => p.id === hit.projectId)) {
       section = apiOnly ? 'cases' : 'api'
     }
+    if (section === 'api' && (hit.kind === 'case' || hit.kind === 'project')) setAPIView('requests')
     if (hit.runId) {
       changeTab(
         board.active.some((r) => r.id === hit.runId) || running(hit.status) || hit.status === 'pending' ? 'tasks' : 'history',
@@ -339,7 +372,8 @@ export default function App() {
   }
   function track(run: Run) {
     const target = run.browser === 'api' ? api : web
-    target.setPinned(run.id)
+    if (run.cases[0]?.flow) setFlowPinned(run.id)
+    else target.setPinned(run.id)
     setSelectedRun(run.id)
     setBoard((old) => ({ ...old, active: [run, ...old.active.filter((r) => r.id !== run.id)] }))
   }
@@ -484,7 +518,7 @@ export default function App() {
       aria-label="浏览器自检"
       onClick={() => void start(true)}
       disabled={busy}
-      title="使用当前浏览器自检，无需 API 密钥"
+      title="使用当前浏览器自检，无需模型密钥"
     >
       <MonitorCheck data-icon="inline-start" />
       浏览器自检
@@ -574,6 +608,7 @@ export default function App() {
                   <Segment label="浏览器模式" options={modes} value={browser} disabled={busy} onChange={setBrowser} />
                 </>
               )}
+              {apiOnly && <Segment label="接口视图" options={apiViews} value={apiView} onChange={setAPIView} />}
               {tab === 'history' && (
                 <Button
                   variant="outline"
@@ -602,7 +637,7 @@ export default function App() {
                   <span>{active.status === 'stopping' ? '停止中' : '停止运行'}</span>
                 </Button>
               )}
-              {casePage && runButton}
+              {casePage && !flowPage && runButton}
               {tab === 'tasks' && <span className="config-hint">全局上限 {board.limit} 条 · 在运行设置中调整</span>}
               {tab === 'models' && !busy && <span className="config-hint">密钥保存在本机钥匙串</span>}
             </div>
@@ -636,7 +671,54 @@ export default function App() {
             </div>
           ) : (
             <>
-              {casePage && (
+              {flowPage && (
+                <Suspense
+                  fallback={
+                    <div className="loading">
+                      <Spinner />
+                    </div>
+                  }
+                >
+                  <APIFlows
+                    library={lib}
+                    refresh={refresh}
+                    cases={web.cases}
+                    sources={recent.flows ?? []}
+                    current={current}
+                    active={board.active}
+                    focus={focusID}
+                    setFocus={setFlowCase}
+                    webDraft={web.draft}
+                    webDirty={web.dirty}
+                    workers={workers}
+                    onWorkers={setConcurrency}
+                    onOpen={(row) =>
+                      chooseHit({
+                        kind: 'case',
+                        caseId: row.id,
+                        projectId: row.projectID || '',
+                        title: row.name,
+                        field: '名称',
+                        snippet: '',
+                      })
+                    }
+                    onAppend={(row) => {
+                      if (row.id !== web.draft?.id) web.setLogin(null)
+                      web.setDraft(row)
+                      if (ego) setBrowser('headless')
+                      changeTab('cases')
+                    }}
+                    onLaunch={setLaunch}
+                    onSuite={setSuiteEditor}
+                    onHistory={(id) => changeTab('history', id)}
+                    onTasks={(id) => changeTab('tasks', id)}
+                    onNotice={setNotice}
+                    onRequests={() => setAPIView('requests')}
+                    onCases={() => changeTab('cases')}
+                  />
+                </Suspense>
+              )}
+              {casePage && !flowPage && (
                 <Cases
                   key={tab + jump}
                   destination={destination}
@@ -653,11 +735,12 @@ export default function App() {
                       : (row) => {
                           otherEditor.setChecked([])
                           otherEditor.setDraft({ ...row, id: '', hasLogin: false })
+                          if (row.mode === 'api') setAPIView('requests')
                           changeTab(caseSection(row))
                         }
                   }
                   shared={lib.sharedSteps ?? []}
-                  suites={lib.suites ?? []}
+                  suites={(lib.suites ?? []).filter((s) => !s.flow && (s.browser === 'api') === apiOnly)}
                   environments={lib.environments ?? []}
                   apiOnly={apiOnly}
                   apiEnvironment={apiEnvironment}
@@ -759,10 +842,18 @@ export default function App() {
           )}
         </div>
         <Suspense fallback={null}>
-          {suiteEditor && <SuiteEditor {...presetProps} initial={suiteEditor} close={() => setSuiteEditor(undefined)} />}
+          {suiteEditor && (
+            <SuiteEditor
+              lockKind={tab === 'cases' || flowPage}
+              {...presetProps}
+              initial={suiteEditor}
+              close={() => setSuiteEditor(undefined)}
+            />
+          )}
           {launch && (
             <LaunchPreview
               {...presetProps}
+              generating={flowPage && !!launch.caseIDs?.length && !launch.retryID}
               dirtyIDs={[web, api].flatMap((e) => (e.dirty && e.draft?.id ? [e.draft.id] : []))}
               request={launch}
               close={() => setLaunch(undefined)}
@@ -835,7 +926,7 @@ export default function App() {
               </p>
               <p>
                 AI 操作执行后可载入生成的 Playwright 脚本。脚本只在你切换模式并点击运行后执行，请先检查内容。浏览器自检与纯
-                Playwright 脚本无需 API 密钥。
+                Playwright 脚本无需模型密钥。
               </p>
               <p>
                 切到 YAML 可把中文操作转成任务，或导入本机 .yaml / .yml 文件。AI
@@ -844,10 +935,12 @@ export default function App() {
               <p>
                 勾选用例后可保存为测试套件。通过「环境管理」添加站点映射，在运行前核对实际网址。通过「测试分析」定位新增失败并按原环境重跑。
               </p>
-              <p>
-                在侧栏「接口测试」中点击「新建」手动调试，或点击「导入接口」读取 OpenAPI 或 Swagger
-                JSON。发送请求使用编辑内容，不写入历史。运行接口会保存用例并生成脱敏报告。请核对实际站点，接口与网页需分批运行。
-              </p>
+              {apiOnly && (
+                <p>
+                  「调用动线」按端到端用例生成，补齐参数并核对请求后可按顺序运行。「独立接口」可新建请求或导入 OpenAPI、Swagger
+                  JSON。单次调试不写入历史，自动化运行会生成脱敏报告。
+                </p>
+              )}
               <p>⌘ K 打开全局搜索，⌘ F 筛选用例列表。空格分隔多个搜索词，选择历史结果可定位对应步骤。</p>
               <p>
                 任务中心可分别停止批次，关闭窗口后测试继续。在运行设置中配置全局并行数与录屏策略，在 Agent

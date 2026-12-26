@@ -14,7 +14,12 @@ interface Fields {
   request: APIRequest
   update: (patch: Partial<APIRequest>) => void
 }
-export function APIParameters({ request: { params }, update, headers }: Fields & { headers: boolean }) {
+export function APIParameters({
+  request: { params },
+  update,
+  headers,
+  fixedTarget,
+}: Fields & { headers: boolean; fixedTarget?: boolean }) {
   const kind = headers ? 'header' : 'query'
   const name = headers ? '请求头' : '查询参数'
   function change(index: number, patch: Partial<APIParam>) {
@@ -32,7 +37,7 @@ export function APIParameters({ request: { params }, update, headers }: Fields &
           />
           <Input
             aria-label={title + '名称 ' + (i + 1)}
-            readOnly={location === 'path'}
+            readOnly={location === 'path' || (!!fixedTarget && !!p.required)}
             value={p.name}
             spellCheck={false}
             placeholder="名称"

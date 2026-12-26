@@ -13,6 +13,7 @@ import { runYamlSteps } from './yaml'
 
 const dir = process.env.WB_DIR!
 type Case = {
+  sites?: string[]
   id: string
   name: string
   url: string
@@ -74,8 +75,10 @@ for (const [index, row] of rows.entries()) {
     let opened = false
     let observing = false
     async function watch() {
-      if (process.env.WB_API_FLOW === '1')
-        observing = await client.call<boolean>('watchCalls', { url: row.url }).catch(() => false)
+      return (
+        process.env.WB_API_FLOW === '1' &&
+        client.call<boolean>('watchCalls', { url: row.url, sites: row.sites }).catch(() => false)
+      )
     }
     let agent: ReturnType<typeof egoAgent> | undefined
     try {
@@ -86,14 +89,14 @@ for (const [index, row] of rows.entries()) {
         agent = egoAgent(client, index, title)
         configureAgent(agent, (request) => client.call<NativeChoice | null>('select', request))
       }
-      if (!row.hasLogin) await watch()
+      if (!row.hasLogin) observing = await watch()
       const isolated = isTodoExample(row)
       const titlePrefix = isolated ? '使用独立待办列表打开 ' : '打开 '
       await test.step(titlePrefix + row.url, () => client.call('open', { url: row.url, isolated }))
       if (row.hasLogin) {
         await test.step('网站登录 · 使用本机钥匙串', () =>
           client.call('login', { socket: process.env.WB_LOGIN_SOCKET, id: row.id, url: row.url, index }))
-        await watch()
+        observing = await watch()
       }
       opened = true
       if (process.env.WB_VIDEO !== 'off') await client.call('record').catch(() => {})

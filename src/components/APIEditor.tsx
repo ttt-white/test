@@ -3,6 +3,7 @@ import { apiMethods, apiPending, apiPreviewURL, apiSaveIssue, apiWrite, formatJS
 import {
   Workbench,
   type APIDebugInput,
+  type APIFlowLink,
   type APIRequest,
   type APIResponse,
   type APITarget,
@@ -33,6 +34,7 @@ const responsePanels = [
 ]
 const methods = apiMethods.map((value) => ({ value, label: value }))
 interface Props {
+  flow?: APIFlowLink
   draft: TestCase
   request: APIRequest
   edit: (next: TestCase) => void
@@ -46,7 +48,8 @@ interface Review {
   target: APITarget
 }
 
-export default function APIEditor({ draft, request, edit, environments, environment, setEnvironment, busy }: Props) {
+export default function APIEditor({ flow, draft, request, edit, environments, environment, setEnvironment, busy }: Props) {
+  const fixedTarget = !!flow
   const [panel, setPanel] = useState('params')
   const [review, setReview] = useState<Review>()
   const [loading, setLoading] = useState(false)
@@ -75,11 +78,17 @@ export default function APIEditor({ draft, request, edit, environments, environm
   const update = (patch: Partial<APIRequest>) => edit({ ...draft, api: { ...request, ...patch } })
   const fields = { request, update }
   async function preview() {
-    if (!desktop || !url || issue || loading || sending) return
+    if (busy || !desktop || !url || issue || loading || sending) return
     setError('')
     setLoading(true)
     try {
-      const input: APIDebugInput = { case: draft, id: crypto.randomUUID(), environmentID: environment, previewKey: '' }
+      const input: APIDebugInput = {
+        ...(flow ? { flow } : {}),
+        case: draft,
+        id: crypto.randomUUID(),
+        environmentID: environment,
+        previewKey: '',
+      }
       const target = await Workbench.previewAPIRequest(input)
       setReview({ target, input: { ...input, previewKey: target.previewKey } })
     } catch (e) {
@@ -89,6 +98,7 @@ export default function APIEditor({ draft, request, edit, environments, environm
     }
   }
   async function send({ input, target }: Review) {
+    if (busy) return
     current.current = input.id
     setReview(undefined)
     setSending(true)
@@ -107,9 +117,16 @@ export default function APIEditor({ draft, request, edit, environments, environm
   return (
     <div className="api-editor">
       <div className="api-request-line">
-        <Picker label="请求方法" options={methods} value={request.method} onChange={(method) => update({ method })} />
+        <Picker
+          disabled={!!fixedTarget}
+          label="请求方法"
+          options={methods}
+          value={request.method}
+          onChange={(method) => update({ method })}
+        />
         <Input
           id="case-url"
+          readOnly={!!fixedTarget}
           aria-label="请求地址"
           placeholder="https://api.example.com/orders/{id}"
           spellCheck={false}
@@ -161,7 +178,9 @@ export default function APIEditor({ draft, request, edit, environments, environm
       </div>
       {targetURL && targetURL !== url && !issue && <code className="api-target">请求预览 · {targetURL}</code>}
       <Segment label="接口请求设置" options={panels} value={panel} onChange={setPanel} />
-      {(panel === 'params' || panel === 'headers') && <APIParameters {...fields} headers={panel === 'headers'} />}
+      {(panel === 'params' || panel === 'headers') && (
+        <APIParameters {...fields} fixedTarget={!!fixedTarget} headers={panel === 'headers'} />
+      )}
       {panel === 'body' && <APIBody {...fields} />}
       {panel === 'auth' && <APIAuth {...fields} origin={origin} projectID={draft.projectID || ''} />}
       {panel === 'assertions' && <APIAssertions {...fields} />}
@@ -201,7 +220,7 @@ export default function APIEditor({ draft, request, edit, environments, environm
               <Button variant="outline" onClick={() => setReview(undefined)}>
                 取消
               </Button>
-              <Button variant={review.target.write ? 'destructive' : 'default'} onClick={() => void send(review)}>
+              <Button disabled={busy} variant={review.target.write ? 'destructive' : 'default'} onClick={() => void send(review)}>
                 确认发送
               </Button>
             </DialogFooter>

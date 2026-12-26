@@ -53,6 +53,7 @@ type Provider struct {
 }
 
 type Workspace struct {
+	FlowSites    []APIFlowSites    `json:"flowSites,omitempty"`
 	Timed        []TimedSuite      `json:"timed,omitempty"`
 	Versions     []CaseRevision    `json:"versions,omitempty"`
 	SharedSteps  []SharedStep      `json:"sharedSteps,omitempty"`
@@ -170,6 +171,7 @@ func writeJSON(path string, value any) error {
 }
 func (w *Workbench) save(next Workspace) error {
 	w.captureChanges(&next)
+	next.pruneFlowSites()
 	if err := writeJSON(w.path(), next); err != nil {
 		return fmt.Errorf("保存失败：%w", err)
 	}
@@ -290,7 +292,12 @@ func (w *Workbench) DeleteCase(id string) error {
 	}
 	prev := next.Cases[i]
 	next.Cases = slices.Delete(slices.Clone(next.Cases), i, i+1)
-	return w.commitLogin(next, prev, TestCase{}, &LoginChange{Remove: true})
+	if err := w.commitLogin(next, prev, TestCase{}, &LoginChange{Remove: true}); err != nil {
+		return err
+	}
+	// Flow inputs belong to this case. Its immutable run reports are retained.
+	_ = os.RemoveAll(filepath.Join(w.home, "api-flows", digest(prev.ID)))
+	return nil
 }
 
 func (s Workspace) provider(id string) (Provider, bool) {

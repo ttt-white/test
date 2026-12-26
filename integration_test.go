@@ -147,6 +147,9 @@ func TestRunnerIntegration(t *testing.T) {
 	if err != nil || len(runs) != 1 {
 		t.Fatal(err)
 	}
+	if capture := r.Cases[1].Capture; capture == nil || len(capture.Calls) != 1 || capture.Calls[0].Path != "/clicked" {
+		t.Fatalf("AI action missing from flow: %+v", capture)
+	}
 	if !r.Cases[1].Generated {
 		t.Fatal("missing generated script")
 	}

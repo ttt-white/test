@@ -28,7 +28,8 @@ const idleTimeout = 60 * time.Second
 // Revision 3 adds saved suites and checked run requests.
 // Revision 4 adds desktop-only HTTP cases and document import.
 // Revision 5 adds atomic desktop case imports.
-const serviceRevision = 5
+// Revision 6 adds observed call sequences and desktop-only flow launches.
+const serviceRevision = 6
 
 var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
 
@@ -147,6 +148,7 @@ type localClient struct {
 	preSuites     atomic.Bool
 	preAPI        atomic.Bool
 	preCaseImport atomic.Bool
+	preFlow       atomic.Bool
 	root, home    string
 	mu            sync.Mutex
 	client        *rpc.Client
@@ -181,6 +183,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 	c.preSuites.Store(reply.Revision < 3)
 	c.preAPI.Store(reply.Revision < 4)
 	c.preCaseImport.Store(reply.Revision < 5)
+	c.preFlow.Store(reply.Revision < 6)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -282,6 +285,12 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	if err != nil {
 		return err
 	}
+	if c.preFlow.Load() {
+		args, _ := in.(desktopArgs)
+		if op == "api.flowSites" || op == "api.flow" || op == "api.saveFlow" || args.Suite.Flow || args.APIDebug.Flow != nil || len(args.Request.Flows) > 0 {
+			return errServiceUpgrade
+		}
+	}
 	if c.preCaseImport.Load() && op == "importCases" {
 		return errServiceUpgrade
 	}
@@ -374,6 +383,8 @@ func (s *workspaceService) Call(req LocalRequest, res *LocalReply) error {
 }
 
 type desktopArgs struct {
+	FlowSites               APIFlowSites
+	Flow                    APIFlow
 	CaseBundle              CaseBundle
 	Timed                   TimedSuite
 	Enabled                 bool
@@ -407,6 +418,12 @@ type desktopArgs struct {
 func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	ctx := context.Background()
 	switch op {
+	case "api.flowSites":
+		return nil, w.saveAPIFlowSites(a.FlowSites)
+	case "api.flow":
+		return w.apiFlow(a.Flow.Ref)
+	case "api.saveFlow":
+		return w.saveAPIFlow(a.Flow)
 	case "api.document":
 		return readAPIDocument(ctx, a.ID, a.BaseID)
 	case "api.import":

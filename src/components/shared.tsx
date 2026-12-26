@@ -29,6 +29,7 @@ const labels: Record<string, string> = {
   failed: '失败',
   canceled: '已停止',
   interrupted: '已中断',
+  skipped: '已跳过',
 }
 export function Status({ status = 'idle', compact = false }: { status?: string; compact?: boolean }) {
   const Icon =
@@ -37,6 +38,7 @@ export function Status({ status = 'idle', compact = false }: { status?: string; 
         passed: CheckCircle2,
         failed: CircleAlert,
         canceled: CirclePause,
+        skipped: CircleDashed,
         running: Spinner,
         stopping: Spinner,
         pending: Clock3,

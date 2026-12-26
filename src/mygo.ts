@@ -18,6 +18,7 @@ export interface APICheck {
 }
 
 export interface APIDebugInput {
+  flow?: APIFlowLink;
   id: string;
   case: TestCase;
   environmentID: string;
@@ -29,6 +30,66 @@ export interface APIDocument {
   version: string;
   baseURL: string;
   operations: APIOperation[];
+}
+
+export interface APIFlow {
+  ref: APIFlowRef;
+  version: string;
+  steps: APIFlowStep[];
+}
+
+export interface APIFlowCapture {
+  unavailable?: boolean;
+  version: string;
+  count: number;
+  truncated: boolean;
+  calls?: ObservedCall[];
+}
+
+export interface APIFlowLink {
+  sourceStatus?: string;
+  ref: APIFlowRef;
+  position: number;
+}
+
+export interface APIFlowRef {
+  caseID: string;
+  rowID: string;
+  runID: string;
+}
+
+/**
+ * An optional per-case allowlist for applications with a separate backend.
+ * Scope belongs to the local desktop, never to imported or agent-supplied cases.
+ */
+export interface APIFlowSites {
+  caseID: string;
+  projectID: string;
+  origin: string;
+  sites: string[];
+}
+
+export interface APIFlowSource {
+  browser?: string;
+  environmentID?: string;
+  resultID?: string;
+  unavailable?: boolean;
+  ref: APIFlowRef;
+  name: string;
+  origin: string;
+  started: number;
+  environment: string;
+  status: string;
+  count: number;
+  truncated: boolean;
+  changed: boolean;
+}
+
+export interface APIFlowStep {
+  action?: string;
+  call: ObservedCall;
+  request: APIRequest;
+  disabled: boolean;
 }
 
 export interface APIImport {
@@ -147,6 +208,8 @@ export interface CaseBundle {
 }
 
 export interface CaseResult {
+  capture?: APIFlowCapture;
+  flow?: APIFlowLink;
   api?: APIStats;
   baseID?: string;
   origin?: string;
@@ -310,6 +373,7 @@ export interface LatestCase {
  * case, login flag, destination and retry snapshot again at submission.
  */
 export interface LaunchRequest {
+  flows?: APIFlowRef[];
   suiteID?: string;
   caseIDs?: string[];
   browser?: string;
@@ -338,7 +402,25 @@ export interface Model {
   family: string;
 }
 
+/**
+ * A browser observation deliberately cannot contain headers, query values,
+ * request bodies, response bodies or an independently chosen destination.
+ */
+export interface ObservedCall {
+  origin?: string;
+  method: string;
+  path: string;
+  query: string[];
+  body: boolean;
+  at: number;
+  step: number;
+  status: number;
+  elapsed: number;
+  failed: boolean;
+}
+
 export interface PreviewCase {
+  flow?: APIFlowLink;
   unknownOrigin?: boolean;
   method?: string;
   write?: boolean;
@@ -385,6 +467,8 @@ export interface Provider {
 }
 
 export interface RecentResults {
+  flows?: APIFlowSource[];
+  latestFlowID?: string;
   cases: LatestCase[];
   suites: Run[];
   latestID: string;
@@ -538,6 +622,7 @@ export interface Step {
  * changes membership. A missing ID is retained until explicitly removed.
  */
 export interface Suite {
+  flow?: boolean;
   id: string;
   name: string;
   caseIDs: string[];
@@ -601,6 +686,7 @@ export interface VideoUsage {
 }
 
 export interface Workspace {
+  flowSites?: APIFlowSites[];
   timed?: TimedSuite[];
   versions?: CaseRevision[];
   sharedSteps?: SharedStep[];
@@ -622,6 +708,7 @@ export interface Workspace {
  * media stay in the UI process. All mutable workspace state lives in service.
  */
 export const Workbench = {
+  apiFlow: bind<[APIFlowRef], APIFlow>("Workbench.APIFlow", (ref: APIFlowRef) => [ref]),
   audit: bind<[], AuditEntry[]>("Workbench.Audit", () => []),
   backupAssets: bind<[], boolean>("Workbench.BackupAssets", () => []),
   board: bind<[], TaskBoard>("Workbench.Board", () => []),
@@ -678,6 +765,8 @@ export const Workbench = {
   retryFailed: bind<[string], Run>("Workbench.RetryFailed", (id: string) => [id]),
   review: bind<[ReviewItem[], string], void>("Workbench.Review", (items: ReviewItem[], action: string) => [items, action]),
   runDetail: bind<[string], Run>("Workbench.RunDetail", (id: string) => [id]),
+  saveAPIFlow: bind<[APIFlow], APIFlow>("Workbench.SaveAPIFlow", (flow: APIFlow) => [flow]),
+  saveAPIFlowSites: bind<[APIFlowSites], void>("Workbench.SaveAPIFlowSites", (sites: APIFlowSites) => [sites]),
   saveCase: bind<[TestCase], TestCase>("Workbench.SaveCase", (c: TestCase) => [c]),
   saveCaseWithLogin: bind<[TestCase, LoginChange], TestCase>("Workbench.SaveCaseWithLogin", (c: TestCase, change: LoginChange) => [c, change]),
   saveEnvironment: bind<[SiteEnvironment], SiteEnvironment>("Workbench.SaveEnvironment", (row: SiteEnvironment) => [row]),

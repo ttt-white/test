@@ -68,9 +68,60 @@ func TestAPIWorkbenchUI(t *testing.T) {
 	if err != nil || env.ID == "" {
 		t.Fatal(err)
 	}
+	runAPIUI(t, desktop, server.URL, "requests")
+	if business.Load() != 4 {
+		t.Fatalf("expected four explicit requests, got %d", business.Load())
+	}
+}
+
+func TestAPIFlowWorkbenchUI(t *testing.T) {
+	if os.Getenv("MIDSCENE_API_UI") != "1" {
+		t.Skip("requires Playwright Chromium")
+	}
+	w := newTestApp(t)
+	w.state.Video = "off"
+	d := &Desktop{client: &localClient{direct: w}}
+	var observed, automated atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			out.Header().Set("Content-Type", "text/html;charset=utf-8")
+			fmt.Fprint(out, `<button onclick="find()">查询</button><script>async function find(){await fetch('/api/orders?page=browser-only');await fetch('/api/order',{method:'POST',body:'browser-body'});await fetch('/api/summary');document.title='done'}</script>`)
+			return
+		case "/api/orders", "/api/order", "/api/summary":
+			if r.Header.Get("Sec-Fetch-Site") != "" {
+				observed.Add(1)
+			} else {
+				n := automated.Add(1)
+				body, _ := io.ReadAll(r.Body)
+				if n == 1 && (r.URL.Path != "/api/orders" || r.URL.Query().Get("page") != "2") || n == 2 && (r.Method != "POST" || string(body) != `{"id":1}`) || n == 3 && r.URL.Path != "/api/summary" {
+					t.Error("wrong order or parameters", n, r.URL.Path)
+				}
+			}
+			out.Header().Set("Content-Type", "application/json")
+			if r.Method == "POST" {
+				out.WriteHeader(201)
+			}
+			fmt.Fprint(out, `{"code":0,"msg":"debug-only"}`)
+		default:
+			http.NotFound(out, r)
+		}
+	}))
+	defer site.Close()
+	if _, err := d.SaveCase(TestCase{Name: "订单查询与汇总", URL: site.URL + "/", ProjectID: "default", Mode: "script", Script: `await test.step('查询订单',async()=>{await page.getByRole('button').click();await expect(page).toHaveTitle('done')})`}); err != nil {
+		t.Fatal(err)
+	}
+	runAPIUI(t, d, site.URL, "flow")
+	if observed.Load() != 6 || automated.Load() != 3 {
+		t.Fatalf("browser sent %d, automated %d", observed.Load(), automated.Load())
+	}
+}
+
+func runAPIUI(t *testing.T, desktop *Desktop, origin, mode string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", "scripts/check-api-workbench.mjs", server.URL)
+	cmd := exec.CommandContext(ctx, "node", "scripts/check-api-workbench.mjs", origin, mode)
 	cmd.Stderr = os.Stderr
 	input, err := cmd.StdinPipe()
 	if err != nil {
@@ -87,7 +138,7 @@ func TestAPIWorkbenchUI(t *testing.T) {
 	var mu sync.Mutex
 	calls := bufio.NewScanner(output)
 	calls.Buffer(make([]byte, 64<<10), 32<<20)
-	allowed := strings.Fields("Board Environment InitializeLimit Library HistoryPage RecentResults RunDetail CaseVersions PreviewAPIDocument ImportAPICases SaveCase ManageAPISecret PreviewAPIRequest SendAPIRequest CancelAPIRequest PreviewRun StartRun StopRun SaveSuite Diagnose Insights Search")
+	allowed := strings.Fields("Board Environment InitializeLimit Library HistoryPage RecentResults RunDetail APIFlow SaveAPIFlow SaveAPIFlowSites CaseVersions PreviewAPIDocument ImportAPICases SaveCase ManageAPISecret PreviewAPIRequest SendAPIRequest CancelAPIRequest PreviewRun StartRun StopRun SaveSuite Diagnose Insights Search")
 	for calls.Scan() {
 		var call struct {
 			ID   int
@@ -130,8 +181,5 @@ func TestAPIWorkbenchUI(t *testing.T) {
 	_ = input.Close()
 	if err = cmd.Wait(); err != nil {
 		t.Fatal(err, calls.Err())
-	}
-	if business.Load() != 4 {
-		t.Fatalf("expected four explicit requests, got %d", business.Load())
 	}
 }

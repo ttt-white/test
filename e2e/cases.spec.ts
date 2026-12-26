@@ -15,6 +15,7 @@ import { runYamlSteps } from './yaml'
 
 const dir = process.env.WB_DIR!
 type Case = {
+  sites?: string[]
   id: string
   hasLogin?: boolean
   data?: string
@@ -60,7 +61,7 @@ async function runCase(page: Page, index: number, row: Case, execute: () => Prom
   const socket = process.env.WB_LOGIN_SOCKET
   let capture = !row.hasLogin
   let save: (() => void) | undefined
-  const observe = () => process.env.WB_API_FLOW === '1' ? observeCalls(page, row.url, dir, index) : undefined
+  const observe = () => (process.env.WB_API_FLOW === '1' ? observeCalls(page, row.url, dir, index, row.sites) : undefined)
   let finishFlow = capture ? observe() : undefined
   // Start manual recording after login, or before opening the page for other
   // cases in mixed batches. Never record the protected navigation on failure.

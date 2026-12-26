@@ -78,6 +78,8 @@ func summaryReport(r Run) ([]byte, error) {
 			counts["失败"]++
 			kind, _ := classify(c, r.Error)
 			failures[kind]++
+		case "skipped":
+			counts["已跳过"]++
 		default:
 			counts["未完成"]++
 		}

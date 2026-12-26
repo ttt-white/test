@@ -4,22 +4,9 @@ import { csvRows, testRows, rowCount, editableRows } from '@/lib/data'
 import { caseSection } from '@/lib/projects'
 import { Workbench } from '@/mygo'
 import type { CaseRevision, SharedStep, TestCase, Workspace } from '@/mygo'
-import {
-  Network,
-  ListOrdered,
-  CircleDot,
-  Braces,
-  Check,
-  FileInput,
-  History,
-  LibraryBig,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-react'
+import { ListOrdered, CircleDot, Braces, Check, FileInput, History, LibraryBig, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FlowEditor } from './FlowEditor'
-import { ResponseCheckEditor } from './ResponseCheck'
 import { Confirm, IconButton, Message, Picker } from './shared'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
@@ -251,7 +238,7 @@ function Versions({ draft, edit, close, copyVersion }: ToolProps) {
     let stale = false
     void versionList(draft.id)
       .then((rows) => {
-        if (!stale) setItems(rows)
+        if (!stale) setItems(draft.mode === 'api' ? rows : rows.filter((row) => row.case.mode !== 'api'))
       })
       .catch((e) => {
         if (!stale) setError(errorText(e))
@@ -259,11 +246,11 @@ function Versions({ draft, edit, close, copyVersion }: ToolProps) {
     return () => {
       stale = true
     }
-  }, [draft.id])
+  }, [draft.id, draft.mode])
   const prior = items?.[Number(selected)]?.case
   // Before the editors were separated, one ID could have both kinds of revision.
   const otherSection = prior && caseSection(prior) !== caseSection(draft)
-  const destination = prior?.mode === 'api' ? '接口测试' : '测试用例'
+  const destination = prior?.mode === 'api' ? '接口测试' : '端到端测试'
   const changed = fields.filter(([k]) => prior && versionText(prior, k) !== versionText(draft, k))
   return (
     <>
@@ -472,12 +459,6 @@ export function CaseTools(props: Props) {
           可视化步骤
         </Button>
       )}
-      {draft.mode === 'script' && !props.ego && (
-        <Button size="xs" variant="ghost" disabled={busy} onClick={() => setView('response')}>
-          <Network />
-          联合验证
-        </Button>
-      )}
       {draft.mode !== 'api' && (
         <Button size="xs" variant="ghost" disabled={busy} onClick={() => setView('shared')}>
           <LibraryBig />
@@ -508,9 +489,7 @@ export function CaseTools(props: Props) {
           }}
         >
           <DialogContent className="preset-dialog asset-dialog">
-            {view === 'response' ? (
-              <ResponseCheckEditor {...toolProps} />
-            ) : view === 'flow' ? (
+            {view === 'flow' ? (
               <FlowEditor {...toolProps} />
             ) : view === 'record' ? (
               <Recorder {...toolProps} />

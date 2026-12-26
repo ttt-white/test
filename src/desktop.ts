@@ -183,7 +183,7 @@ export const defaultEnv = {
 }
 
 export function browserLabel(run: Run, compact = false) {
-  if (run.browser === 'api') return '接口测试'
+  if (run.browser === 'api') return run.cases[0]?.flow ? '接口动线' : '接口测试'
   return run.browser === 'ego' ? 'ego lite' : run.headless ? (compact ? '无头' : '无头 1920 × 1080') : '可视化'
 }
 export function runLabel(run: Run) {
@@ -247,6 +247,7 @@ export async function previewRun(request: LaunchRequest): Promise<RunPreview> {
   if (desktop) return Workbench.previewRun(request)
   const data = await library()
   const suite = data.suites?.find((s) => s.id === request.suiteID)
+  if (suite?.flow || request.flows?.length) throw Error('请在桌面端生成并预览调用动线')
   const env = data.environments?.find((e) => e.id === (request.environmentID || suite?.environmentID))
   const unmapped = new Set<string>()
   const cases = (suite?.caseIDs ?? request.caseIDs ?? []).flatMap((id) => {

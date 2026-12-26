@@ -219,6 +219,16 @@ type executionRow struct {
 	ID, Version string
 }
 
+func dataRowID(id string, values dataRecord, seen map[string]int) string {
+	hash := digest(values)[:20]
+	seen[hash]++
+	id += "~" + hash
+	if seen[hash] > 1 {
+		id += fmt.Sprintf("-%d", seen[hash])
+	}
+	return id
+}
+
 func (s Workspace) expandRows(cases []TestCase, opts launchOptions) ([]executionRow, error) {
 	var out []executionRow
 	for _, saved := range cases {
@@ -241,12 +251,7 @@ func (s Workspace) expandRows(cases []TestCase, opts launchOptions) ([]execution
 		}
 		seen := map[string]int{}
 		for i, values := range records {
-			hash := digest(values)[:20]
-			seen[hash]++
-			id := c.ID + "~" + hash
-			if seen[hash] > 1 {
-				id += fmt.Sprintf("-%d", seen[hash])
-			}
+			id := dataRowID(c.ID, values, seen)
 			if opts.ParentID != "" {
 				if _, ok := opts.RetryCases[id]; !ok {
 					continue

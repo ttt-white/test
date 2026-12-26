@@ -339,7 +339,8 @@ func TestLoginScriptIntegration(t *testing.T) {
 			t.Error("unexpected URL query")
 		}
 		fmt.Fprint(rw, `<form><input name="username"><input type="password" name="password"><button>Sign in</button></form>
-  <script>document.querySelector('form').onsubmit = e=>{
+  <script>fetch('/before-form');document.querySelector('form').onsubmit = e=>{
+    fetch('/during-form')
     e.preventDefault();const value = e.target.elements.password.value
     if(location.pathname === '/echo') {document.body.innerText=value; return}
     document.body.innerHTML='<main>Signed in</main>'
@@ -348,7 +349,8 @@ func TestLoginScriptIntegration(t *testing.T) {
 	defer srv.Close()
 	var ids []string
 	for _, path := range []string{"/echo", "/missing", "/spa"} {
-		row := TestCase{Name: path, Mode: "script", URL: srv.URL + path, Script: `await expect(page.locator('main')).toHaveText('Signed in')`}
+		row := TestCase{Name: path, Mode: "script", URL: srv.URL + path, Script: `await expect(page.locator('main')).toHaveText('Signed in')
+await page.evaluate(()=>fetch('/after-form').then(r=>r.status))`}
 		c, err := w.SaveCaseWithLogin(row, changeFor(row.URL))
 		if err != nil {
 			t.Fatal(err)
@@ -368,6 +370,14 @@ func TestLoginScriptIntegration(t *testing.T) {
 		if cases[i].Status != "failed" || cases[i].Screenshot || cases[i].Video != "" || !strings.Contains(cases[i].Error, want) {
 			t.Fatalf("case %d failed to protect login", i)
 		}
+	}
+	for i := 0; i < 2; i++ {
+		if c := cases[i].Capture; c == nil || !c.Unavailable || len(c.Calls) > 0 {
+			t.Errorf("unexpected capture during failed login %d: %+v", i, c)
+		}
+	}
+	if c := cases[2].Capture; c == nil || len(c.Calls) != 1 || c.Calls[0].Path != "/after-form" {
+		t.Fatalf("SPA should capture only the post-login call: %+v", c)
 	}
 	if cases[2].Status != "passed" || !cases[2].Screenshot || cases[2].Video == "" {
 		t.Fatalf("SPA login: %s", cases[2].Error)

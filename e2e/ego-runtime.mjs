@@ -25,9 +25,9 @@ const refOperations = new Set([
 
 // The video and call observers share ego's single event queue. Consume each
 // event once, in the assigned task space only. No event payload is forwarded.
-async function observeNetwork(page, url) {
+async function observeNetwork(page, url, sites) {
   const { flowCollector } = await import('./api-flow.ts')
-  const flow = flowCollector(url)
+  const flow = flowCollector(url, sites)
   await page.cdp('Network.enable', { maxPostDataSize: 0 })
   let offset
   function consume(method, params) {
@@ -112,11 +112,15 @@ async function capture(page, send, observe) {
       await page.cdp('Page.stopScreencast')
     }
   }
-  return { page: guarded, stop, async flush() {
-    await pending
-    if (!polling) await drain()
-    else await pending
-  } }
+  return {
+    page: guarded,
+    stop,
+    async flush() {
+      await pending
+      if (!polling) await drain()
+      else await pending
+    },
+  }
 }
 
 async function perform(page, op, args) {
@@ -224,7 +228,7 @@ export async function serve(page, socketPath, parallel) {
         }
         if (op === 'watchCalls') {
           await page.events()
-          network = await observeNetwork(page, args.url)
+          network = await observeNetwork(page, args.url, args.sites)
           send({ id, result: true })
           continue
         }

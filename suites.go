@@ -13,6 +13,7 @@ import (
 // A suite is an ordered list of references. Moving or editing a case never
 // changes membership. A missing ID is retained until explicitly removed.
 type Suite struct {
+	Flow          bool     `json:"flow,omitempty"`
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
 	CaseIDs       []string `json:"caseIDs"`
@@ -73,6 +74,9 @@ func (w *Workbench) saveSuite(row Suite) (Suite, error) {
 		if !ok {
 			return Suite{}, fmt.Errorf("用例 %s 已失效，请移除后保存", id)
 		}
+		if row.Flow && c.Mode == "api" {
+			return Suite{}, errors.New("动线套件只能添加端到端来源用例")
+		}
 		if i > 0 && (c.Mode == "api") != apiOnly {
 			return Suite{}, mixedCasesError
 		}
@@ -82,7 +86,7 @@ func (w *Workbench) saveSuite(row Suite) (Suite, error) {
 		}
 		seen[id] = true
 	}
-	if apiOnly {
+	if apiOnly || row.Flow {
 		row.Browser = "api"
 	} else if !validBrowser(row.Browser) {
 		return Suite{}, errors.New("请检查套件浏览器")
@@ -203,10 +207,11 @@ func replaceOrigin(raw, target string) (string, error) {
 // LaunchRequest can only select saved content. The backend resolves every
 // case, login flag, destination and retry snapshot again at submission.
 type LaunchRequest struct {
-	SuiteID string   `json:"suiteID,omitempty"`
-	CaseIDs []string `json:"caseIDs,omitempty"`
-	Browser string   `json:"browser,omitempty"`
-	Workers int      `json:"workers,omitempty"`
+	Flows   []APIFlowRef `json:"flows,omitempty"`
+	SuiteID string       `json:"suiteID,omitempty"`
+	CaseIDs []string     `json:"caseIDs,omitempty"`
+	Browser string       `json:"browser,omitempty"`
+	Workers int          `json:"workers,omitempty"`
 	// Empty uses the suite default. "original" explicitly opts out of mapping.
 	EnvironmentID string   `json:"environmentID,omitempty"`
 	KeepOrigins   []string `json:"keepOrigins,omitempty"`
@@ -214,20 +219,21 @@ type LaunchRequest struct {
 	PreviewKey    string   `json:"previewKey,omitempty"`
 }
 type PreviewCase struct {
-	UnknownOrigin bool   `json:"unknownOrigin,omitempty"`
-	Method        string `json:"method,omitempty"`
-	Write         bool   `json:"write,omitempty"`
-	BaseID        string `json:"baseID,omitempty"`
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Mode          string `json:"mode"`
-	URL           string `json:"url"`
-	Source        string `json:"source"`
-	Version       string `json:"version"`
-	Login         bool   `json:"login"`
-	UsesAI        bool   `json:"usesAI"`
-	Changed       bool   `json:"changed"`
-	Issue         string `json:"issue,omitempty"`
+	Flow          *APIFlowLink `json:"flow,omitempty"`
+	UnknownOrigin bool         `json:"unknownOrigin,omitempty"`
+	Method        string       `json:"method,omitempty"`
+	Write         bool         `json:"write,omitempty"`
+	BaseID        string       `json:"baseID,omitempty"`
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	Mode          string       `json:"mode"`
+	URL           string       `json:"url"`
+	Source        string       `json:"source"`
+	Version       string       `json:"version"`
+	Login         bool         `json:"login"`
+	UsesAI        bool         `json:"usesAI"`
+	Changed       bool         `json:"changed"`
+	Issue         string       `json:"issue,omitempty"`
 }
 type RunPreview struct {
 	ModelIssue    string        `json:"modelIssue,omitempty"`
@@ -245,7 +251,10 @@ type RunPreview struct {
 }
 
 func (w *Workbench) requestOptions(in LaunchRequest) (launchOptions, error) {
-	o := launchOptions{Source: "desktop", IDs: in.CaseIDs, Browser: in.Browser, Workers: in.Workers, SuiteID: in.SuiteID, EnvironmentID: in.EnvironmentID, KeepOrigins: in.KeepOrigins, PreviewKey: in.PreviewKey}
+	if len(in.Flows) > 0 && (in.SuiteID != "" || in.RetryID != "" || len(in.CaseIDs) > 0) {
+		return launchOptions{}, errors.New("请单独选择调用动线运行")
+	}
+	o := launchOptions{Source: "desktop", FlowRefs: in.Flows, IDs: in.CaseIDs, Browser: in.Browser, Workers: in.Workers, SuiteID: in.SuiteID, EnvironmentID: in.EnvironmentID, KeepOrigins: in.KeepOrigins, PreviewKey: in.PreviewKey}
 	if in.RetryID != "" {
 		if in.SuiteID != "" || in.EnvironmentID != "" {
 			return o, errors.New("重跑沿用原环境")
@@ -296,7 +305,17 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 			return plan, err
 		}
 		p.Suite = suite.Name
-		opts.IDs = suite.CaseIDs
+		if suite.Flow {
+			if opts.Source != "desktop" || len(opts.FlowRefs) != 0 || len(opts.IDs) != 0 {
+				return plan, errors.New("动线套件仅可在桌面端单独运行")
+			}
+			opts.FlowRefs, err = w.suiteFlows(s, suite)
+			if err != nil {
+				return plan, err
+			}
+		} else {
+			opts.IDs = suite.CaseIDs
+		}
 		if opts.Browser == "" {
 			opts.Browser = suite.Browser
 		}
@@ -323,6 +342,14 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 	}
 	if opts.Workers < 1 {
 		return plan, errors.New("并发数应为正整数")
+	}
+	var links map[string]*APIFlowLink
+	if len(opts.FlowRefs) > 0 {
+		var err error
+		links, err = w.planFlows(s, opts)
+		if err != nil {
+			return plan, err
+		}
 	}
 	library := s.Cases
 	if opts.Files != nil {
@@ -384,7 +411,7 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 	p.Workers = min(opts.Workers, len(rows), s.Agent.limit())
 	for i, c := range rows {
 		src := loginSite(c.URL)
-		pc := PreviewCase{ID: expanded[i].ID, Name: c.Name, URL: c.URL, Mode: c.Mode, Login: c.HasLogin, Source: src, Version: expanded[i].Version, UsesAI: reqs[c.ID].model}
+		pc := PreviewCase{Flow: links[c.ID], ID: expanded[i].ID, Name: c.Name, URL: c.URL, Mode: c.Mode, Login: c.HasLogin, Source: src, Version: expanded[i].Version, UsesAI: reqs[c.ID].model}
 		if pc.ID != c.ID {
 			pc.BaseID = c.ID
 		}

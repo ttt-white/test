@@ -24,7 +24,7 @@ export function responseCheckCode(form: ResponseCheck) {
   // Encode user input as string literals. Keep response values out of assertion errors.
   const literal = JSON.stringify
   return [
-    "await test.step('验证网页与接口响应一致', async () => {",
+    "await test.step('验证页面显示结果', async () => {",
     '  const site = new URL(page.url()).origin',
     '  const [response] = await Promise.all([',
     '    page.waitForResponse(r => {',

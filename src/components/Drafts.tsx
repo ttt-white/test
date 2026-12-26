@@ -141,7 +141,7 @@ export default function Drafts({
     if (!d || pending) return
     const list = action === 'save' ? [d] : targets
     if (action === 'accept' && dirtyID && list.some((item) => item.case.id === dirtyID)) {
-      onError('测试用例页还有未保存的更改，请先处理该用例')
+      onError('「端到端测试」还有未保存的更改，请先处理该用例')
       return
     }
     setPending(true)
