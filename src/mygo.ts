@@ -16,6 +16,7 @@ export interface CaseResult {
   mode: string;
   generated: boolean;
   video: string;
+  videoStarted: number;
 }
 
 export interface Check {
@@ -68,6 +69,7 @@ export interface Provider {
 }
 
 export interface Run {
+  browser: string;
   workers: number;
   id: string;
   started: number;
@@ -95,6 +97,7 @@ export interface TestCase {
   expected: string;
   mode: string;
   script: string;
+  egoScript: string;
   yaml: string;
 }
 
@@ -131,6 +134,6 @@ export const Workbench = {
   saveProvider: bind<[Provider, string], Provider>("Workbench.SaveProvider", (p: Provider, key: string) => [p, key]),
   screenshot: bind<[string, number], string>("Workbench.Screenshot", (id: string, index: number) => [id, index]),
   selectModel: bind<[string], void>("Workbench.SelectModel", (ref: string) => [ref]),
-  start: bind<[string[], boolean, boolean, number], Run>("Workbench.Start", (ids: string[], headless: boolean, smoke: boolean, workers: number) => [ids, headless, smoke, workers]),
+  start: bind<[string[], string, boolean, number], Run>("Workbench.Start", (ids: string[], browser: string, smoke: boolean, workers: number) => [ids, browser, smoke, workers]),
   stop: bind<[], void>("Workbench.Stop", () => []),
 } as const;

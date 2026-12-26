@@ -21,19 +21,21 @@ type Step struct {
 	Text string `json:"text"`
 }
 type CaseResult struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Started    int64  `json:"started"`
-	Duration   int64  `json:"duration"`
-	Steps      []Step `json:"steps"`
-	Error      string `json:"error"`
-	Screenshot bool   `json:"screenshot"`
-	Mode       string `json:"mode"`
-	Generated  bool   `json:"generated"`
-	Video      string `json:"video"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Started      int64  `json:"started"`
+	Duration     int64  `json:"duration"`
+	Steps        []Step `json:"steps"`
+	Error        string `json:"error"`
+	Screenshot   bool   `json:"screenshot"`
+	Mode         string `json:"mode"`
+	Generated    bool   `json:"generated"`
+	Video        string `json:"video"`
+	VideoStarted int64  `json:"videoStarted"`
 }
 type Run struct {
+	Browser  string       `json:"browser"`
 	Workers  int          `json:"workers"`
 	ID       string       `json:"id"`
 	Started  int64        `json:"started"`
@@ -64,11 +66,12 @@ type task struct {
 }
 
 type event struct {
-	Index    int    `json:"index"`
-	Type     string `json:"type"`
-	Text     string `json:"text"`
-	Status   string `json:"status"`
-	Duration int64  `json:"duration"`
+	Index        int    `json:"index"`
+	Type         string `json:"type"`
+	Text         string `json:"text"`
+	Status       string `json:"status"`
+	Duration     int64  `json:"duration"`
+	VideoStarted int64  `json:"videoStarted"`
 }
 
 func (w *Workbench) Current() *Run {
@@ -101,8 +104,8 @@ func (w *Workbench) shutdown() {
 		<-t.done
 	}
 }
-func (w *Workbench) Start(ids []string, headless, smoke bool, workers int) (Run, error) {
-	t, err := w.launch(ids, headless, smoke, workers, "", nil)
+func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int) (Run, error) {
+	t, err := w.launch(ids, browser, smoke, workers, "", nil)
 	if err != nil {
 		return Run{}, err
 	}
@@ -136,11 +139,27 @@ func pickCases(library []TestCase, ids []string, smoke bool) ([]TestCase, error)
 	}
 	return cases, nil
 }
-func (w *Workbench) launch(ids []string, headless, smoke bool, workers int, ref string, logLine func(string)) (*task, error) {
+func (w *Workbench) launch(ids []string, browser string, smoke bool, workers int, ref string, logLine func(string)) (*task, error) {
 	state := w.Library()
 	cases, err := pickCases(state.Cases, ids, smoke)
 	if err != nil {
 		return nil, err
+	}
+	if browser != "headed" && browser != "headless" && browser != "ego" {
+		return nil, errors.New("请使用可视化、无头或 ego lite 浏览器模式")
+	}
+	if browser == "ego" && egoBinary() == "" {
+		return nil, errors.New("未找到 ego-browser，请安装 ego lite 并启用 CLI 后重试")
+	}
+	for _, c := range cases {
+		if c.Mode == "script" {
+			if browser == "ego" && strings.TrimSpace(c.EgoScript) == "" {
+				return nil, fmt.Errorf("%s 缺少 ego lite 脚本，请填写后再运行，或切回 Playwright 浏览器", c.Name)
+			}
+			if browser != "ego" && strings.TrimSpace(c.Script) == "" {
+				return nil, fmt.Errorf("%s 缺少 Playwright 脚本，请填写后再运行，或选择 ego lite", c.Name)
+			}
+		}
 	}
 	if workers < 1 || workers > 4 {
 		return nil, errors.New("并发数应为 1 到 4 之间的整数")
@@ -168,7 +187,7 @@ func (w *Workbench) launch(ids []string, headless, smoke bool, workers int, ref 
 	if w.active != nil {
 		return nil, errors.New("已有任务正在执行")
 	}
-	r := Run{Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: headless, Smoke: smoke}
+	r := Run{Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
 	for _, c := range cases {
 		r.Cases = append(r.Cases, CaseResult{ID: c.ID, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
 	}
@@ -183,7 +202,7 @@ func (w *Workbench) launch(ids []string, headless, smoke bool, workers int, ref 
 	t := &task{run: r, cancel: cancel, done: make(chan struct{}), dir: dir}
 	w.active = t
 	go func() {
-		err := w.execute(ctx, t, model, logLine)
+		err := w.runBatch(ctx, t, model, logLine)
 		// Prepare derived files before taking the state lock. The UI can still
 		// read the latest progress while the merged report is being indexed.
 		replay := collectReplay(t.dir)
@@ -208,8 +227,29 @@ func (w *Workbench) launch(ids []string, headless, smoke bool, workers int, ref 
 	return t, nil
 }
 
-func (w *Workbench) execute(ctx context.Context, t *task, model connection, logLine func(string)) error {
+func (w *Workbench) runBatch(ctx context.Context, t *task, model connection, logLine func(string)) (err error) {
 	defer os.Remove(filepath.Join(t.dir, "input.json"))
+	var extraEnv []string
+	if t.run.Browser == "ego" {
+		space := egoSpace{binary: egoBinary(), name: "Midscene · " + t.run.ID}
+		// Keep cleanup in the parent so worker crashes and Stop still release our pages.
+		defer func() {
+			if cleanupErr := space.finish(); cleanupErr != nil {
+				w.runMu.Lock()
+				t.run.Error = strings.TrimSpace(t.run.Error + " " + cleanupErr.Error())
+				w.runMu.Unlock()
+			}
+		}()
+		extraEnv, err = space.create(ctx, t.run.Workers)
+		if err != nil {
+			return err
+		}
+		extraEnv = append(extraEnv, egoRecordingEnv(ctx, t.run.Workers)...)
+	}
+	return w.execute(ctx, t, model, extraEnv, logLine)
+}
+
+func (w *Workbench) execute(ctx context.Context, t *task, model connection, extraEnv []string, logLine func(string)) error {
 	deadline, cancel := context.WithTimeout(ctx, time.Duration(len(t.run.Cases))*210*time.Second+45*time.Second)
 	defer cancel()
 	cfg := filepath.Join(w.root, "e2e", "playwright.config.ts")
@@ -221,6 +261,12 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, logL
 	cmd.Dir = w.root
 	useSDK := slices.ContainsFunc(t.run.Cases, func(c CaseResult) bool { return c.Mode == "ai" || c.Mode == "yaml" })
 	cmd.Env = append(model.env(), "WB_DIR="+t.dir, fmt.Sprintf("WB_WORKERS=%d", t.run.Workers), fmt.Sprintf("WB_AI=%t", useSDK), fmt.Sprintf("WB_HEADLESS=%t", t.run.Headless), fmt.Sprintf("WB_SMOKE=%t", t.run.Smoke), "MIDSCENE_RUN_DIR="+filepath.Join(t.dir, "midscene"))
+	cmd.Env = append(cmd.Env, extraEnv...)
+	// Forward only the explicitly supported planning override. Provider settings
+	// and debug flags remain isolated, and non-model batches do not need it.
+	if value, ok := os.LookupEnv("MIDSCENE_REPLANNING_CYCLE_LIMIT"); ok && model.Name != "" {
+		cmd.Env = append(cmd.Env, "MIDSCENE_REPLANNING_CYCLE_LIMIT="+value)
+	}
 	// The reporter has its own pipe. Do not forward SDK diagnostics or arbitrary
 	// browser output to persisted history, the WebView or the CLI.
 	reader, writer, err := os.Pipe()
@@ -286,7 +332,13 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, logL
 
 func (t *task) apply(e event) string {
 	if e.Type == "error" {
-		t.run.Error = e.Text
+		// Playwright can emit a second "No tests found" after a configuration
+		// error during discovery. Keep the original diagnostic in the report.
+		if t.run.Error == "" {
+			t.run.Error = e.Text
+		} else if strings.Contains(e.Text, "No tests found") || t.run.Error == e.Text {
+			return ""
+		}
 		return e.Text
 	}
 	if e.Index < 0 || e.Index >= len(t.run.Cases) {
@@ -303,6 +355,7 @@ func (t *task) apply(e event) string {
 		r.Steps = append(r.Steps, Step{At: now, Text: e.Text})
 	case "end":
 		r.Duration = e.Duration
+		r.VideoStarted = e.VideoStarted
 		r.Status = e.Status
 		r.Error = e.Text
 		r.Screenshot = fileExists(filepath.Join(t.dir, shotName(e.Index)))

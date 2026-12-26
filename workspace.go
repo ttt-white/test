@@ -21,14 +21,15 @@ import (
 var examples []byte
 
 type TestCase struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	URL      string `json:"url"`
-	Steps    string `json:"steps"`
-	Expected string `json:"expected"`
-	Mode     string `json:"mode"`
-	Script   string `json:"script"`
-	YAML     string `json:"yaml"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	Steps     string `json:"steps"`
+	Expected  string `json:"expected"`
+	Mode      string `json:"mode"`
+	Script    string `json:"script"`
+	EgoScript string `json:"egoScript"`
+	YAML      string `json:"yaml"`
 }
 
 type Model struct {
@@ -84,6 +85,18 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 		err = json.Unmarshal(examples, &w.state.Cases)
 	case err == nil:
 		err = json.Unmarshal(data, &w.state)
+		// Migrate untouched examples from libraries saved before the native ego editor.
+		var defaults []TestCase
+		if err == nil {
+			err = json.Unmarshal(examples, &defaults)
+		}
+		for i, row := range w.state.Cases {
+			for _, example := range defaults {
+				if row.ID == example.ID && row.URL == example.URL && row.EgoScript == "" && row.Script == example.Script {
+					w.state.Cases[i].EgoScript = example.EgoScript
+				}
+			}
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("无法读取工作台数据 %s，请检查原文件：%w", w.path(), err)
@@ -156,8 +169,8 @@ func (c *TestCase) validate() error {
 		return errors.New("请选择 AI、Playwright 或 YAML 模式")
 	}
 	if c.Mode == "script" {
-		if c.Name == "" || strings.TrimSpace(c.Script) == "" {
-			return errors.New("请填写用例名称和 Playwright 脚本")
+		if c.Name == "" || (strings.TrimSpace(c.Script) == "" && strings.TrimSpace(c.EgoScript) == "") {
+			return errors.New("请填写用例名称和浏览器脚本")
 		}
 		return httpURL(c.URL)
 	}

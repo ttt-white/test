@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -25,19 +26,45 @@ func videoName(index int, extension string) string {
 	return fmt.Sprintf("case-%d.%s", index, extension)
 }
 
-// Keep the Playwright WebM if the local FFmpeg cannot produce an MP4 for WebKit.
-func prepareVideos(ctx context.Context, dir string, count int) []string {
-	enc, _ := exec.LookPath("ffmpeg")
-	if enc == "" {
-		for _, p := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {
-			if _, err := os.Stat(p); err == nil {
-				enc = p
-				break
-			}
+func ffmpegBinary() string {
+	for _, path := range []string{"ffmpeg", "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {
+		if bin, err := exec.LookPath(path); err == nil {
+			return bin
 		}
 	}
+	return ""
+}
+
+// Probe once per parallel batch. A synthetic black frame also detects builds
+// that list VideoToolbox but cannot start a hardware session on this Mac.
+func egoRecordingEnv(ctx context.Context, workers int) []string {
+	enc := ffmpegBinary()
+	if enc == "" {
+		return nil
+	}
+	env := []string{"WB_EGO_FFMPEG=" + enc}
+	if workers < 2 || runtime.GOOS != "darwin" {
+		return env
+	}
+	limit, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(limit, enc, "-nostdin", "-v", "error", "-filter_threads", "1", "-f", "lavfi", "-i", "color=c=black:size=1920x1080:rate=30", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", "6M", "-f", "null", "-")
+	cmd.Env = connection{}.env()
+	if cmd.Run() == nil {
+		env = append(env, "WB_EGO_VIDEOTOOLBOX=1")
+	}
+	return env
+}
+
+// Keep the Playwright WebM if the local FFmpeg cannot produce an MP4 for WebKit.
+func prepareVideos(ctx context.Context, dir string, count int) []string {
+	enc := ffmpegBinary()
 	formats := make([]string, count)
 	for i := range count {
+		if fileExists(filepath.Join(dir, videoName(i, "mp4"))) {
+			formats[i] = "mp4"
+			continue
+		}
 		src := filepath.Join(dir, videoName(i, "webm"))
 		if !fileExists(src) {
 			continue

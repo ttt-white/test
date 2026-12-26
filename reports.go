@@ -104,10 +104,10 @@ var report = template.Must(template.New("report").Funcs(template.FuncMap{
 }).Parse(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Midscene · 测试报告</title>
 <style>body{font:15px/1.65 system-ui,sans-serif;background:#f6f7fa;color:#192031;max-width:880px;margin:48px auto;padding:0 18px;overflow-wrap:anywhere}article{background:white;border:1px solid #e0e4ee;padding:18px 26px;border-radius:16px;margin:18px 0}h2{margin:0;font-size:18px}a{color:#5444db}time,small{font-size:13px;color:#707589}p{margin:6px 0}.passed{color:#058558}.failed{color:#b52f44}img{max-width:100%;border:1px solid #eee;border-radius:9px}summary{cursor:pointer;margin:12px 0}</style>
 <main><small>MIDSCENE　/　{{time .Started}}</small><h1>{{if .Smoke}}浏览器自检{{else}}浏览器自动化测试{{end}} · <span class="{{.Status}}">{{status .Status}}</span></h1>
-<p>{{if .Model}}{{.Model}}{{else}}Playwright · 无模型调用{{end}}　/　{{if .Headless}}无头 1920 × 1080{{else}}可视化窗口{{end}}　/　{{seconds .Duration}}{{if gt .Workers 1}}　/　并行 {{.Workers}} 条{{end}}</p>
+<p>{{if .Model}}{{.Model}}{{else}}无模型调用{{end}}　/　{{if eq .Browser "ego"}}ego lite{{else if .Headless}}无头 1920 × 1080{{else}}可视化窗口{{end}}　/　{{seconds .Duration}}{{if gt .Workers 1}}　/　并行 {{.Workers}} 条{{end}}</p>
 {{if .Replay}}<a href="midscene.html">打开 Midscene 详细回放 →</a>{{end}}
 {{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
-{{range $i,$case:=.Cases}}<article><h2>{{.Name}} {{if eq .Mode "script"}}· Playwright 脚本{{else if eq .Mode "yaml"}}· YAML{{end}}　<span class="{{.Status}}">{{status .Status}}</span>　<small>{{seconds .Duration}}</small></h2>
+{{range $i,$case:=.Cases}}<article><h2>{{.Name}} {{if eq .Mode "script"}}· {{if eq $.Browser "ego"}}ego lite{{else}}Playwright{{end}} 脚本{{else if eq .Mode "yaml"}}· YAML{{end}}　<span class="{{.Status}}">{{status .Status}}</span>　<small>{{seconds .Duration}}</small></h2>
 {{range .Steps}}<p><time>{{time .At}}</time>　{{.Text}}</p>{{end}}{{if .Error}}<p class="failed">{{.Error}}</p>{{end}}
 {{if .Video}}<details><summary>连续录屏</summary><video controls playsinline preload="metadata" style="width:100%" src="{{video $i .Video}}"></video></details>{{end}}
 {{if .Screenshot}}<details><summary>页面截图</summary><a href="{{shot $i}}"><img src="{{shot $i}}" alt="{{.Name}} 页面截图"></a></details>{{end}}</article>{{end}}</main></html>`))

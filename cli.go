@@ -10,17 +10,34 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 )
 
 func (w *Workbench) cli(args []string) error {
 	flags := flag.NewFlagSet("pnpm e2e", flag.ContinueOnError)
-	workers := flags.Int("workers", 1, "同时执行的用例数（1 至 4，1 为顺序运行）")
+	var workers int
+	flags.Func("workers", "同时执行的用例数（1 至 4，Chromium 默认 1，ego lite 默认 4）", func(value string) error {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > 4 {
+			return errors.New("并发数应为 1 到 4 之间的整数")
+		}
+		workers = n
+		return nil
+	})
+	browser := flags.String("browser", "chromium", "浏览器引擎 chromium 或 ego（ego lite 使用当前配置，仅可视化）")
 	headless := flags.Bool("headless", false, "使用 1920×1080 无头模式")
 	smoke := flags.Bool("smoke", false, "仅运行无需密钥的本地浏览器自检")
 	mode := flags.String("mode", "", "本次强制使用 ai、script 或 yaml 执行，不更改已保存的用例")
-	yamlFile := flags.String("yaml", "", "直接执行本地 Midscene YAML 文件，不写入用例库")
+	var yamlFiles []string
+	flags.Func("yaml", "直接执行本地 Midscene YAML 文件，可重复传入并搭配 --workers，不写入用例库", func(path string) error {
+		if strings.TrimSpace(path) == "" {
+			return errors.New("请提供 YAML 文件路径")
+		}
+		yamlFiles = append(yamlFiles, path)
+		return nil
+	})
 	target := flags.String("url", "", "YAML 未提供 web.url 时使用的目标网址")
 	model := flags.String("model", "", "本次使用 env、模型 ID 或 供应商ID:模型ID")
 	check := flags.Bool("check-model", false, "仅调用模型检测连通、视觉和定位能力，可能产生费用")
@@ -41,19 +58,38 @@ func (w *Workbench) cli(args []string) error {
 	if flags.NArg() != 0 {
 		return errors.New("参数无效，请运行 pnpm e2e --help")
 	}
-	if *yamlFile != "" {
+	browserMode := "headed"
+	switch *browser {
+	case "chromium":
+		if *headless {
+			browserMode = "headless"
+		}
+	case "ego", "ego-lite":
+		if *headless {
+			return errors.New("ego lite 仅支持可视化，请去掉 --headless 或改用 Chromium")
+		}
+		browserMode = "ego"
+	default:
+		return errors.New("--browser 仅支持 chromium 或 ego")
+	}
+	if len(yamlFiles) > 0 {
 		if *smoke || *list || *check || len(ids) > 0 || (*mode != "" && *mode != "yaml") {
-			return errors.New("--yaml 仅可与 --url、--headless、--model 或 --mode yaml 搭配")
+			return errors.New("--yaml 仅可与 --url、--browser、--headless、--model、--workers 或 --mode yaml 搭配")
 		}
-		data, err := os.ReadFile(*yamlFile)
-		if err != nil {
-			return err
+		var files []TestCase
+		for i, path := range yamlFiles {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if len(data) > 512*1024 || strings.TrimSpace(string(data)) == "" {
+				return fmt.Errorf("%s 为空或超过 512 KB", filepath.Base(path))
+			}
+			id := fmt.Sprintf("yaml-file-%d", i+1)
+			files = append(files, TestCase{ID: id, Name: filepath.Base(path), Mode: "yaml", URL: *target, YAML: string(data)})
+			ids = append(ids, id)
 		}
-		if strings.TrimSpace(string(data)) == "" {
-			return errors.New("YAML 文件为空")
-		}
-		w.state.Cases = []TestCase{{ID: "yaml-file", Mode: "yaml", URL: *target, YAML: string(data)}}
-		ids = []string{"yaml-file"}
+		w.state.Cases = files
 	} else if *target != "" {
 		return errors.New("--url 仅用于 --yaml 文件")
 	}
@@ -130,12 +166,21 @@ func (w *Workbench) cli(args []string) error {
 			}
 		}
 	}
-	t, err := w.launch(ids, *headless, *smoke, *workers, *model, func(msg string) { fmt.Println(msg) })
+	if workers == 0 {
+		if browserMode == "ego" {
+			workers = 4
+		} else {
+			workers = 1
+		}
+	}
+	t, err := w.launch(ids, browserMode, *smoke, workers, *model, func(msg string) { fmt.Println(msg) })
 	if err != nil {
 		return err
 	}
-	if *workers > 1 {
-		fmt.Printf("并行运行 · 最多同时执行 %d 条用例\n", min(*workers, len(ids)))
+	if t.run.Browser == "ego" && t.run.Workers > 1 {
+		fmt.Printf("ego lite · %d 个标签页并行，同一站点的标签页共享登录状态和站点数据\n", t.run.Workers)
+	} else if t.run.Workers > 1 {
+		fmt.Printf("并行运行 · 最多同时执行 %d 条用例\n", t.run.Workers)
 	}
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)

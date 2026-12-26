@@ -133,7 +133,7 @@ func TestRunnerIntegration(t *testing.T) {
 		}
 		ids = append(ids, c.ID)
 	}
-	task, err := w.launch(ids[:2], true, false, 1, "", func(s string) { t.Log(s) })
+	task, err := w.launch(ids[:2], "headless", false, 1, "", func(s string) { t.Log(s) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestRunnerIntegration(t *testing.T) {
 	checkSecret(t, w.home)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	task, err = w.launch([]string{ids[2], ids[1]}, true, false, 1, "env", nil)
+	task, err = w.launch([]string{ids[2], ids[1]}, "headless", false, 1, "env", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestRunnerIntegration(t *testing.T) {
 	}
 	plans.Store(0)
 	t.Setenv("MIDSCENE_MODEL_FAMILY", "")
-	mixed, err := w.launch([]string{first.ID, ids[1], last.ID}, true, false, 1, "env", func(s string) { t.Log(s) })
+	mixed, err := w.launch([]string{first.ID, ids[1], last.ID}, "headless", false, 1, "env", func(s string) { t.Log(s) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestScriptIsolationAndTimeout(t *testing.T) {
 		}
 		ids = append(ids, c.ID)
 	}
-	task, err := w.launch(ids, true, false, 1, "not-a-configured-provider", func(s string) { t.Log(s) })
+	task, err := w.launch(ids, "headless", false, 1, "not-a-configured-provider", func(s string) { t.Log(s) })
 	if err != nil {
 		t.Fatal(err)
 	}
