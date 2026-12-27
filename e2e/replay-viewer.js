@@ -26,6 +26,14 @@
     }
   }
   const options = new URLSearchParams(location.search)
+  function applyTheme(theme) {
+    if (theme !== 'dark' && theme !== 'light') return
+    const app = document.querySelector('.page-container')
+    if (app && app.dataset.theme !== theme) app.querySelector('.theme-toggle-button')?.click()
+  }
+  window.addEventListener('message', (event) => {
+    if (event.source === parent && event.data?.type === 'midscene:theme') applyTheme(event.data.theme)
+  })
   const selected = Number(location.pathname.split('/').at(-1))
   const translations = {
     'Open in Playground': '在调试面板中打开',
@@ -263,7 +271,7 @@
           return retry()
         }
       }
-      if (options.get('theme') === 'dark' && app.dataset.theme !== 'dark') app.querySelector('.theme-toggle-button')?.click()
+      applyTheme(options.get('theme'))
       if (innerWidth <= 720) app.querySelector('.mobile-report-tabs button:last-child')?.click()
       initialized = true
       reportSelectedCase()

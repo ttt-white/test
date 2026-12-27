@@ -1,5 +1,5 @@
 // Executed only in the opt-in MyGo test shell, never bundled into the app.
-async function testWindow(fresh) {
+export async function testWindow(fresh) {
   const find = (query) => document.querySelector(query)
   const button = (name) => Array.from(document.querySelectorAll('button')).find((el) => el.textContent.trim() === name)
   async function waitFor(test, note) {
@@ -34,15 +34,33 @@ async function testWindow(fresh) {
   find('.runtime-indicator').click()
   await waitFor(() => button('官方下载') && button('安装缺失组件')?.disabled, 'Node download entry')
   if (/Windows NT/i.test(navigator.userAgent)) {
-    if (!find('.search-launch')?.title.includes('Ctrl K') || !find('[aria-label="Microsoft Edge"]')) throw Error('Windows components')
+    if (!find('.search-launch')?.title.includes('Ctrl K') || !find('[aria-label="Microsoft Edge"]'))
+      throw Error('Windows components')
     find('[aria-label="Node.js 详情"]').click()
     await waitFor(() => find('#runtime-node')?.textContent.includes('node.exe'), 'Windows Node picker')
   }
   if (fresh) {
+    find('nav [aria-label="运行设置"]').click()
+    await waitFor(() => button('跟随系统')?.getAttribute('aria-pressed') === 'true', 'system appearance')
+    button('深色').click()
+    button('青绿').click()
+    const root = document.documentElement
+    await waitFor(() => root.classList.contains('dark') && root.dataset.palette === 'teal', 'dark teal palette')
+    if (localStorage.getItem('midscene.theme') !== 'dark' || localStorage.getItem('midscene.palette') !== 'teal')
+      throw Error('native appearance preferences')
     find('[aria-label="使用帮助"]').click()
     await waitFor(() => find('.guide-dialog iframe')?.contentDocument?.querySelector('#setup'), 'offline Chinese manual')
+    const guide = find('.guide-dialog iframe').contentDocument.documentElement
+    await waitFor(() => guide.classList.contains('dark') && guide.dataset.palette === 'teal', 'manual appearance')
     find('.guide-dialog [data-slot="dialog-close"]').click()
     await waitFor(() => !find('.guide-dialog'), 'close manual')
+    find('[aria-label="切换到浅色"]').click()
+    await waitFor(() => button('浅色')?.getAttribute('aria-pressed') === 'true' && root.dataset.palette === 'teal', 'quick theme')
+    button('恢复默认').click()
+    await waitFor(
+      () => button('跟随系统')?.getAttribute('aria-pressed') === 'true' && root.dataset.palette === 'blue',
+      'reset theme',
+    )
     find('nav [aria-label="接口测试"]').click()
     await waitFor(() => find('[aria-label="独立接口"]'), 'HTTP view')
     find('[aria-label="独立接口"]').click()

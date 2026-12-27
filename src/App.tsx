@@ -38,11 +38,6 @@ const blank: Workspace = { projects: [], cases: [], providers: [], selected: 'en
 const Models = lazy(() => import('@/components/Models').then((m) => ({ default: m.Models })))
 
 export default function App() {
-  const [dark, setDark] = useState(
-    () =>
-      (localStorage.getItem('midscene.theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) ===
-      'dark',
-  )
   const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem('midscene.caseTab') === 'api' ? 'api' : 'cases'))
   const apiOnly = tab === 'api'
   const casePage = tab === 'cases' || apiOnly
@@ -154,10 +149,6 @@ export default function App() {
     document.addEventListener('keydown', shortcut)
     return () => document.removeEventListener('keydown', shortcut)
   }, [loaded])
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
-    localStorage.setItem('midscene.theme', dark ? 'dark' : 'light')
-  }, [dark])
   useEffect(() => {
     setWindowTitle()
     let canceled = false
@@ -341,7 +332,6 @@ export default function App() {
     localStorage.setItem('midscene.sidebar', collapsed ? 'open' : 'collapsed')
     setCollapsed(!collapsed)
   })
-  const theme = useAction(() => setDark(!dark))
   const search = useAction(() => setSearchOpen(true))
   const showHelp = useAction(() => setHelp(true))
   const navigate = useAction(changeTab)
@@ -361,8 +351,6 @@ export default function App() {
           pending={board.pending}
           collapsed={collapsed}
           toggle={toggleRail}
-          dark={dark}
-          theme={theme}
           search={search}
           help={showHelp}
           update={update.show}

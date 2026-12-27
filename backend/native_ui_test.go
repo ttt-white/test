@@ -69,7 +69,9 @@ func TestMain(m *testing.M) {
 		if err != nil || (!fresh && !upgrade) {
 			panic("expected the portable fixtures")
 		}
-		code = strings.Replace(scripts.NativeCheck, "__WORKER_FILE__", filepath.Base(workers[0]), 1) + fmt.Sprintf("\nreturn await testWindow(%t)", fresh)
+		// EvalContext runs a function body, so strip the module export as for NativeMetrics.
+		check := strings.Replace(scripts.NativeCheck, "export ", "", 1)
+		code = strings.Replace(check, "__WORKER_FILE__", filepath.Base(workers[0]), 1) + fmt.Sprintf("\nreturn await testWindow(%t)", fresh)
 	}
 	mygo.SetFrontend(dist)
 	prepareDesktop(app)

@@ -1,11 +1,12 @@
-import '@/styles/regression.css'
-import '@/styles/agent.css'
 import { desktop, previewMessage } from '@/desktop'
 import { workerLimit } from '@/lib/concurrency'
-import { Workbench, type TaskBoard, type VideoUsage, type Workspace } from '@/mygo'
-import { HardDrive, Save, Settings2, Trash2 } from 'lucide-react'
 import { ManageRuntime } from '@/lib/runtime'
+import { Workbench, type TaskBoard, type VideoUsage, type Workspace } from '@/mygo'
+import '@/styles/agent.css'
+import '@/styles/regression.css'
+import { HardDrive, Save, Settings2, Trash2 } from 'lucide-react'
 import { useContext, useEffect, useState } from 'react'
+import { Appearance } from './Appearance'
 import { AssetBackup } from './AssetBackup'
 import { Confirm, Picker } from './shared'
 import { Button } from './ui/button'
@@ -105,6 +106,7 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
   const current = estimate?.days === days && estimate.passedOnly === passedOnly ? estimate : undefined
   return (
     <main className="console-page">
+      <Appearance />
       <div className="console-actions">
         <Button variant="outline" onClick={manage}>
           <HardDrive /> 管理运行环境

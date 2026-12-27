@@ -1,10 +1,11 @@
 // Production UI checks. Every native call and every HTTP response stays local.
+import { chromium, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
+import { checkAppearance, checkReplayTheme } from './check-theme.mjs'
 import { mockDesktop, seed, serveRecording } from './workbench-fixture.mjs'
 
 // Cross-check the manifest against actual cold navigations. A new dynamic
@@ -40,6 +41,7 @@ function bridge() {
   const stamp = result.started
   result.workers = 2
   result.report = true
+  result.replay = true
   result.cases[0].steps = [{ at: stamp - 500, order: 1, status: 'passed', text: '创建订单', duration: 120 }]
   result.cases[1].steps.forEach((s, i) => {
     s.order = i + 2
@@ -77,9 +79,12 @@ function bridge() {
     installable,
     size: status === 'ready' ? 5242880 : 0,
     message: id === 'chromium' ? '可视化执行与录制' : '',
-    path: status !== 'ready' ? '' : windows
-      ? 'C:\\Users\\测试 用户\\AppData\\Roaming\\Midscene Workbench\\runtime\\' + id
-      : '/tmp/fixture/Library/Application Support/Midscene Workbench/runtime/' + id,
+    path:
+      status !== 'ready'
+        ? ''
+        : windows
+          ? 'C:\\Users\\测试 用户\\AppData\\Roaming\\Midscene Workbench\\runtime\\' + id
+          : '/tmp/fixture/Library/Application Support/Midscene Workbench/runtime/' + id,
   }))
   window.progress = {}
   window.testRun = result
@@ -112,6 +117,8 @@ function bridge() {
       )
         window.calls.push([method, id])
       switch (method) {
+        case 'MediaURL':
+          return args[1] === 'replay' ? location.origin + '/fixture/replay/' + args[2] : call(method, ...args)
         case 'BoardChanges':
           return id === String(window.testVersion)
             ? { version: id }
@@ -184,7 +191,12 @@ const url = server.resolvedUrls.local[0]
 const browser = await chromium.launch()
 const errors = []
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, reducedMotion: 'reduce' })
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 820 },
+    reducedMotion: 'reduce',
+    colorScheme: 'light',
+  })
+  const page = await context.newPage()
   page.setDefaultTimeout(5000)
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
@@ -196,8 +208,9 @@ try {
   await page.goto(url)
   await page.locator('#case-steps').waitFor()
   await checkStartup(page, 'initial')
+  await checkAppearance(page)
   await page.addInitScript({
-    content: '(' + mockDesktop.toString() + ')(' + JSON.stringify(seed) + ');(' + bridge.toString() + ')()',
+    content: 'if (window === top) {(' + mockDesktop.toString() + ')(' + JSON.stringify(seed) + ');(' + bridge.toString() + ')()}',
   })
   await page.goto(url)
   const btn = (name, root = page) => root.getByRole('button', { name, exact: true })
@@ -269,6 +282,7 @@ try {
   })
   await page.keyboard.press('Escape')
   console.log('PASS first failure, pinned HTTP summary, screenshot worker, history, repair and single-case retry')
+  await checkReplayTheme(page)
   if (process.env.WB_UI_VIDEO === '1') {
     const video = execFileSync('ffmpeg', [
       '-loglevel',
@@ -284,6 +298,22 @@ try {
       'pipe:1',
     ])
     await serveRecording(page, video)
+    await btn('运行报告').click()
+    await btn('测试报告', panel).click()
+    await btn('连续录屏', dialog.locator('.report-tabs')).click()
+    const recording = dialog.locator('video')
+    await btn('暂停录屏', dialog).click()
+    await dialog.getByLabel('播放速度').selectOption('1.5')
+    await dialog.getByLabel('跳转到步骤').selectOption('2')
+    await expect.poll(() => recording.evaluate((el) => el.currentTime)).toBeCloseTo(10.5, 1)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(dialog).toHaveCSS('color-scheme', 'dark')
+    await expect(recording).toHaveJSProperty('paused', true)
+    await expect(recording).toHaveJSProperty('playbackRate', 1.5)
+    await expect.poll(() => recording.evaluate((el) => el.currentTime)).toBeCloseTo(10.5, 1)
+    await page.keyboard.press('Escape')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await btn('执行步骤').click()
     await btn('录屏', inspector).click()
     const player = inspector.locator('video')
     const time = () => player.evaluate((el) => el.currentTime)
@@ -315,7 +345,10 @@ try {
     await expect.poll(time).toBeGreaterThan(1)
     const divider = page.getByRole('separator', { name: '运行检查器宽度' })
     for (let i = 0; i < 6; i++) await divider.press('ArrowRight')
+    const pausedAt = await time()
     await btn('切换到深色').click()
+    await expect(player).toHaveJSProperty('paused', true)
+    assert.equal(await time(), pausedAt)
     await verifyBar()
     await shot('recording-dark-min')
     await btn('切换到浅色').click()
@@ -576,6 +609,9 @@ try {
   await mode('YAML')
   await expect(code).toContainText('商品可见')
   await code.fill('tasks: [{name: draft, flow: [{sleep: 123}]}]')
+  await btn('切换到深色').click()
+  await expect(code).toContainText('sleep: 123')
+  await btn('切换到浅色').click()
   await mode('AI 操作')
   await expect(page.locator('#case-steps')).toHaveValue('打开商品详情')
   await mode('ego lite')
@@ -636,7 +672,7 @@ try {
   })
   win.setDefaultTimeout(5000)
   win.on('pageerror', (e) => errors.push(e.message))
-  await win.route('**/*', (route) => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort())
+  await win.route('**/*', (route) => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()))
   await win.addInitScript({
     content: '(' + mockDesktop.toString() + ')(' + JSON.stringify(seed) + ');(' + bridge.toString() + ')()',
   })
@@ -649,7 +685,13 @@ try {
   await win.keyboard.press('Control+k')
   await expect(win.getByRole('dialog')).toBeVisible()
   await win.keyboard.press('Escape')
-  assert(await win.evaluate(() => ['F5', 'r'].every((key) => !window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ctrlKey: key === 'r' })))))
+  assert(
+    await win.evaluate(() =>
+      ['F5', 'r'].every(
+        (key) => !window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ctrlKey: key === 'r' })),
+      ),
+    ),
+  )
   await winTab('模型配置')
   await expect(win.locator('.config-hint')).toContainText('凭据管理器')
   await winTab('Agent 接入')
@@ -662,10 +704,14 @@ try {
   await btn('Node.js 详情', win).click()
   await expect(win.locator('#runtime-node')).toContainText('node.exe')
   await btn('Midscene 详情', win).click()
-  await expect(win.locator('#runtime-midscene')).toContainText('C:\\Users\\测试 用户\\AppData\\Roaming\\Midscene Workbench\\runtime\\midscene')
+  await expect(win.locator('#runtime-midscene')).toContainText(
+    'C:\\Users\\测试 用户\\AppData\\Roaming\\Midscene Workbench\\runtime\\midscene',
+  )
   await expect(btn('修复 Midscene', win)).toBeEnabled()
   if (process.env.WB_UI_SHOTS) await win.screenshot({ path: join(process.env.WB_UI_SHOTS, 'runtime-windows.png') })
   await win.setViewportSize({ width: 360, height: 480 })
+  const toggle = await btn('切换到深色', win).boundingBox()
+  assert(toggle.width >= 24 && toggle.height >= 24 && toggle.x + toggle.width <= 360)
   await btn('切换到深色', win).click()
   await btn('修复 Midscene', win).scrollIntoViewIfNeeded()
   for (const el of await win.locator('.runtime-page, .runtime-items, .runtime-detail:visible').all()) {

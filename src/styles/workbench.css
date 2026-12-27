@@ -1,6 +1,6 @@
-/* Desktop shell and semantic colors */
-:root {
-  --destructive: oklch(0.577 0.245 27.325);
+/* The settings thumbnails use the same palette as the document. */
+:where(:root, [data-palette]) {
+  --destructive: var(--fail);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
   --background: #f5f6fa;
@@ -10,9 +10,9 @@
   --primary: #155ed5;
   --primary-foreground: white;
   --border: #e5e7ef;
-  --input: #dfe2ec;
+  --input: #858c9c;
   --muted: #f4f5f9;
-  --muted-foreground: #657087;
+  --muted-foreground: #59657a;
   --secondary: var(--muted);
   --secondary-foreground: #555e75;
   --accent: #f0f1f7;
@@ -21,32 +21,31 @@
   --soft: #e5efff;
   --ink: #1157c5;
   --shade: #505971;
-  --subtle: #758098;
+  --subtle: #5d687e;
   --line: #e9eef6;
   --code: #f8f9fc;
-  --pass: #14805e;
+  --pass: #096d50;
   --pass-bg: #e2f7ed;
-  --warn: #b6731e;
+  --warn: #90520c;
   --warn-bg: #fff3dc;
-  --fail: #c84255;
+  --fail: #b62d47;
   --fail-bg: #fff0f1;
-  --sky: #347ccd;
+  --sky: #2364ab;
   --sky-bg: #e8f2ff;
-  --pink: #c76d38;
+  --pink: #a24e1b;
   --pink-bg: #fff0e4;
   --shadow: none;
   --radius: 0.45rem;
   color-scheme: light;
 }
-:root.dark {
-  --destructive: oklch(0.704 0.191 22.216);
+:where(:root.dark, .dark [data-palette]) {
   --background: #14151c;
   --foreground: #ebedf7;
   --card: #1d1f2a;
   --primary: #79b6ff;
   --primary-foreground: #061e42;
   --border: #2e3140;
-  --input: #3a3e50;
+  --input: #747c92;
   --muted: #272a37;
   --muted-foreground: #aeb5c6;
   --secondary-foreground: #c5cade;
@@ -71,10 +70,117 @@
   --pink-bg: #422e26;
   color-scheme: dark;
 }
+[data-palette='teal'] {
+  --background: #edf5f2;
+  --card: #fbfffd;
+  --foreground: #18342f;
+  --primary: #006f62;
+  --soft: #d4f1e8;
+}
+[data-palette='violet'] {
+  --background: #f3f1fa;
+  --card: #fefcff;
+  --foreground: #302744;
+  --primary: #6940bc;
+  --soft: #ede5ff;
+}
+[data-palette='sand'] {
+  --background: #f7f2e9;
+  --card: #fffdf8;
+  --foreground: #362c24;
+  --primary: #985407;
+  --soft: #ffebc8;
+}
+[data-palette='graphite'] {
+  --background: #f1f2f3;
+  --card: #fff;
+  --foreground: #232529;
+  --primary: #39414c;
+  --soft: #e1e5eb;
+}
+:where(.dark, .dark *)[data-palette='teal'] {
+  --background: #0f1c1c;
+  --card: #182927;
+  --foreground: #e1f5ef;
+  --primary: #62daca;
+  --soft: #15483f;
+}
+:where(.dark, .dark *)[data-palette='violet'] {
+  --background: #191622;
+  --card: #252134;
+  --foreground: #f1ebff;
+  --primary: #c1a4ff;
+  --soft: #40305e;
+}
+:where(.dark, .dark *)[data-palette='sand'] {
+  --background: #201b16;
+  --card: #2d261f;
+  --foreground: #fff0de;
+  --primary: #ffbd6c;
+  --soft: #533818;
+}
+:where(.dark, .dark *)[data-palette='graphite'] {
+  --background: #171819;
+  --card: #222427;
+  --foreground: #f3f4f6;
+  --primary: #dadee5;
+  --soft: #393e46;
+}
+[data-palette]:not([data-palette='blue']) {
+  --primary-foreground: var(--card);
+  --ring: var(--primary);
+  --ink: var(--primary);
+}
+/* Group derived colors so older WebViews retain readable base tones. */
+@supports (color: color-mix(in srgb, black, white)) {
+  [data-palette]:not([data-palette='blue']) {
+    --ink: color-mix(in srgb, var(--primary) 80%, var(--foreground));
+    --border: color-mix(in srgb, var(--foreground) 13%, var(--card));
+    --input: color-mix(in srgb, var(--foreground) 55%, var(--card));
+    --muted: color-mix(in srgb, var(--foreground) 5%, var(--card));
+    --muted-foreground: color-mix(in srgb, var(--foreground) 74%, var(--card));
+    --subtle: var(--muted-foreground);
+    --shade: color-mix(in srgb, var(--foreground) 84%, var(--card));
+    --secondary-foreground: var(--shade);
+    --accent: color-mix(in srgb, var(--foreground) 9%, var(--card));
+    --accent-foreground: var(--foreground);
+    --line: var(--accent);
+    --code: color-mix(in srgb, var(--background) 66%, var(--card));
+  }
+}
+:root {
+  background: var(--background);
+  accent-color: var(--primary);
+}
+/* Some WebViews paint a system green progress bar even with accent-color. */
+@media (forced-colors: none) {
+  progress {
+    appearance: none;
+    background: var(--muted);
+    border: 0;
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  progress::-webkit-progress-bar {
+    background: var(--muted);
+  }
+  progress::-webkit-progress-value {
+    background: var(--primary);
+  }
+  progress::-moz-progress-bar {
+    background: var(--primary);
+  }
+}
 body {
   margin: 0;
   font-size: 14px;
-  font-family: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family:
+    'Geist Variable',
+    -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
   letter-spacing: 0.005em;
   -webkit-font-smoothing: antialiased;
 }
@@ -104,64 +210,6 @@ summary:focus-visible,
   grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
   min-height: 440px;
-}
-.rail {
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.wordmark {
-  font-weight: 690;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-.rail-caption {
-  color: var(--subtle);
-}
-.rail nav,
-.rail-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.rail .nav-link,
-.rail .self-check,
-.rail .help-btn {
-  justify-content: flex-start;
-  color: var(--shade);
-  font-weight: 500;
-}
-.rail .nav-link > svg,
-.rail .self-check > svg,
-.rail .help-btn > svg {
-  stroke-width: 1.85;
-}
-.rail .nav-link[aria-current] {
-  color: var(--ink);
-  background: var(--soft);
-  font-weight: 610;
-}
-.rail-foot {
-  margin-top: auto;
-  gap: 1px;
-}
-.rail .self-check,
-.rail .help-btn {
-  color: var(--muted-foreground);
-}
-.rail .self-check svg:last-child {
-  width: 14px;
-  height: 14px;
-  margin-left: auto;
-}
-.rail-bottom {
-  border-top: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--muted-foreground);
 }
 .connection {
   display: flex;
@@ -224,7 +272,7 @@ summary:focus-visible,
   padding-inline: 10px;
   gap: 6px;
   font-weight: 560;
-  box-shadow: 0 2px 3px #094da81a;
+  box-shadow: 0 2px 3px color-mix(in srgb, var(--primary) 10%, transparent);
 }
 .run-button svg {
   width: 14px;
@@ -339,9 +387,6 @@ summary:focus-visible,
   border-color: transparent;
   gap: 3px;
 }
-.list-top button:hover {
-  background: color-mix(in srgb, var(--primary) 17%, var(--card));
-}
 .total-count {
   display: inline-grid;
   place-items: center;
@@ -415,7 +460,7 @@ summary:focus-visible,
 [data-slot='checkbox'] {
   width: 15px;
   height: 15px;
-  border-color: color-mix(in srgb, var(--shade) 28%, var(--card));
+  border-color: var(--input);
 }
 [data-slot='checkbox'][data-checked],
 [data-slot='checkbox'][data-indeterminate] {
@@ -690,8 +735,6 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.case-target-title {
   container-type: inline-size;
   justify-content: space-between;
 }

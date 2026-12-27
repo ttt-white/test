@@ -2,6 +2,7 @@ import { appName } from '@/brand'
 import { desktop } from '@/desktop'
 import { sections, type Tab } from '@/lib/navigation'
 import { shortcutKey } from '@/lib/platform'
+import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { CircleArrowDown, CircleHelp, MonitorCheck, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-react'
 import { memo } from 'react'
@@ -15,8 +16,6 @@ type Props = {
   pending: number
   collapsed: boolean
   toggle: () => void
-  dark: boolean
-  theme: () => void
   search: () => void
   help: () => void
   update: () => void
@@ -32,8 +31,6 @@ export const Navigation = memo(function Navigation({
   pending,
   collapsed,
   toggle,
-  dark,
-  theme,
   search,
   help,
   update,
@@ -42,6 +39,7 @@ export const Navigation = memo(function Navigation({
   busy,
   loaded,
 }: Props) {
+  const dark = useTheme().resolved === 'dark'
   const updateLabel =
     updateStatus === 'ready'
       ? '重启更新'
@@ -127,7 +125,11 @@ export const Navigation = memo(function Navigation({
         </Button>
         <div className="rail-bottom">
           <span className={cn('connection', desktop && 'connected')}>{desktop ? '桌面端已连接' : '浏览器预览'}</span>
-          <IconButton label={dark ? '切换到浅色' : '切换到深色'} icon={dark ? Sun : Moon} onClick={theme} />
+          <IconButton
+            label={dark ? '切换到浅色' : '切换到深色'}
+            icon={dark ? Sun : Moon}
+            onClick={() => setTheme({ mode: dark ? 'light' : 'dark' })}
+          />
         </div>
       </div>
     </aside>

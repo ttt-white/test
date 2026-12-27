@@ -2,6 +2,19 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Apply the saved appearance before the first paint, including while the app bundle loads.
+      ;(() => {
+        const root = document.documentElement
+        let mode, palette
+        try {
+          mode = localStorage.getItem('midscene.theme')
+          palette = localStorage.getItem('midscene.palette')
+        } catch {}
+        root.dataset.palette = ['teal', 'violet', 'sand', 'graphite'].includes(palette) ? palette : 'blue'
+        root.classList.toggle('dark', mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+      })()
+    </script>
     <link rel="icon" type="image/svg+xml" href="/mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>%VITE_APP_TITLE%</title>

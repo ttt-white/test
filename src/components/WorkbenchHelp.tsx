@@ -1,8 +1,21 @@
-import '@/styles/help.css'
 import { guideTitle } from '@/brand'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { desktop, previewMessage } from '@/desktop'
+import { useTheme } from '@/lib/theme'
+import '@/styles/help.css'
+import { useLayoutEffect, useRef } from 'react'
 import { Button } from './ui/button'
+
+function applyAppearance(guide: Document, theme: ReturnType<typeof useTheme>) {
+  const root = guide.documentElement
+  root.classList.toggle('dark', theme.resolved === 'dark')
+  root.dataset['palette'] = theme.palette
+  const colors = getComputedStyle(document.documentElement)
+  for (const name of ['--card', '--shade', '--foreground', '--ink', '--muted-foreground', '--soft', '--border', '--code']) {
+    root.style.setProperty(name, colors.getPropertyValue(name))
+  }
+}
+
 export default function WorkbenchHelp({
   missing,
   envMessage,
@@ -23,6 +36,12 @@ export default function WorkbenchHelp({
   models: () => void
 }) {
   const chapter = missing ? '#models' : apiOnly ? '#api' : ''
+  const frame = useRef<HTMLIFrameElement>(null)
+  const theme = useTheme()
+  useLayoutEffect(() => {
+    const guide = frame.current?.contentDocument
+    if (guide) applyAppearance(guide, theme)
+  }, [theme])
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="guide-dialog">
@@ -33,13 +52,14 @@ export default function WorkbenchHelp({
           </DialogDescription>
         </DialogHeader>
         <iframe
+          ref={frame}
           title={guideTitle + '正文'}
           sandbox="allow-same-origin"
           src={'/user-guide.html' + chapter}
           onLoad={({ currentTarget }) => {
             const guide = currentTarget.contentDocument
             if (!guide) return
-            guide.documentElement.classList.toggle('dark', document.documentElement.classList.contains('dark'))
+            applyAppearance(guide, theme)
             // Keyboard events in the manual do not reach the parent dialog.
             guide.addEventListener('keydown', (event) => {
               if (event.key === 'Escape') close()

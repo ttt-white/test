@@ -1,13 +1,14 @@
-import '@/styles/report.css'
-import { APIResult } from './APIResult'
-import { SourcePanel } from './SourcePanel'
 import { browserLabel, dateText, duration, errorText, timeText } from '@/desktop'
 import { evidenceOffset, failedStep, separateCaseError } from '@/lib/evidence'
+import { useTheme } from '@/lib/theme'
 import { Workbench, type Run } from '@/mygo'
+import '@/styles/report.css'
 import { ArrowLeft, Clipboard, CodeXml, Film, Image as ImageIcon, Video, ZoomIn, ZoomOut } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { explainFailure } from '../../e2e/failures'
+import { APIResult } from './APIResult'
 import { IconButton, Message, Status } from './shared'
+import { SourcePanel } from './SourcePanel'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { Spinner } from './ui/spinner'
@@ -188,6 +189,9 @@ function Media({
 }) {
   const iframe = useRef<HTMLIFrameElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  const { resolved } = useTheme()
+  // Keep the frame URL stable so a theme change preserves the current case and playback position.
+  const [initialTheme] = useState(resolved)
   const [url, setURL] = useState('')
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
@@ -197,7 +201,7 @@ function Media({
     let disposed = false
     void Workbench.mediaURL(run.id, kind, index)
       .then((value) => {
-        if (!disposed) setURL(value + '?theme=' + (document.documentElement.classList.contains('dark') ? 'dark' : 'light'))
+        if (!disposed) setURL(value)
       })
       .catch((e) => {
         if (!disposed) setError(errorText(e))
@@ -217,6 +221,10 @@ function Media({
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
   }, [kind, close, onSelect, run.cases])
+  useEffect(() => {
+    // The sandboxed report has an opaque origin. Only send the resolved appearance to this frame.
+    if (kind === 'replay' && ready) iframe.current?.contentWindow?.postMessage({ type: 'midscene:theme', theme: resolved }, '*')
+  }, [kind, ready, resolved])
   useEffect(() => {
     if (!url || ready) return
     const timer = setTimeout(() => setError('无法载入回放，请检查本机运行记录后重试。'), 20000)
@@ -244,7 +252,7 @@ function Media({
           <iframe
             ref={iframe}
             title="Midscene 原版回放"
-            src={url}
+            src={url + '?theme=' + initialTheme}
             sandbox="allow-scripts allow-downloads"
             referrerPolicy="no-referrer"
             allowFullScreen
