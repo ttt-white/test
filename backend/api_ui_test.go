@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// Opt in with MIDSCENE_API_UI=1 go test -count=1 -run '^TestAPIWorkbenchUI$' .
+// Opt in with MIDSCENE_API_UI=1 go test -count=1 -run '^TestAPIWorkbenchUI$' ./backend
 // Only the native window is replaced. The actual generated bindings, desktop
 // facade, service, parser, storage, scheduler and reports run together. Calls
 // travel over private pipes, never a Vite endpoint or a public RPC listener.
@@ -122,6 +122,7 @@ func runAPIUI(t *testing.T, desktop any, origin, mode string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "node", "scripts/check-api-workbench.mjs", origin, mode)
+	cmd.Dir = projectRoot()
 	cmd.Stderr = os.Stderr
 	input, err := cmd.StdinPipe()
 	if err != nil {

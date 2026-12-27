@@ -7,6 +7,7 @@ const windowsStage = process.env.MYGO_WINDOWS_STAGE
 
 export default defineConfig({
   name: appName,
+  main: './backend',
   ...(windowsStage && {
     resources: [join(windowsStage, 'runner'), join(windowsStage, guideTitle + '.html')],
   }),

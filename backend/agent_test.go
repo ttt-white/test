@@ -442,9 +442,8 @@ func TestAgentCLIAndMCP(t *testing.T) {
 	}
 }
 func TestConcurrentAgentRequestID(t *testing.T) {
-	w := newTestApp(t)
+	w := newTestAppWithStubRunner(t)
 	grantForTest(t, w, ProjectGrant{ProjectID: "default", Read: true, Run: true, Script: true})
-	w.root = t.TempDir() // fail before starting any external process
 	c, err := w.SaveCase(TestCase{Name: "test", Mode: "script", Script: "await page.title()", URL: "http://example.test", ProjectID: "default"})
 	if err != nil {
 		t.Fatal(err)

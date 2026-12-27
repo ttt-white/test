@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,15 +16,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	runtimedata "example.com/test/runtime"
 )
 
-//go:embed runtime/manifest.json
-var runtimeManifest []byte
 var verified = func() (v struct {
 	Node                       int
 	Playwright, Base, Midscene string
 }) {
-	if err := json.Unmarshal(runtimeManifest, &v); err != nil {
+	if err := json.Unmarshal(runtimedata.Manifest, &v); err != nil {
 		panic(err)
 	}
 	return

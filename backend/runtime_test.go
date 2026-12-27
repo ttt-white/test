@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	runtimedata "example.com/test/runtime"
 )
 
 func TestRuntimePolicy(t *testing.T) {
@@ -434,7 +436,7 @@ func TestGlobalRuntimeVersionsAndPaths(t *testing.T) {
 		}
 	}
 	w.root = filepath.Join(dir, "runner")
-	file(filepath.Join(w.root, "runtime", "manifest.json"), string(runtimeManifest))
+	file(filepath.Join(w.root, "runtime", "manifest.json"), string(runtimedata.Manifest))
 	node := filepath.Join(dir, "tools with space", nodeName)
 	if runtime.GOOS == "windows" {
 		copyNodeFixture(t, filepath.Dir(node))

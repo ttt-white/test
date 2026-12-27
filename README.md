@@ -448,6 +448,10 @@ Windows 使用 `%APPDATA%\Midscene Workbench`，macOS 沿用原数据目录 `~/L
 
 ## 开发与检查
 
+Go 应用源码和测试集中在 [backend/](backend/)，桌面、CLI 和 MCP 共用 [backend/main.go](backend/main.go) 入口。`go.mod` 和 `go.sum` 保留在根目录。在根目录执行 `go test ./...` 可检查整个模块，`go test ./backend` 只检查应用包。直接运行浏览器自检可用 `go run ./backend e2e --smoke --headless`。
+
+`e2e/`、`runtime/` 和 `scripts/` 内的 `embed.go` 从各自目录嵌入共享资源，修改示例、模型规则或版本清单时只需更新原文件。`scripts/embed.go` 仅用于原生窗口测试。
+
 工作台侧栏和浏览器标签页共用 [SVG 图标](public/mark.svg)。修改后可用 librsvg 重新导出 [MyGo 桌面图标](resources/icon.png)，保留四周各 100 像素的透明边距。
 
 ```sh
@@ -472,11 +476,11 @@ go test ./...
 go test -race ./...
 WORKBENCH_REGRESSION_UI=1 MIDSCENE_API_UI=1 go test -race -count=1 ./...
 go test -race -run TestSearch -count=1 ./...
-MIDSCENE_API_UI=1 go test -count=1 -run '^TestAPI(Flow)?WorkbenchUI$' -v .
-WORKBENCH_INTEGRATION=1 go test -count=1 -race -run '^TestAPIFlow' -v .
-WORKBENCH_REGRESSION_UI=1 go test -count=1 -race -run '^TestRegressionWorkbenchUI$' -v .
+MIDSCENE_API_UI=1 go test -count=1 -run '^TestAPI(Flow)?WorkbenchUI$' -v ./backend
+WORKBENCH_INTEGRATION=1 go test -count=1 -race -run '^TestAPIFlow' -v ./backend
+WORKBENCH_REGRESSION_UI=1 go test -count=1 -race -run '^TestRegressionWorkbenchUI$' -v ./backend
 WORKBENCH_REGRESSION_UI=1 MIDSCENE_API_UI=1 WORKBENCH_INTEGRATION=1 WORKBENCH_EGO_INTEGRATION=0 go test -race -count=1 ./...
-WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -run TestEgoParallelIntegration -v .
+WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -run TestEgoParallelIntegration -v ./backend
 WORKBENCH_INTEGRATION=1 WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -race ./...
 pnpm build
 pnpm build:portable

@@ -31,7 +31,9 @@ func TestAgentServiceIntegration(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
-	if data, err := exec.CommandContext(t.Context(), "go", "build", "-o", exe, ".").CombinedOutput(); err != nil {
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./backend")
+	build.Dir = w.root
+	if data, err := build.CombinedOutput(); err != nil {
 		t.Fatal(err, string(data))
 	}
 	t.Setenv("MIDSCENE_WORKBENCH_HOME", w.home)

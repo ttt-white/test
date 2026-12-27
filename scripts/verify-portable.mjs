@@ -205,7 +205,7 @@ try {
       '无 Node 原生窗口启动、用例保存、旧历史和截图对比通过。正在验证隔离安装，浏览器使用' +
         (cleanDownload ? '全新下载' : '临时缓存副本'),
     )
-    await run('go', ['test', '-count=1', '-run', '^TestPortableRuntimeRPC$', '-v', '.'], {
+    await run('go', ['test', '-count=1', '-run', '^TestPortableRuntimeRPC$', '-v', './backend'], {
       cwd: resolve(import.meta.dirname, '..'),
       env: { ...process.env, WORKBENCH_VERIFY_HOME: home },
       timeout: 780000,

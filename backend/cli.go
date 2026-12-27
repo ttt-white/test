@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"example.com/test/e2e"
 )
 
 // A long-lived service must not substitute the shell environment of its first
@@ -217,7 +219,7 @@ func (d *Desktop) cli(args []string) error {
 	}
 	if !*smoke && len(ids) == 0 {
 		var builtin []TestCase
-		if err := json.Unmarshal(examples, &builtin); err != nil {
+		if err := json.Unmarshal(e2e.Examples, &builtin); err != nil {
 			return err
 		}
 		for _, e := range builtin {

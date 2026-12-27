@@ -79,6 +79,7 @@ await expect(page).toHaveTitle('Ready',{timeout:300})`, ProjectID: "default"}
 	ctx, cancel := context.WithTimeout(t.Context(), 140*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, nodeBinary(), "scripts/verify-regression.mjs", server.URL)
+	cmd.Dir = w.root
 	cmd.Env = connection{}.env()
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()

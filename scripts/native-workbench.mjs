@@ -12,7 +12,7 @@ const run = promisify(execFile)
 const repo = resolve(import.meta.dirname, '..')
 export async function nativeWindow(cwd) {
   const native = join(cwd, 'native-window-test')
-  await run('go', ['test', '-c', '-tags', 'workbench_native_test,mygo_noinspector', '-o', native, '.'], { cwd: repo })
+  await run('go', ['test', '-c', '-tags', 'workbench_native_test,mygo_noinspector', '-o', native, './backend'], { cwd: repo })
   return async (env, sample = '') => {
     const { stdout } = await run(native, [], {
       cwd: repo,

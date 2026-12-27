@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,17 +15,16 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"example.com/test/e2e"
 )
 
 const chat = "openai-chat"
 const responses = "openai-responses"
 
-//go:embed e2e/families.json
-var familyData []byte
-
 var supportedFamilies = func() map[string]bool {
 	var rules []struct{ Family string }
-	if err := json.Unmarshal(familyData, &rules); err != nil {
+	if err := json.Unmarshal(e2e.Families, &rules); err != nil {
 		panic(err)
 	}
 	allowed := make(map[string]bool, len(rules))

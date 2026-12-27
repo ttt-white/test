@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 // cache and invoke the executable directly so agents receive the real code.
 mkdirSync('.mygo/agent', { recursive: true })
 const executable = resolve('.mygo/agent', process.platform === 'win32' ? 'workbench.exe' : 'workbench')
-const build = spawnSync('go', ['build', '-o', executable, '.'], { stdio: ['ignore', 'ignore', 'inherit'] })
+const build = spawnSync('go', ['build', '-o', executable, './backend'], { stdio: ['ignore', 'ignore', 'inherit'] })
 if (build.status !== 0) process.exit(2)
 const args = ['agent', ...process.argv.slice(2)]
 if (process.platform !== 'win32' && process.execve) process.execve(executable, [executable, ...args], { ...process.env })

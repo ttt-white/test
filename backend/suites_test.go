@@ -12,7 +12,7 @@ import (
 )
 
 func TestSuiteAndEnvironment(t *testing.T) {
-	w := newTestApp(t)
+	w := newTestAppWithStubRunner(t)
 	d := &Desktop{client: &localClient{direct: w}}
 	env, err := d.SaveEnvironment(SiteEnvironment{Name: "预发布", Mappings: []SiteMapping{{"https://DEMO.playwright.dev:443/", "https://preview.example:8090"}}})
 	if err != nil {
@@ -228,7 +228,7 @@ await expect(page).toHaveTitle('200',{timeout:250})`})
 }
 
 func TestLegacyRetryConfirmsCurrentOrigin(t *testing.T) {
-	w := newTestApp(t)
+	w := newTestAppWithStubRunner(t)
 	d := Desktop{client: &localClient{direct: w}}
 	row, err := d.SaveCase(TestCase{Name: "old", URL: "https://server.example/test", Mode: "script", Script: "return"})
 	if err != nil {

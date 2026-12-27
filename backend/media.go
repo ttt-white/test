@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -17,10 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-//go:embed e2e/replay-viewer.js
-var replayViewer string
+	"example.com/test/e2e"
+)
 
 func videoName(index int, extension string) string {
 	return fmt.Sprintf("case-%d.%s", index, extension)
@@ -162,6 +160,6 @@ func (w *Workbench) serveMedia(out http.ResponseWriter, req *http.Request) {
 		return
 	}
 	_, _ = io.CopyN(out, reader, int64(pos+len("<head>")))
-	_, _ = io.WriteString(out, "<meta charset=\"utf-8\"><script>"+replayViewer+"</script>")
+	_, _ = io.WriteString(out, "<meta charset=\"utf-8\"><script>"+e2e.ReplayViewer+"</script>")
 	_, _ = io.Copy(out, reader)
 }

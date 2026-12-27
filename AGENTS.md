@@ -7,7 +7,7 @@
 - 公开变量由 `src/config.ts` 读取，类型放在 `src/vite-env.d.ts`。新增变量时同步 `.env` 和 README。`scripts/dev-server.ts` 用 Vite 的 `loadEnv` 解析端口，禁止把私密值放进 `VITE_*`。
 - 使用函数组件与 Hooks。`src/starter.ts` 维护首页的技术栈、常用命令和剪贴板降级处理。变更脚本时同步命令列表。
 - `components.json` 使用 `base-nova`。先查 `src/components/ui/`，通过 `pnpm exec shadcn` 管理组件，保留 Base UI 的键盘行为与 `render` 组合方式。
-- Go 服务在 `main.go` 注册。修改绑定后运行 `pnpm generate` 并保留更新后的 `src/mygo.ts`，禁止手改生成文件。`mygo-cli`、`mygo-runtime` 和 `github.com/egoist/mygo` 保持同一版本。
+- Go 应用源码与测试放在 `backend/`，服务在 `backend/main.go` 注册。修改绑定后运行 `pnpm generate` 并保留更新后的 `src/mygo.ts`，禁止手改生成文件。`mygo-cli`、`mygo-runtime` 和 `github.com/egoist/mygo` 保持同一版本。
 - `src/desktop.ts` 用 `isMyGo()` 识别运行环境。原生窗口使用 Go 服务，普通浏览器仍应支持本地预览。应用标识和前端命令位于 `mygo.config.ts`。
 - `scripts/mygo.mjs` 调用项目内的 MyGo。Git 仓库首次提交前，脚本仅为当前进程跳过 Go 版本信息写入，保留显式指定的 `-buildvcs` 选项。
 

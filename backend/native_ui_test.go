@@ -4,9 +4,9 @@ package main
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,14 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"example.com/test/scripts"
 	"github.com/egoist/mygo"
 )
-
-//go:embed scripts/check-native-window.js
-var nativeCheck string
-
-//go:embed scripts/workbench-metrics.mjs
-var nativeMetrics string
 
 // TestMain is required for the macOS main thread. Only local checks build
 // this harness. It has a private WebView session, no dev server, no inspector
@@ -50,7 +45,8 @@ func TestMain(m *testing.M) {
 	if err != nil || !info.External || info.Components[0].Status != "missing" {
 		panic("expected missing Node")
 	}
-	workers, err := filepath.Glob("dist/assets/difference.worker-*.js")
+	dist := os.DirFS(filepath.Join(projectRoot(), "dist"))
+	workers, err := fs.Glob(dist, "assets/difference.worker-*.js")
 	if err != nil || len(workers) != 1 {
 		panic("expected a production screenshot worker")
 	}
@@ -64,7 +60,7 @@ func TestMain(m *testing.M) {
 		}
 		// The same measurement functions run in all three engines. Fixtures
 		// already live on disk here. Keep the real MyGo bindings in place.
-		code = strings.ReplaceAll(nativeMetrics, "export ", "") + fmt.Sprintf(
+		code = strings.ReplaceAll(scripts.NativeMetrics, "export ", "") + fmt.Sprintf(
 			"\nprepareFixture({seed:false}); return JSON.stringify(await measureFixture({size:%d,history:%t}))", size, sample == "history")
 	} else {
 		lib, err := app.Library()
@@ -73,9 +69,9 @@ func TestMain(m *testing.M) {
 		if err != nil || (!fresh && !upgrade) {
 			panic("expected the portable fixtures")
 		}
-		code = strings.Replace(nativeCheck, "__WORKER_FILE__", filepath.Base(workers[0]), 1) + fmt.Sprintf("\nreturn await testWindow(%t)", fresh)
+		code = strings.Replace(scripts.NativeCheck, "__WORKER_FILE__", filepath.Base(workers[0]), 1) + fmt.Sprintf("\nreturn await testWindow(%t)", fresh)
 	}
-	mygo.SetFrontend(os.DirFS("dist"))
+	mygo.SetFrontend(dist)
 	prepareDesktop(app)
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)

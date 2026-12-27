@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rand"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,11 +14,9 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"example.com/test/e2e"
 	"github.com/egoist/mygo"
 )
-
-//go:embed e2e/examples.json
-var examples []byte
 
 type TestCase struct {
 	API       *APIRequest `json:"api,omitempty"`
@@ -114,13 +111,13 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		w.state = Workspace{Providers: []Provider{}, Selected: "env"}
-		err = json.Unmarshal(examples, &w.state.Cases)
+		err = json.Unmarshal(e2e.Examples, &w.state.Cases)
 	case err == nil:
 		err = json.Unmarshal(data, &w.state)
 		// Migrate untouched examples from libraries saved before the native ego editor.
 		var defaults []TestCase
 		if err == nil {
-			err = json.Unmarshal(examples, &defaults)
+			err = json.Unmarshal(e2e.Examples, &defaults)
 		}
 		for i, row := range w.state.Cases {
 			for _, example := range defaults {

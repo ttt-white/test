@@ -30,17 +30,27 @@ func (s memoryKeys) Delete(k string) error { delete(s, k); return nil }
 
 func newTestApp(t *testing.T) *Workbench {
 	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, err := newWorkbench(dir, t.TempDir(), memoryKeys{})
+	w, err := newWorkbench(projectRoot(), t.TempDir(), memoryKeys{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.shutdown)
 	return w
 }
+
+// Let launch checks reach the request and preview logic even on Windows,
+// where the development runner probes Playwright before accepting a batch.
+// The stub CLI exits without opening a browser or visiting a test URL.
+func newTestAppWithStubRunner(t *testing.T) *Workbench {
+	t.Helper()
+	w := newTestApp(t)
+	w.root = t.TempDir()
+	putSource(t, w.root, "node_modules/playwright/package.json", fmt.Sprintf(`{"version":%q}`, verified.Playwright))
+	putSource(t, w.root, "node_modules/playwright/cli.js", "process.exit(1)")
+	putSource(t, w.root, "e2e/runtime-check.mjs", `console.log('{"chromium-headless-shell":{"ready":true},"ffmpeg":{"ready":true}}')`)
+	return w
+}
+
 func TestCases(t *testing.T) {
 	w := newTestApp(t)
 	cases := w.Library().Cases
