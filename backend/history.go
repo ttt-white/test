@@ -25,8 +25,27 @@ func summarize(r Run) Run {
 	for i := range r.Cases {
 		r.Cases[i].Steps = []Step{}
 		r.Cases[i].SourceDetails = nil
+		if a := r.Cases[i].API; a != nil && a.Status > 0 {
+			ms := a.Elapsed
+			r.Cases[i].HTTPMS = &ms
+		}
 		r.Cases[i].API = nil
 		if c := r.Cases[i].Capture; c != nil {
+			if len(c.Calls) > 0 {
+				keys := map[string]bool{}
+				ids := []string{}
+				for _, call := range c.Calls {
+					if !call.valid() {
+						continue
+					}
+					id := routeID(call.Method, cmp.Or(call.Origin, r.Cases[i].Origin), call.Path)
+					if !keys[id] {
+						keys[id] = true
+						ids = append(ids, id)
+					}
+				}
+				r.Cases[i].ObservedIDs = ids
+			}
 			summary := *c
 			summary.Calls = nil
 			r.Cases[i].Capture = &summary
@@ -44,7 +63,7 @@ type diskSummary struct {
 	Row            Run
 }
 
-const summarySchema = 4
+const summarySchema = 5
 
 func cacheSummary(dir string, info os.FileInfo, r Run) {
 	_ = writeJSON(filepath.Join(dir, "summary.json"), diskSummary{summarySchema, info.Size(), info.ModTime().UnixNano(), summarize(r)})
@@ -271,11 +290,15 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 }
 
 type RunSettings struct {
-	Workers int    `json:"workers"`
-	Video   string `json:"video"`
+	MonthlyTokens int64  `json:"monthlyTokens,omitempty"`
+	Workers       int    `json:"workers"`
+	Video         string `json:"video"`
 }
 
 func (w *Workbench) saveRunSettings(settings RunSettings) error {
+	if settings.MonthlyTokens < 0 || settings.MonthlyTokens > 9007199254740991 {
+		return errors.New("请填写有效的每月 Token 提醒额度")
+	}
 	if settings.Workers < 1 {
 		return errors.New("全局并行数必须是正整数")
 	}
@@ -287,6 +310,7 @@ func (w *Workbench) saveRunSettings(settings RunSettings) error {
 	next := w.state
 	next.Agent.Workers = settings.Workers
 	next.Video = settings.Video
+	next.MonthlyTokens = settings.MonthlyTokens
 	if err := w.save(next); err != nil {
 		return err
 	}

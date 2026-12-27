@@ -1,7 +1,13 @@
 import type { LoginChange, Run, TestCase, Workspace } from '@/mygo'
-import { caseSection, sectionLibrary, type CaseSection } from './projects'
 import { isEqual } from 'es-toolkit/predicate'
 import { useCallback, useMemo, useState } from 'react'
+import { caseSection, sectionLibrary, type CaseSection } from './projects'
+
+function syncDataset(draft: TestCase | null, datasets: Workspace['datasets']) {
+  if (!draft?.datasetID) return draft
+  const row = datasets?.find((d) => d.id === draft.datasetID)
+  return row && row.data !== draft.data ? { ...draft, data: row.data } : draft
+}
 
 export function useCaseEditor(lib: Workspace, section: CaseSection) {
   const { cases, projects } = useMemo(() => sectionLibrary(lib.projects, lib.cases, section), [lib.projects, lib.cases, section])
@@ -27,11 +33,11 @@ export function useCaseEditor(lib: Workspace, section: CaseSection) {
     },
     [session],
   )
-  const draft = editing ?? cases[0] ?? null
+  const draft = useMemo(() => syncDataset(editing ?? cases[0] ?? null, lib.datasets), [editing, cases, lib.datasets])
   function savedDraft(submitted: TestCase, saved: TestCase) {
     setEditing((state) => {
       if (state.session !== session) return state
-      const changed = state.item && state.item !== draft
+      const changed = state.item && state.item !== editing
       if (submitted !== draft) {
         // Duplicating a case must not discard further edits to the original.
         return changed ? state : { item: saved, session: session + 1 }

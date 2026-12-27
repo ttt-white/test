@@ -1,7 +1,7 @@
-import { credentialStore } from '@/lib/platform'
 import { desktop, errorText } from '@/desktop'
 import { formatJSON, jsonError } from '@/lib/api'
-import { Workbench, type APIAssertion, type APIParam, type APIRequest, type APISecretRef } from '@/mygo'
+import { credentialStore } from '@/lib/platform'
+import { Workbench, type APIAssertion, type APIFormField, type APIParam, type APIRequest, type APISecretRef } from '@/mygo'
 import { Braces, KeyRound, Plus, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Confirm, IconButton, Message, Picker } from './shared'
@@ -33,7 +33,7 @@ export function APIParameters({
           <Checkbox
             aria-label={'启用' + title + ' ' + (p.name || i + 1)}
             checked={!p.disabled}
-            disabled={!!p.required}
+            disabled={!!p.required && !p.disabled}
             onCheckedChange={(v) => change(i, { disabled: !v })}
           />
           <Input
@@ -93,8 +93,14 @@ const checkKinds = [
   { value: 'exists', label: 'JSON 字段存在' },
   { value: 'equals', label: 'JSON 字段值相等' },
   { value: 'time', label: '耗时小于 (ms)' },
+  { value: 'type', label: '字段类型' },
+  { value: 'range', label: '数值范围' },
+  { value: 'length', label: '字段长度' },
+  { value: 'contains', label: '包含' },
+  { value: 'matches', label: '正则匹配' },
+  { value: 'header', label: '响应头相等' },
 ]
-export function APIAssertions({ request: { assertions }, update }: Fields) {
+export function APIAssertions({ request: { assertions, contract, checkContract }, update }: Fields) {
   function change(index: number, patch: Partial<APIAssertion>) {
     update({ assertions: assertions.map((row, i) => (i === index ? { ...row, ...patch } : row)) })
   }
@@ -111,6 +117,12 @@ export function APIAssertions({ request: { assertions }, update }: Fields) {
           添加断言
         </Button>
       </div>
+      {!!contract && (
+        <label className="api-caption">
+          <Checkbox checked={!!checkContract} onCheckedChange={(enabled) => update({ checkContract: !!enabled })} />
+          按状态码和媒体类型校验 OpenAPI 响应结构
+        </label>
+      )}
       {assertions.map((c, i) => (
         <div key={i} className="api-entry api-check">
           <Checkbox
@@ -125,28 +137,58 @@ export function APIAssertions({ request: { assertions }, update }: Fields) {
             onChange={(kind) =>
               change(i, {
                 kind,
-                path: ['exists', 'equals'].includes(kind) ? c.path : '',
-                value: kind === 'status' ? '2xx' : kind === 'time' ? '1000' : '',
+                path: !['time', 'status', 'header'].includes(kind) && c.kind !== 'header' ? c.path : '',
+                value:
+                  kind === 'status'
+                    ? '2xx'
+                    : kind === 'time'
+                      ? '1000'
+                      : kind === 'type'
+                        ? 'string'
+                        : kind === 'range'
+                          ? '[0,100]'
+                          : '',
               })
             }
           />
           <div className="api-values">
-            {['exists', 'equals'].includes(c.kind) && (
+            {!['time', 'status'].includes(c.kind) && (
               <Input
                 aria-label={'字段路径 ' + (i + 1)}
                 value={c.path}
                 spellCheck={false}
-                placeholder="data.list[0].id"
+                placeholder={c.kind === 'header' ? 'Content-Type' : 'data.list[0].id'}
                 onChange={(e) => change(i, { path: e.target.value })}
               />
             )}
-            {c.kind !== 'exists' && (
-              <Input
-                aria-label={'预期值 ' + (i + 1)}
+            {c.kind === 'type' ? (
+              <Picker
+                label={'预期类型 ' + (i + 1)}
+                options={['string', 'number', 'boolean', 'array', 'object', 'null'].map((value) => ({ value, label: value }))}
                 value={c.value}
-                placeholder={c.kind === 'status' ? '200,201 或 2xx' : c.kind === 'time' ? '1000' : '例如 0'}
-                onChange={(e) => change(i, { value: e.target.value })}
+                onChange={(value) => change(i, { value })}
               />
+            ) : (
+              c.kind !== 'exists' && (
+                <Input
+                  aria-label={'预期值 ' + (i + 1)}
+                  value={c.value}
+                  placeholder={
+                    c.kind === 'status'
+                      ? '200,201 或 2xx'
+                      : c.kind === 'time'
+                        ? '1000'
+                        : c.kind === 'matches'
+                          ? '^A[0-9]+$'
+                          : c.kind === 'range'
+                            ? '[0,100]'
+                            : c.kind === 'header'
+                              ? 'application/json'
+                              : '例如 0'
+                  }
+                  onChange={(e) => change(i, { value: e.target.value })}
+                />
+              )
             )}
           </div>
           <IconButton
@@ -158,12 +200,135 @@ export function APIAssertions({ request: { assertions }, update }: Fields) {
       ))}
       <p>
         字段路径支持 data.list[0].id 和根节点 $。值按 JSON 类型比较，数字 0 和字符串 “0”
-        不同。移除状态码断言或停用全部断言时，默认检查 2xx。
+        不同。范围包含两端，长度适用于数组、文本和对象，正则采用 Go 语法。移除状态码断言或停用全部断言时，默认检查 2xx。
       </p>
     </div>
   )
 }
-export function APIBody({ request, update }: Fields) {
+export function APIBody({ request, update, origin }: Fields & { origin: string }) {
+  const [error, setError] = useState('')
+  const [switchKind, ask] = useState('')
+  const [choosing, setChoosing] = useState(false)
+  const kind = request.bodyKind || 'json',
+    fields = request.form ?? []
+  function change(i: number, patch: Partial<APIFormField>) {
+    update({ form: fields.map((f, n) => (i === n ? { ...f, ...patch } : f)) })
+  }
+  async function choose(i: number) {
+    setChoosing(true)
+    setError('')
+    try {
+      const upload = await Workbench.chooseUpload(origin)
+      if (upload.id) change(i, { upload, disabled: false })
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setChoosing(false)
+    }
+  }
+  const replace = (bodyKind: string) => update({ bodyKind, body: '', form: [] })
+  return (
+    <div className="api-fields">
+      <div className="api-caption">
+        <strong>请求体格式</strong>
+        <Picker
+          label="请求体格式"
+          value={kind}
+          disabled={choosing || !!request.requiredFields?.length}
+          options={[
+            { value: 'json', label: 'JSON' },
+            { value: 'form', label: 'URL 编码表单' },
+            { value: 'multipart', label: 'Multipart 表单' },
+          ]}
+          onChange={(v) => {
+            if (kind !== v) {
+              if (fields.length || request.body.trim()) ask(v)
+              else replace(v)
+            }
+          }}
+        />
+      </div>
+      {kind === 'json' ? (
+        <JSONBody request={request} update={update} />
+      ) : (
+        <>
+          <div className="api-caption">
+            <strong>表单字段 · {fields.length}</strong>
+            <div className="console-actions">
+              <Button size="xs" variant="outline" onClick={() => update({ form: [...fields, { name: '', value: '' }] })}>
+                <Plus />
+                添加字段
+              </Button>
+              {kind === 'multipart' && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => update({ form: [...fields, { name: 'file', value: '', file: true }] })}
+                >
+                  <Plus />
+                  添加文件
+                </Button>
+              )}
+            </div>
+          </div>
+          {fields.map((f, i) => (
+            <div className="api-entry" key={i}>
+              <Checkbox
+                aria-label={'启用表单字段 ' + (i + 1)}
+                checked={!f.disabled}
+                disabled={!!f.required && !f.disabled}
+                onCheckedChange={(v) => change(i, { disabled: !v })}
+              />
+              <Input
+                aria-label={'表单字段名 ' + (i + 1)}
+                placeholder="字段名"
+                value={f.name}
+                readOnly={!!f.required}
+                onChange={(e) => change(i, { name: e.target.value })}
+              />
+              {f.file ? (
+                <Button variant="outline" size="sm" disabled={choosing || !desktop || !origin} onClick={() => void choose(i)}>
+                  {f.upload ? f.upload.name + ' · ' + f.upload.bytes + ' B' : '选择本机文件'}
+                </Button>
+              ) : (
+                <Input
+                  aria-label={'表单字段值 ' + (i + 1)}
+                  value={f.value}
+                  placeholder={f.required ? '必填' : '字段值'}
+                  onChange={(e) => change(i, { value: e.target.value, disabled: false })}
+                />
+              )}
+              {f.required ? (
+                <small className="api-required">必填</small>
+              ) : (
+                <IconButton
+                  icon={X}
+                  label={'移除表单字段 ' + (i + 1)}
+                  onClick={() => update({ form: fields.filter((_, n) => n !== i) })}
+                />
+              )}
+            </div>
+          ))}
+          <p>
+            同名字段可重复添加。文本合计最多 2 MB。
+            {kind === 'multipart' ? '文件合计最多 10 MB。文件只在所选站点可用，变更或导入后需重新选择。' : ''}
+          </p>
+        </>
+      )}
+      {error && <Message onClose={() => setError('')}>{error}</Message>}
+      {switchKind && (
+        <Confirm
+          title="更改请求体格式？"
+          description="当前请求体和表单字段将清空，保存用例后生效。"
+          action="确认更改"
+          onClose={() => ask('')}
+          onConfirm={() => replace(switchKind)}
+        />
+      )}
+    </div>
+  )
+}
+function JSONBody({ request, update }: Fields) {
   const issue = jsonError(request.body)
   return (
     <div className="api-fields">
@@ -310,5 +475,50 @@ function SecretField({ scope }: { scope: APISecretRef }) {
         />
       )}
     </>
+  )
+}
+
+export function APIExtractions({ request, update }: Fields) {
+  const entries = request.extracts ?? []
+  return (
+    <section className="api-fields">
+      <div className="api-caption">
+        <strong>从本次成功响应提取业务字段</strong>
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={entries.length >= 32}
+          onClick={() => update({ extracts: [...entries, { name: '', path: '' }] })}
+        >
+          <Plus data-icon="inline-start" />
+          添加变量
+        </Button>
+      </div>
+      {entries.map((item, i) => (
+        <div className="api-values" key={i}>
+          <Input
+            aria-label={'变量名称 ' + (i + 1)}
+            placeholder="orderId"
+            value={item.name}
+            onChange={(event) => update({ extracts: entries.map((x, j) => (i === j ? { ...x, name: event.target.value } : x)) })}
+          />
+          <Input
+            aria-label={'提取字段 ' + (i + 1)}
+            placeholder="data.orderId"
+            value={item.path}
+            onChange={(event) => update({ extracts: entries.map((x, j) => (i === j ? { ...x, path: event.target.value } : x)) })}
+          />
+          <IconButton
+            label={'移除变量 ' + (i + 1)}
+            icon={X}
+            onClick={() => update({ extracts: entries.filter((_, j) => i !== j) })}
+          />
+        </div>
+      ))}
+      <p>
+        在后续调用的路径参数、查询参数、表单文本或 JSON 值中填写 <code>{'{{flow.orderId}}'}</code>
+        。仅支持文本、数字和布尔值。请勿提取凭据，变量不会写入历史。单独调试时请使用固定参数。
+      </p>
+    </section>
   )
 }

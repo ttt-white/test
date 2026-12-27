@@ -11,6 +11,12 @@ export interface APIAssertion {
   disabled?: boolean;
 }
 
+export interface APICatalog {
+  name: string;
+  projectID: string;
+  routes: APIRoute[];
+}
+
 export interface APICheck {
   text: string;
   passed: boolean;
@@ -18,6 +24,7 @@ export interface APICheck {
 }
 
 export interface APIDebugInput {
+  dataRow?: number;
   flow?: APIFlowLink;
   id: string;
   case: TestCase;
@@ -32,7 +39,13 @@ export interface APIDocument {
   operations: APIOperation[];
 }
 
+export interface APIExtraction {
+  name: string;
+  path: string;
+}
+
 export interface APIFlow {
+  suggestions?: FlowSuggestion[];
   ref: APIFlowRef;
   version: string;
   steps: APIFlowStep[];
@@ -92,13 +105,25 @@ export interface APIFlowStep {
   disabled: boolean;
 }
 
+export interface APIFormField {
+  name: string;
+  value: string;
+  required?: boolean;
+  disabled?: boolean;
+  file?: boolean;
+  upload?: APIUpload;
+}
+
 export interface APIImport {
+  catalog?: APICatalog;
+  updateContracts?: boolean;
   projectID: string;
   baseURL: string;
   operations: APIOperation[];
 }
 
 export interface APIImportResult {
+  updated?: number;
   added: number;
   skipped: number;
   pending: number;
@@ -106,6 +131,7 @@ export interface APIImportResult {
 }
 
 export interface APIOperation {
+  contractIssue?: string;
   name: string;
   tag: string;
   path: string;
@@ -125,6 +151,13 @@ export interface APIParam {
 
 /** A case carries the authentication scheme, never the credential. */
 export interface APIRequest {
+  bodyKind?: string;
+  form?: APIFormField[];
+  contract?: string;
+  checkContract?: boolean;
+  document?: string;
+  dataDriven?: boolean;
+  extracts?: APIExtraction[];
   method: string;
   params: APIParam[];
   body: string;
@@ -143,6 +176,15 @@ export interface APIResponse {
   body: string;
   error: string;
   failureKind: string;
+}
+
+/**
+ * The optional local catalog holds method + route only, including unchecked
+ * operations. It is never used to construct or authorize a network request.
+ */
+export interface APIRoute {
+  method: string;
+  url: string;
 }
 
 export interface APISecretRef {
@@ -169,6 +211,12 @@ export interface APITarget {
   method: string;
   write: boolean;
   previewKey: string;
+}
+
+export interface APIUpload {
+  id: string;
+  name: string;
+  bytes: number;
 }
 
 export interface AgentSettings {
@@ -199,6 +247,8 @@ export interface AuditEntry {
 }
 
 export interface BackupPreview {
+  catalogs: number;
+  datasets: number;
   group: string;
   projects: number;
   cases: number;
@@ -216,17 +266,44 @@ export interface BoardUpdate {
   board?: TaskBoard;
 }
 
+export interface BrowserSnapshot {
+  engine: string;
+  width: number;
+  height: number;
+  color: string;
+  version: string;
+  platform: string;
+  scale: number;
+}
+
 /**
  * CaseBundle contains just the selected definitions and their dependencies.
  * File IDs are local references, never IDs to update in the destination.
  */
 export interface CaseBundle {
+  datasets?: Dataset[];
   projects: Project[];
   cases: TestCase[];
   sharedSteps: SharedStep[];
 }
 
+export interface CaseMetadata {
+  owner: string;
+  tags: string;
+  priority: string;
+}
+
 export interface CaseResult {
+  visual?: VisualResult;
+  visualScope?: string;
+  evidence?: PageEvidence;
+  tags?: string;
+  owner?: string;
+  priority?: string;
+  httpMs?: number;
+  observedIDs?: string[];
+  profile?: RunProfile;
+  snapshot?: BrowserSnapshot;
   sourceDetails?: SourceDetails;
   capture?: APIFlowCapture;
   flow?: APIFlowLink;
@@ -272,6 +349,30 @@ export interface Check {
   duration: number;
 }
 
+export interface CoverageItem {
+  method: string;
+  url: string;
+  document?: string;
+  projectID?: string;
+  observed: boolean;
+  cases: number;
+  business: boolean;
+  contract: boolean;
+  last: string;
+  runID?: string;
+  caseID?: string;
+}
+
+/**
+ * Each linked case keeps an immutable snapshot. Historical revisions and CSV
+ * exports stay usable after the current dataset changes or is removed.
+ */
+export interface Dataset {
+  id: string;
+  name: string;
+  data: string;
+}
+
 export interface Draft {
   repairRun?: string;
   repairCase?: string;
@@ -313,6 +414,17 @@ export interface Finding {
 }
 
 /**
+ * Only suggest one-to-one matches within the same source, data row, project
+ * and destination. Never silently transfer user inputs when a flow changes.
+ */
+export interface FlowSuggestion {
+  index: number;
+  previous: number;
+  request: APIRequest;
+  disabled: boolean;
+}
+
+/**
  * Only structured, displayable data crosses the bridge. The original report
  * contains executable HTML and provider payloads and is never loaded in MyGo.
  */
@@ -346,6 +458,7 @@ export interface HistoryQuery {
 }
 
 export interface InsightPage {
+  budget?: TokenBudget;
   rows: InsightRow[];
   total: number;
   offset: number;
@@ -360,6 +473,7 @@ export interface InsightQuery {
 }
 
 export interface InsightRow {
+  meteredPassed: number;
   name: string;
   caseID?: string;
   runID: string;
@@ -418,9 +532,23 @@ export interface LoginChange {
   remove: boolean;
 }
 
+export interface MetadataEdit {
+  id: string;
+  before: CaseMetadata;
+  after: CaseMetadata;
+}
+
 export interface Model {
   id: string;
   family: string;
+}
+
+export interface NetworkMock {
+  method: string;
+  path: string;
+  status: number;
+  body: string;
+  delay: number;
 }
 
 /**
@@ -440,7 +568,23 @@ export interface ObservedCall {
   failed: boolean;
 }
 
+export interface PageChecks {
+  mocks?: NetworkMock[];
+  visual?: VisualPolicy;
+  evidence?: boolean;
+  accessibility?: boolean;
+}
+
+export interface PageEvidence {
+  console: number;
+  exceptions: number;
+  network: number;
+  mockHits: number;
+}
+
 export interface PreviewCase {
+  uploads?: string[];
+  profile?: RunProfile;
   flow?: APIFlowLink;
   unknownOrigin?: boolean;
   method?: string;
@@ -487,6 +631,52 @@ export interface Provider {
   models: Model[];
 }
 
+export interface QualityPage {
+  summary: QualityStat;
+  http: QualityStat;
+  trend: QualityStat[];
+  failures: QualityStat[];
+  rows: QualityStat[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+/**
+ * The summary index retains durations and route fingerprints only. Never build
+ * charts from raw error messages, response bodies, or concrete request URLs.
+ */
+export interface QualityQuery {
+  days: number;
+  projectID?: string;
+  environmentID?: string;
+  tag?: string;
+  owner?: string;
+  priority?: string;
+  kind?: string;
+  failure?: string;
+  offset?: number;
+}
+
+export interface QualityStat {
+  name: string;
+  passed: number;
+  failed: number;
+  other: number;
+  firstFailed: number;
+  retries: number;
+  recovered: number;
+  samples: number;
+  p50: number;
+  p95: number;
+  max: number;
+  runID?: string;
+  caseID?: string;
+  lastMs: number;
+  lastAt?: number;
+  streak: number;
+}
+
 export interface RecentResults {
   flows?: APIFlowSource[];
   latestFlowID?: string;
@@ -521,6 +711,7 @@ export interface ReviewItem {
 }
 
 export interface Run {
+  checksHash?: string;
   hasError?: boolean;
   modelKey?: string;
   videoPolicy?: string;
@@ -548,6 +739,10 @@ export interface Run {
 }
 
 export interface RunPreview {
+  budget?: TokenBudget;
+  budgetUnavailable?: boolean;
+  mockCount?: number;
+  visual?: boolean;
   modelIssue?: string;
   modelKey?: string;
   modelChanged?: boolean;
@@ -562,7 +757,16 @@ export interface RunPreview {
   previewKey: string;
 }
 
+/** A profile belongs to the tested page. Never derive its color from the host UI. */
+export interface RunProfile {
+  engine: string;
+  width: number;
+  height: number;
+  color: string;
+}
+
 export interface RunSettings {
+  monthlyTokens?: number;
   workers: number;
   video: string;
 }
@@ -637,6 +841,18 @@ export interface Setup {
   claude: string;
   mcp: string;
   cli: string;
+}
+
+/**
+ * The editor includes the previous definition and the exact references it
+ * showed to the user. A second window may have edited either since then.
+ */
+export interface SharedReview {
+  dataset?: Dataset;
+  step?: SharedStep;
+  caseIDs: string[];
+  suiteIDs: string[];
+  timedIDs: string[];
 }
 
 export interface SharedStep {
@@ -765,6 +981,8 @@ export interface Step {
  * changes membership. A missing ID is retained until explicitly removed.
  */
 export interface Suite {
+  checks?: PageChecks;
+  profiles?: RunProfile[];
   flow?: boolean;
   id: string;
   name: string;
@@ -786,6 +1004,10 @@ export interface TaskBoard {
 }
 
 export interface TestCase {
+  datasetID?: string;
+  tags?: string;
+  owner?: string;
+  priority?: string;
   api?: APIRequest;
   data?: string;
   id: string;
@@ -820,6 +1042,12 @@ export interface TimedSuite {
   paused?: string;
 }
 
+export interface TokenBudget {
+  limit: number;
+  used: number;
+  missing: number;
+}
+
 export interface VideoUsage {
   previewKey: string;
   files: number;
@@ -828,7 +1056,28 @@ export interface VideoUsage {
   reclaimable: number;
 }
 
+export interface VisualPolicy {
+  tolerance: number;
+  pixels: number;
+  percent: number;
+  masks?: string[];
+}
+
+export interface VisualResult {
+  state: string;
+  message: string;
+  currentHash?: string;
+  baseHash?: string;
+  pixels: number;
+  total: number;
+  allowed: number;
+  tolerance: number;
+}
+
 export interface Workspace {
+  monthlyTokens?: number;
+  datasets?: Dataset[];
+  catalogs?: APICatalog[];
   sources?: Record<string, SourceRule>;
   flowSites?: APIFlowSites[];
   timed?: TimedSuite[];
@@ -855,6 +1104,7 @@ export const Workbench = {
   apiFlow: bind<[APIFlowRef], APIFlow>("Workbench.APIFlow", (ref: APIFlowRef) => [ref]),
   analyzeSource: bind<[string, string], void>("Workbench.AnalyzeSource", (runID: string, caseID: string) => [runID, caseID]),
   appUpdateStatus: bind<[], AppUpdate>("Workbench.AppUpdateStatus", () => []),
+  approveVisual: bind<[string, number, string], void>("Workbench.ApproveVisual", (id: string, index: number, hash: string) => [id, index, hash]),
   audit: bind<[], AuditEntry[]>("Workbench.Audit", () => []),
   backupAssets: bind<[], boolean>("Workbench.BackupAssets", () => []),
   board: bind<[], TaskBoard>("Workbench.Board", () => []),
@@ -880,11 +1130,14 @@ export const Workbench = {
    * inspecting a path supplied by JavaScript or by a model.
    */
   chooseSourceFolders: bind<[boolean], SourceFolder[]>("Workbench.ChooseSourceFolders", (multiple: boolean) => [multiple]),
+  chooseUpload: bind<[string], APIUpload>("Workbench.ChooseUpload", (origin: string) => [origin]),
   cleanVideos: bind<[number, boolean, string], VideoUsage>("Workbench.CleanVideos", (before: number, passedOnly: boolean, previewKey: string) => [before, passedOnly, previewKey]),
   configure: bind<[AgentSettings], void>("Workbench.Configure", (settings: AgentSettings) => [settings]),
   confirmSourceAI: bind<[SourceRef, string, number[]], void>("Workbench.ConfirmSourceAI", (ref: SourceRef, previewKey: string, numbers: number[]) => [ref, previewKey, numbers]),
+  coverage: bind<[string], CoverageItem[]>("Workbench.Coverage", (environment: string) => [environment]),
   current: bind<[], Run | null>("Workbench.Current", () => []),
   deleteCase: bind<[string], void>("Workbench.DeleteCase", (id: string) => [id]),
+  deleteDataset: bind<[string], void>("Workbench.DeleteDataset", (id: string) => [id]),
   deleteEnvironment: bind<[string], void>("Workbench.DeleteEnvironment", (id: string) => [id]),
   deleteProject: bind<[string], void>("Workbench.DeleteProject", (id: string) => [id]),
   deleteProvider: bind<[string], void>("Workbench.DeleteProvider", (id: string) => [id]),
@@ -921,6 +1174,7 @@ export const Workbench = {
   previewBackup: bind<[string], BackupPreview>("Workbench.PreviewBackup", (source: string) => [source]),
   previewRun: bind<[LaunchRequest], RunPreview>("Workbench.PreviewRun", (in_: LaunchRequest) => [in_]),
   previewSourceAI: bind<[SourceRef], SourcePreview>("Workbench.PreviewSourceAI", (ref: SourceRef) => [ref]),
+  quality: bind<[QualityQuery], QualityPage>("Workbench.Quality", (q: QualityQuery) => [q]),
   recentResults: bind<[], RecentResults>("Workbench.RecentResults", () => []),
   repairDraft: bind<[string, string, string, string], Draft>("Workbench.RepairDraft", (runID: string, caseID: string, version: string, body: string) => [runID, caseID, version, body]),
   replay: bind<[string], Frame[]>("Workbench.Replay", (id: string) => [id]),
@@ -935,6 +1189,7 @@ export const Workbench = {
   saveAPIFlowSites: bind<[APIFlowSites], void>("Workbench.SaveAPIFlowSites", (sites: APIFlowSites) => [sites]),
   saveCase: bind<[TestCase], TestCase>("Workbench.SaveCase", (c: TestCase) => [c]),
   saveCaseWithLogin: bind<[TestCase, LoginChange], TestCase>("Workbench.SaveCaseWithLogin", (c: TestCase, change: LoginChange) => [c, change]),
+  saveDataset: bind<[Dataset, SharedReview], Dataset>("Workbench.SaveDataset", (row: Dataset, review: SharedReview) => [row, review]),
   saveEnvironment: bind<[SiteEnvironment], SiteEnvironment>("Workbench.SaveEnvironment", (row: SiteEnvironment) => [row]),
   saveProject: bind<[Project, string], Project>("Workbench.SaveProject", (p: Project, wrapID: string) => [p, wrapID]),
   saveProjectSources: bind<[Project, string, SourceRule], Project>("Workbench.SaveProjectSources", (p: Project, wrapID: string, rule: SourceRule) => [p, wrapID, rule]),
@@ -953,5 +1208,8 @@ export const Workbench = {
   startRun: bind<[LaunchRequest], Run>("Workbench.StartRun", (in_: LaunchRequest) => [in_]),
   stopRun: bind<[string], void>("Workbench.StopRun", (id: string) => [id]),
   suggestRepair: bind<[string, string], RepairSuggestion>("Workbench.SuggestRepair", (runID: string, caseID: string) => [runID, caseID]),
+  updateCaseMetadata: bind<[MetadataEdit[]], void>("Workbench.UpdateCaseMetadata", (items: MetadataEdit[]) => [items]),
+  updateSharedStep: bind<[SharedStep, SharedReview], SharedStep>("Workbench.UpdateSharedStep", (row: SharedStep, review: SharedReview) => [row, review]),
   videoUsage: bind<[number, boolean], VideoUsage>("Workbench.VideoUsage", (before: number, passedOnly: boolean) => [before, passedOnly]),
+  visualImage: bind<[string, number, string], string>("Workbench.VisualImage", (id: string, index: number, kind: string) => [id, index, kind]),
 } as const;

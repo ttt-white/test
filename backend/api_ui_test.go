@@ -117,6 +117,51 @@ func TestAPIFlowWorkbenchUI(t *testing.T) {
 	}
 }
 
+func TestAPIQualityWorkbenchUI(t *testing.T) {
+	if os.Getenv("MIDSCENE_API_UI") != "1" {
+		t.Skip("requires Playwright Chromium")
+	}
+	w := newTestApp(t)
+	w.state.Video = "off"
+	w.state.Cases = nil
+	d := &Desktop{client: &localClient{direct: w}, media: w}
+	var hits, orders atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/":
+			out.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(out, `<body style="background:white;color:black"><label>订单<input></label><span id="clock">时间</span><script>fetch('/api/items').then(r=>r.json()).then(x=>document.title='结果 '+x.length)</script></body>`)
+		case "/api/items":
+			hits.Add(1)
+			http.NotFound(out, req)
+		case "/orders/007", "/orders/008":
+			orders.Add(1)
+			out.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(out, `{"state":"ready"}`)
+		default:
+			http.NotFound(out, req)
+		}
+	}))
+	defer server.Close()
+	web, err := d.SaveCase(TestCase{Name: "订单表单", ProjectID: "default", URL: server.URL + "/", Mode: "script", Script: `await expect(page).toHaveTitle('结果 0'); await page.getByLabel('订单').fill(data.id)`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := apiFixture(server.URL + "/orders/{id}")
+	api.API.Params = []APIParam{{In: "path", Name: "id", Value: "{{data.id}}"}}
+	api.API.Assertions = []APIAssertion{{Kind: "equals", Path: "state", Value: "ready"}}
+	if _, err = d.SaveCase(api); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.SaveSuite(Suite{Name: "订单回归", Workers: 2, Browser: "headless", CaseIDs: []string{web.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	runAPIUI(t, d, server.URL, "quality")
+	lib := w.Library()
+	if len(lib.Datasets) != 1 || len(lib.Cases) != 2 || lib.Cases[1].DatasetID != lib.Datasets[0].ID || lib.Cases[0].DatasetID != lib.Datasets[0].ID || lib.Cases[1].Owner != "研发" || orders.Load() != 2 || hits.Load() != 0 {
+		t.Fatal("unexpected shared data, request count or mock", lib, orders.Load(), hits.Load())
+	}
+}
 func runAPIUI(t *testing.T, desktop any, origin, mode string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -139,7 +184,10 @@ func runAPIUI(t *testing.T, desktop any, origin, mode string) {
 	var mu sync.Mutex
 	calls := bufio.NewScanner(output)
 	calls.Buffer(make([]byte, 64<<10), 32<<20)
-	allowed := strings.Fields("Board BoardChanges RuntimeStatus Environment InitializeLimit Library HistoryPage RecentResults RunDetail APIFlow SaveAPIFlow SaveAPIFlowSites CaseVersions PreviewAPIDocument ImportAPICases SaveCase ManageAPISecret PreviewAPIRequest SendAPIRequest CancelAPIRequest PreviewRun StartRun StopRun SaveSuite Diagnose Insights Search")
+	allowed := strings.Fields("Board BoardChanges RuntimeStatus Environment InitializeLimit Library HistoryPage RecentResults RunDetail APIFlow SaveAPIFlow SaveAPIFlowSites CaseVersions PreviewAPIDocument ImportAPICases SaveCase ManageAPISecret PreviewAPIRequest SendAPIRequest CancelAPIRequest PreviewRun StartRun StopRun SaveSuite Diagnose Insights Quality Coverage Search")
+	if mode == "quality" {
+		allowed = append(allowed, strings.Fields("SaveDataset DeleteDataset SaveSharedStep UpdateSharedStep UpdateCaseMetadata Screenshot VisualImage ApproveVisual VideoUsage SaveRunSettings")...)
+	}
 	if mode == "sources" {
 		allowed = append(allowed, strings.Fields("SaveProject SaveProjectSources CheckSourceFolders ChooseSourceFolders SourceContext AnalyzeSource PreviewSourceAI ConfirmSourceAI ExportReport")...)
 	}

@@ -14,24 +14,26 @@ type InsightQuery struct {
 	Offset int    `json:"offset"`
 }
 type InsightRow struct {
-	Name       string `json:"name"`
-	CaseID     string `json:"caseID,omitempty"`
-	RunID      string `json:"runID"`
-	LastAt     int64  `json:"lastAt"`
-	Origin     string `json:"origin,omitempty"`
-	Version    string `json:"version,omitempty"`
-	Browser    string `json:"browser,omitempty"`
-	Mode       string `json:"mode,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Executions int    `json:"executions"`
-	Failed     int    `json:"failed"`
-	Switches   int    `json:"switches"`
-	Duration   int64  `json:"duration"`
-	Tokens     int64  `json:"tokens"`
-	Metered    int    `json:"metered"`
-	Replans    int    `json:"replans"`
+	MeteredPassed int    `json:"meteredPassed"`
+	Name          string `json:"name"`
+	CaseID        string `json:"caseID,omitempty"`
+	RunID         string `json:"runID"`
+	LastAt        int64  `json:"lastAt"`
+	Origin        string `json:"origin,omitempty"`
+	Version       string `json:"version,omitempty"`
+	Browser       string `json:"browser,omitempty"`
+	Mode          string `json:"mode,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Executions    int    `json:"executions"`
+	Failed        int    `json:"failed"`
+	Switches      int    `json:"switches"`
+	Duration      int64  `json:"duration"`
+	Tokens        int64  `json:"tokens"`
+	Metered       int    `json:"metered"`
+	Replans       int    `json:"replans"`
 }
 type InsightPage struct {
+	Budget  *TokenBudget `json:"budget,omitempty"`
 	Rows    []InsightRow `json:"rows"`
 	Total   int          `json:"total"`
 	Offset  int          `json:"offset"`
@@ -48,6 +50,9 @@ func (r *InsightRow) add(c CaseResult) {
 	r.Tokens += c.Tokens
 	if c.Tokens > 0 {
 		r.Metered++
+		if c.Status == "passed" {
+			r.MeteredPassed++
+		}
 	}
 	r.Replans += c.Replans
 }
@@ -64,13 +69,56 @@ func (w *Workbench) insights(q InsightQuery) (InsightPage, error) {
 	if q.Days > 0 {
 		since = time.Now().AddDate(0, 0, -q.Days).UnixMilli()
 	}
-	return aggregate(rows, w.Library(), q, since), nil
+	s := w.Library()
+	p := aggregate(rows, s, q, since)
+	if q.Group != "flaky" {
+		p.Budget = monthlyUsage(rows, s.MonthlyTokens, time.Now())
+	}
+	return p, nil
+}
+
+type TokenBudget struct {
+	Limit   int64 `json:"limit"`
+	Used    int64 `json:"used"`
+	Missing int   `json:"missing"`
+}
+
+// Compare local calendar months. Missing usage never counts as a zero-cost run.
+func monthlyUsage(runs []Run, limit int64, now time.Time) *TokenBudget {
+	if limit <= 0 {
+		return nil
+	}
+	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	until := start.AddDate(0, 1, 0).UnixMilli()
+	b := &TokenBudget{Limit: limit}
+	for _, r := range runs {
+		if r.Started < start.UnixMilli() {
+			break
+		}
+		if r.Started >= until || r.Smoke || !complete(r) {
+			continue
+		}
+		for _, c := range r.Cases {
+			if !meteredCandidate(c) {
+				continue
+			}
+			if c.Tokens > 0 {
+				b.Used += c.Tokens
+			} else {
+				b.Missing++
+			}
+		}
+	}
+	return b
+}
+func meteredCandidate(c CaseResult) bool {
+	return (c.UsesAI || c.Mode == "ai" || c.Tokens > 0) && c.Status != "pending" && c.Status != "skipped" && (c.Status != "canceled" || c.Started != 0)
 }
 
 // The index is newest first. Compare consecutive completed outcomes within
 // an exact configuration. A single regression is not evidence of instability.
 func aggregate(runs []Run, s Workspace, q InsightQuery, since int64) InsightPage {
-	type key struct{ subject, version, browser, mode, origin, model string }
+	type key struct{ subject, version, browser, mode, origin, model, environment string }
 	type counters struct {
 		InsightRow
 		last string
@@ -94,7 +142,7 @@ func aggregate(runs []Run, s Workspace, q InsightQuery, since int64) InsightPage
 			if ai {
 				model = r.Model
 			}
-			if q.Group != "flaky" && (!ai || c.Status == "pending" || c.Status == "canceled" && c.Started == 0) {
+			if q.Group != "flaky" && !meteredCandidate(c) {
 				continue
 			}
 			k := key{subject: c.ID}
@@ -104,7 +152,10 @@ func aggregate(runs []Run, s Workspace, q InsightQuery, since int64) InsightPage
 				if c.Origin == "" || c.Version == "" || c.Mode == "" || r.Browser == "" || !c.comparable() {
 					continue
 				}
-				k = key{c.ID, c.Version, r.Browser, c.Mode, c.Origin, model}
+				k = key{c.ID, c.Version, r.Browser, c.Mode, c.Origin, model, r.EnvironmentID}
+				if r.EnvironmentName != "" {
+					name += " · " + r.EnvironmentName
+				}
 				if ai && r.ModelKey != "" {
 					k.model = r.ModelKey
 				}

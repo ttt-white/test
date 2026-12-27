@@ -13,15 +13,22 @@ import (
 
 // A case carries the authentication scheme, never the credential.
 type APIRequest struct {
-	Method         string         `json:"method"`
-	Params         []APIParam     `json:"params"`
-	Body           string         `json:"body"`
-	BodyRequired   bool           `json:"bodyRequired,omitempty"`
-	RequiredFields []string       `json:"requiredFields,omitempty"`
-	Auth           string         `json:"auth"`
-	AuthHeader     string         `json:"authHeader"`
-	TimeoutMS      int            `json:"timeoutMs"`
-	Assertions     []APIAssertion `json:"assertions"`
+	BodyKind       string          `json:"bodyKind,omitempty"`
+	Form           []APIFormField  `json:"form,omitempty"`
+	Contract       string          `json:"contract,omitempty"`
+	CheckContract  bool            `json:"checkContract,omitempty"`
+	Document       string          `json:"document,omitempty"`
+	DataDriven     bool            `json:"dataDriven,omitempty"`
+	Extracts       []APIExtraction `json:"extracts,omitempty"`
+	Method         string          `json:"method"`
+	Params         []APIParam      `json:"params"`
+	Body           string          `json:"body"`
+	BodyRequired   bool            `json:"bodyRequired,omitempty"`
+	RequiredFields []string        `json:"requiredFields,omitempty"`
+	Auth           string          `json:"auth"`
+	AuthHeader     string          `json:"authHeader"`
+	TimeoutMS      int             `json:"timeoutMs"`
+	Assertions     []APIAssertion  `json:"assertions"`
 }
 type APIParam struct {
 	In       string `json:"in"`
@@ -110,6 +117,8 @@ func (c *TestCase) normalizeAPI() {
 	if a.TimeoutMS == 0 {
 		a.TimeoutMS = defaultAPITimeout
 	}
+	a.Form = slices.Clone(a.Form)
+	a.Extracts = slices.Clone(a.Extracts)
 	a.Params = append([]APIParam{}, a.Params...)
 	a.Assertions = append([]APIAssertion{}, a.Assertions...)
 	a.RequiredFields = slices.Clone(a.RequiredFields)
@@ -133,7 +142,15 @@ func (c TestCase) prepareAPI(ready bool) (*http.Request, error) {
 	if c.Mode != "api" || a == nil || !slices.Contains(apiMethods, a.Method) {
 		return nil, errors.New("请检查接口请求方法")
 	}
-	if c.Data != "" {
+	if a.CheckContract || a.Contract != "" && !ready {
+		if _, err := loadContract(a.Contract); err != nil {
+			return nil, err
+		}
+	}
+	if err := a.validateExtractions(); err != nil {
+		return nil, err
+	}
+	if (c.Data != "") != a.DataDriven || (ready && a.DataDriven) {
 		return nil, errors.New("接口用例请先移除网页测试数据集，避免重复请求")
 	}
 	if c.HasLogin {
@@ -228,6 +245,9 @@ func (c TestCase) prepareAPI(ready bool) (*http.Request, error) {
 	if loginSite(expanded) != loginSite(c.URL) {
 		return nil, errors.New("路径参数不能改变请求站点")
 	}
+	if err := a.validateForm(headers, ready); err != nil {
+		return nil, err
+	}
 	body := strings.TrimSpace(a.Body)
 	if body != "" {
 		if a.Method == "GET" || a.Method == "HEAD" {
@@ -250,7 +270,7 @@ func (c TestCase) prepareAPI(ready bool) (*http.Request, error) {
 				}
 			}
 		}
-	} else if ready && a.BodyRequired {
+	} else if ready && a.BodyRequired && (a.BodyKind == "" || a.BodyKind == "json") {
 		return nil, errors.New("请补充必填 JSON 请求体")
 	}
 	for i, check := range a.Assertions {

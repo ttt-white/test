@@ -43,6 +43,7 @@ type APISecretRef struct {
 	AuthHeader string `json:"authHeader"`
 }
 type APIDebugInput struct {
+	DataRow       int          `json:"dataRow,omitempty"`
 	Flow          *APIFlowLink `json:"flow,omitempty"`
 	ID            string       `json:"id"`
 	Case          TestCase     `json:"case"`
@@ -109,6 +110,9 @@ func (w *Workbench) apiDebugTarget(in APIDebugInput) (TestCase, APITarget, error
 	var target APITarget
 	row.URL = strings.TrimSpace(row.URL)
 	s := w.Library()
+	if err := s.datasetCurrent(row); err != nil {
+		return row, target, err
+	}
 	if in.Flow != nil {
 		if err := w.checkFlowDebug(s, *in.Flow, row); err != nil {
 			return row, target, err
@@ -131,9 +135,27 @@ func (w *Workbench) apiDebugTarget(in APIDebugInput) (TestCase, APITarget, error
 			return row, target, err
 		}
 	}
+	if row.API == nil {
+		return row, target, errors.New("缺少接口配置")
+	}
+	if row.API.DataDriven {
+		records, err := dataRows(row.Data)
+		if err != nil || in.DataRow < 1 || in.DataRow > len(records) {
+			return row, target, errors.New("请先选择有效的调试数据行")
+		}
+		row, err = bindAPI(row, "data", records[in.DataRow-1])
+		if err != nil {
+			return row, target, err
+		}
+	} else if _, err := bindAPI(row, "", nil); err != nil {
+		return row, target, errors.New("调试不能使用动线运行变量，请填写具体参数或运行整条动线")
+	}
 	req, err := row.prepareAPI(true)
 	if err != nil {
 		return row, target, err
+	}
+	if e := w.checkUploads(row); e != nil {
+		return row, target, e
 	}
 	target = APITarget{URL: req.URL.String(), Method: req.Method, Write: apiWrite(req.Method), PreviewKey: digest([]any{row, in.EnvironmentID, in.Flow})}
 	return row, target, nil
@@ -183,11 +205,17 @@ func apiSafeURL(raw string) string {
 }
 
 func (w *Workbench) requestAPI(parent context.Context, c TestCase, debug bool) APIResponse {
+	return w.requestWithVariables(parent, c, debug, nil)
+}
+func (w *Workbench) requestWithVariables(parent context.Context, c TestCase, debug bool, vars map[string]any) APIResponse {
 	out := APIResponse{Checks: []APICheck{}}
 	fail := func(kind, msg string) APIResponse { out.FailureKind = kind; out.Error = msg; return out }
 	req, err := c.prepareAPI(true)
 	if err != nil {
 		return fail("请求配置", err.Error())
+	}
+	if e := w.formBody(req, *c.API); e != nil {
+		return fail("请求配置", e.Error())
 	}
 	out.Stats = APIStats{Method: req.Method, URL: apiSafeURL(c.URL)}
 	header, _ := c.API.authName()
@@ -244,7 +272,22 @@ func (w *Workbench) requestAPI(parent context.Context, c TestCase, debug bool) A
 	if len(data) > apiResponseLimit {
 		return fail("响应过大", "响应超过 4 MB，已停止读取，未执行断言")
 	}
-	out.Checks, out.FailureKind = evaluateAPI(c.API.Assertions, data, out.Stats)
+	out.Checks, out.FailureKind = evaluateAPI(c.API.Assertions, data, out.Stats, res.Header)
+	if c.API.CheckContract {
+		check := checkContract(c.API.Contract, res.StatusCode, res.Header.Get("Content-Type"), data)
+		out.Checks = append(out.Checks, check)
+		if !check.Passed && out.FailureKind == "" {
+			out.FailureKind = "接口契约"
+		}
+	}
+	if out.FailureKind == "" {
+		for _, check := range extractAPI(*c.API, data, secret, vars) {
+			out.Checks = append(out.Checks, check)
+			if !check.Passed {
+				out.FailureKind = "变量提取"
+			}
+		}
+	}
 	if !debug && out.FailureKind != "" && c.ProjectID != "" && w.Library().sourceRule(c.ProjectID).Auto {
 		out.Stats.sourceCode = sourceBusinessCode(data, secret)
 	}

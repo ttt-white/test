@@ -600,6 +600,20 @@ try {
   const mode = async (name) => page.locator('.segmented [aria-label="' + name + '"]').click()
   await mode('Playwright 脚本')
   const code = page.locator('.cm-content')
+  await expect(btn('复制脚本')).toBeDisabled()
+  await btn('填入示例').click()
+  await expect(code).toContainText('getByPlaceholder')
+  await code.fill('await page.title()')
+  await mode('AI 操作')
+  await mode('Playwright 脚本')
+  await expect(code).toHaveText('await page.title()')
+  await btn('填入示例').click()
+  await expect(page.getByRole('alertdialog')).toContainText('替换当前脚本')
+  await btn('取消', page.getByRole('alertdialog')).click()
+  await expect(code).toHaveText('await page.title()')
+  await btn('填入示例').click()
+  await btn('替换脚本').click()
+  await expect(code).toContainText('getByPlaceholder')
   await code.fill('await page.title()')
   await mode('ego lite')
   await expect(code).toHaveAttribute('aria-label', 'ego lite 脚本')
@@ -633,7 +647,9 @@ try {
   await expect(inspector).toContainText('Node.js')
   assert.equal(await page.evaluate(() => window.calls.filter(([m]) => m === 'InstallRuntime').length), 3)
   assert.deepEqual(errors, [])
-  console.log('PASS no unrelated evidence, independent script drafts and preserved YAML through missing runtime')
+  console.log(
+    'PASS lazy script examples, replacement confirmation, independent script drafts and preserved YAML through missing runtime',
+  )
   await mode('AI 操作')
   await page.evaluate(() => {
     window.delaySave = true

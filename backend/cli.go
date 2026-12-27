@@ -68,6 +68,9 @@ func (d *Desktop) cli(args []string) error {
 	d.client.e2e = true
 	var files []TestCase
 	flags := flag.NewFlagSet("pnpm e2e", flag.ContinueOnError)
+	suiteFlag := flags.String("suite", "", "按名称或 ID 执行已保存的网页套件")
+	environment := flags.String("environment", "", "按名称或 ID 选择环境，original 使用原址")
+	output := flags.String("output-dir", "", "将 JUnit XML 和脱敏 JSON 摘要写入指定目录")
 	var workers int
 	flags.Func("workers", "同时执行的用例数（正整数，Chromium 默认 1，ego lite 默认 4）", func(value string) error {
 		n, err := strconv.Atoi(value)
@@ -108,6 +111,21 @@ func (d *Desktop) cli(args []string) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New("参数无效，请运行 pnpm e2e --help")
+	}
+	explicitBrowser := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "browser" || f.Name == "headless" {
+			explicitBrowser = true
+		}
+	})
+	if *suiteFlag != "" && (*smoke || *list || *check || len(ids) > 0 || len(yamlFiles) > 0 || *mode != "" || *target != "") {
+		return errors.New("--suite 不能与用例、自检、列表或模式覆盖同时使用")
+	}
+	if *environment != "" && (*smoke || *list || *check || len(yamlFiles) > 0) {
+		return errors.New("--environment 仅用于已保存的网页用例或套件")
+	}
+	if *output != "" && (*list || *check) {
+		return errors.New("--output-dir 仅适用于测试批次")
 	}
 	browserMode := "headed"
 	switch *browser {
@@ -167,6 +185,14 @@ func (d *Desktop) cli(args []string) error {
 		for _, c := range s.Cases {
 			fmt.Printf("%s  %s  [%s]\n", c.ID, c.Name, c.Mode)
 		}
+		for _, suite := range s.Suites {
+			if !suite.Flow && suite.Browser != "api" {
+				fmt.Printf("%s  %s  [网页套件]\n", suite.ID, suite.Name)
+			}
+		}
+		for _, env := range s.Environments {
+			fmt.Printf("%s  %s  [环境]\n", env.ID, env.Name)
+		}
 		fmt.Println("当前模型", s.Selected)
 		for _, p := range s.Providers {
 			for _, m := range p.Models {
@@ -217,7 +243,14 @@ func (d *Desktop) cli(args []string) error {
 	if *smoke && (len(ids) > 0 || *model != "") {
 		return errors.New("浏览器自检无需指定模型或用例")
 	}
-	if !*smoke && len(ids) == 0 {
+	suiteID, envID, err := resolveCLIPresets(s, *suiteFlag, *environment)
+	if err != nil {
+		return err
+	}
+	if suiteID != "" && !explicitBrowser {
+		browserMode = ""
+	}
+	if !*smoke && suiteID == "" && len(ids) == 0 {
 		var builtin []TestCase
 		if err := json.Unmarshal(e2e.Examples, &builtin); err != nil {
 			return err
@@ -228,7 +261,7 @@ func (d *Desktop) cli(args []string) error {
 			}
 		}
 	}
-	if workers == 0 {
+	if workers == 0 && suiteID == "" {
 		if browserMode == "ego" {
 			workers = 4
 		} else {
@@ -238,7 +271,23 @@ func (d *Desktop) cli(args []string) error {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(interrupts)
-	opts := launchOptions{Source: "e2e", IDs: ids, Files: files, Mode: *mode, Model: *model, Browser: browserMode, Smoke: *smoke, Workers: workers}
+	if *output != "" {
+		if err = os.MkdirAll(*output, 0700); err != nil {
+			return err
+		}
+		for _, name := range []string{"junit.xml", "summary.json"} {
+			if info, e := os.Lstat(filepath.Join(*output, name)); e == nil && !info.Mode().IsRegular() {
+				return errors.New("报告目标不是普通文件")
+			}
+		}
+		tmp, e := privateTempFile(*output)
+		if e != nil {
+			return e
+		}
+		tmp.Close()
+		os.Remove(tmp.Name())
+	}
+	opts := launchOptions{SuiteID: suiteID, EnvironmentID: envID, Source: "e2e", IDs: ids, Files: files, Mode: *mode, Model: *model, Browser: browserMode, Smoke: *smoke, Workers: workers}
 	if !*smoke && *mode != "script" {
 		opts.CLIEnv = cliOverrides()
 	}
@@ -288,11 +337,79 @@ func (d *Desktop) cli(args []string) error {
 	if r.Replay {
 		fmt.Println("Midscene 回放", filepath.Join(dir, "midscene.html"))
 	}
+	if *output != "" {
+		if err = exportCLIReports(r, *output); err != nil {
+			return err
+		}
+		fmt.Println("已导出 JUnit 和 JSON 摘要", *output)
+	}
 	if r.Error != "" {
-		return errors.New(r.Error)
+		return fmt.Errorf("%w · %s", errTestBatch, r.Error)
 	}
 	if r.Status != "passed" {
-		return fmt.Errorf("任务%s", statusName(r.Status))
+		return fmt.Errorf("%w · %s", errTestBatch, statusName(r.Status))
+	}
+	return nil
+}
+
+var errTestBatch = errors.New("测试批次未通过")
+
+func cliExitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, errTestBatch) {
+		return 1
+	}
+	if errorCode(err) == 6 {
+		return 6
+	}
+	return 2
+}
+func resolveCLIPresets(s Workspace, suite, environment string) (string, string, error) {
+	var suiteID, envID string
+	if suite != "" {
+		for _, p := range s.Suites {
+			if p.ID == suite || strings.EqualFold(p.Name, suite) {
+				if p.Flow || p.Browser == "api" {
+					return "", "", errors.New("接口套件需在桌面端预览确认")
+				}
+				if suiteID != "" {
+					return "", "", errors.New("套件名称和 ID 存在歧义")
+				}
+				suiteID = p.ID
+			}
+		}
+		if suiteID == "" {
+			return "", "", errors.New("找不到网页套件，请运行 --list 查看")
+		}
+	}
+	if environment == "original" {
+		envID = "original"
+	} else if environment != "" {
+		for _, e := range s.Environments {
+			if e.ID == environment || strings.EqualFold(e.Name, environment) {
+				if envID != "" {
+					return "", "", errors.New("环境名称和 ID 存在歧义")
+				}
+				envID = e.ID
+			}
+		}
+		if envID == "" {
+			return "", "", errors.New("找不到运行环境，请运行 --list 查看")
+		}
+	}
+	return suiteID, envID, nil
+}
+func exportCLIReports(r Run, dir string) error {
+	for _, format := range []string{"junit", "summary"} {
+		data, ext, err := reportBytes(r, format)
+		if err != nil {
+			return err
+		}
+		if err = writeAtomic(filepath.Join(dir, format+"."+ext), data); err != nil {
+			return err
+		}
 	}
 	return nil
 }

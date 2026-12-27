@@ -105,11 +105,8 @@ func main() {
 		case "e2e":
 			if err := app.cli(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, err)
-				if errorCode(err) == 6 {
-					client.close()
-					os.Exit(6)
-				}
-				os.Exit(1)
+				client.close()
+				os.Exit(cliExitCode(err))
 			}
 			return
 		}

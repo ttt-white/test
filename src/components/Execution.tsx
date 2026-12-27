@@ -3,11 +3,12 @@ import { failedStep, separateCaseError } from '@/lib/evidence'
 import { useRunDetail } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import { Workbench, type CaseResult, type Finding, type ObservedCall, type Run, type Step } from '@/mygo'
+import '@/styles/execution.css'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ChevronDown,
-  ChevronUp,
   ChevronsDown,
+  ChevronUp,
   Clock3,
   FileText,
   Filter,
@@ -27,10 +28,9 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { explainFailure } from '../../e2e/failures'
 import type { Panel } from './ReportViewer'
 import { RuntimeIndicator } from './WorkspaceLayout'
-import { SourcePanel } from './SourcePanel'
 import { Elapsed, IconButton, Message, Status } from './shared'
 import { Button } from './ui/button'
-import '@/styles/execution.css'
+const SourcePanel = lazy(() => import('./SourcePanel').then((m) => ({ default: m.SourcePanel })))
 
 const Comparison = lazy(() => import('./Tasks').then((m) => ({ default: m.Comparison })))
 const Repair = lazy(() => import('./Repair').then((m) => ({ default: m.Repair })))
@@ -424,6 +424,12 @@ function Execution({
               <Status status={item.status} />
               <strong>{item.name}</strong>
             </div>
+            {item.snapshot && (
+              <small className="console-hint">
+                {item.snapshot.engine} {item.snapshot.version} · {item.snapshot.platform} · {item.snapshot.width} ×{' '}
+                {item.snapshot.height} · DPR {item.snapshot.scale} · {item.snapshot.color === 'dark' ? '深色' : '浅色'}
+              </small>
+            )}
             {entry ? (
               <div className="inspector-step">
                 <h3>
@@ -454,7 +460,11 @@ function Execution({
                 {entry?.error && <FailureMessage error={entry.error} />}
                 {focusFailure && separateCaseError(item) && <FailureMessage error={item.error} />}
                 {focusFailure && finding?.advice && <p>{finding.advice}</p>}
-                {focusFailure && <SourcePanel runID={run.id} item={item} />}
+                {focusFailure && item.sourceDetails && (
+                  <Suspense fallback={null}>
+                    <SourcePanel runID={run.id} item={item} />
+                  </Suspense>
+                )}
                 {finding?.change && (
                   <p className="change-label">
                     {finding.change}

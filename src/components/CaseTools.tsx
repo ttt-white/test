@@ -1,7 +1,7 @@
 import { desktop } from '@/desktop'
 import { rowCount } from '@/lib/data'
 import type { SharedStep, TestCase, Workspace } from '@/mygo'
-import { ListOrdered, CircleDot, Braces, History, LibraryBig } from 'lucide-react'
+import { Braces, CircleDot, History, LibraryBig, ListOrdered } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Button } from './ui/button'
 const Dialogs = lazy(() => import('./CaseToolDialogs'))
@@ -11,6 +11,7 @@ export interface Props {
   copyVersion: ((row: TestCase) => void) | null
   edit: (c: TestCase) => void
   ego: boolean
+  workspace: Workspace
   shared: SharedStep[]
   refresh: () => Promise<Workspace>
   busy: boolean
@@ -35,12 +36,19 @@ export function CaseTools(props: Props) {
           公共步骤
         </Button>
       )}
-      {draft.mode !== 'api' && (
-        <Button size="xs" variant={draft.data ? 'secondary' : 'ghost'} disabled={busy} onClick={() => setView('data')}>
-          <Braces />
-          测试数据{draft.data ? (dataRows ? ' · ' + dataRows + ' 行' : ' · 请修正') : ''}
-        </Button>
-      )}
+      <Button size="xs" variant={draft.data ? 'secondary' : 'ghost'} disabled={busy} onClick={() => setView('data')}>
+        <Braces />
+        测试数据{draft.datasetID ? ' · 共享' : ''}
+        {draft.data ? (dataRows ? ' · ' + dataRows + ' 行' : ' · 请修正') : ''}
+      </Button>
+      <Button
+        size="xs"
+        variant={draft.tags || draft.owner || draft.priority ? 'secondary' : 'ghost'}
+        disabled={busy}
+        onClick={() => setView('metadata')}
+      >
+        用例属性{draft.priority ? ' · ' + draft.priority : ''}
+      </Button>
       <Button size="xs" variant="ghost" disabled={!draft.id || busy} onClick={() => setView('versions')}>
         <History />
         版本记录

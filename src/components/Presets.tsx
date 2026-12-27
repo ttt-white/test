@@ -1,5 +1,3 @@
-import '@/styles/regression.css'
-import '@/styles/agent.css'
 import { dateText, deletePreset, desktop, errorText, previewMessage, previewRun, saveEnvironment, saveSuite } from '@/desktop'
 import { mixedMessage } from '@/lib/api'
 import { workerLimit } from '@/lib/concurrency'
@@ -13,6 +11,8 @@ import {
   type Suite,
   type Workspace,
 } from '@/mygo'
+import '@/styles/agent.css'
+import '@/styles/regression.css'
 import {
   ArrowDown,
   ArrowRight,
@@ -30,7 +30,10 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { PageCheckEditor } from './PageChecks'
+import { RunProfiles } from './RunProfiles'
 import { TimedRun } from './TimedSuite'
+import { TokenUsage } from './TokenUsage'
 import { Confirm, IconButton, Message, Picker, Segment } from './shared'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
@@ -106,7 +109,18 @@ export function SuiteEditor({
     if (!count || pending) return
     setPending(true)
     try {
-      const saved = await saveSuite({ ...row, browser, workers: count })
+      const next = { ...row, browser, workers: count }
+      if (['api', 'ego'].includes(browser)) {
+        delete next.profiles
+        delete next.checks
+      }
+      if (next.checks) {
+        const c = { ...next.checks }
+        if (c.visual) c.visual = { ...c.visual, masks: (c.visual.masks ?? []).map((m) => m.trim()).filter(Boolean) }
+        if (!c.visual && !c.evidence && !c.accessibility && !c.mocks?.length) delete next.checks
+        else next.checks = c
+      }
+      const saved = await saveSuite(next)
       await refresh()
       onNotice('已保存「' + saved.name + '」 · ' + saved.caseIDs.length + ' 条用例')
       close()
@@ -189,6 +203,12 @@ export function SuiteEditor({
             />
           </label>
         </div>
+        {!mixed && browser !== 'api' && browser !== 'ego' && (
+          <RunProfiles suite={row} onChange={(patch) => setRow({ ...row, ...patch })} />
+        )}
+        {!mixed && browser !== 'api' && browser !== 'ego' && (
+          <PageCheckEditor value={row.checks} onChange={(checks) => setRow({ ...row, checks })} />
+        )}
         <div className="member-columns">
           <div>
             <div className="console-heading">
@@ -515,6 +535,7 @@ export function Presets(props: ListProps) {
                         : browsers.find((b) => b.value === suite.browser)?.label}
                   </span>{' '}
                   · <span>{suite.workers === 1 ? '顺序执行' : '并行 ' + suite.workers + ' 条'}</span>
+                  {!!suite.profiles?.length && <span> · {suite.profiles.length} 组配置</span>}
                   {!!invalid && <span className="console-negative">有 {invalid} 条用例已删除，运行前请核对清单</span>}
                 </div>
                 <div className="analysis-summary">
@@ -732,6 +753,16 @@ export function LaunchPreview(props: PreviewProps) {
                 部分来源用例未通过，动线只包含当时实际发起的调用。请检查执行顺序和完整性。
               </p>
             )}
+            {!api && plan.cases.some((c) => c.profile || c.baseID) && (
+              <p className="console-hint">
+                每组数据和配置独立执行，共 {plan.cases.length} 次页面操作，其中 {plan.cases.filter((c) => c.usesAI).length}{' '}
+                条使用模型。{lib.video !== 'off' ? '每条执行都会录屏，按运行设置保留。' : ''}请确认业务操作可以重复。
+              </p>
+            )}
+            {!!plan.mockCount && (
+              <Message>网络模拟已启用 · {plan.mockCount} 条规则。未匹配的请求仍会真实发送，本批次不更新调用动线。</Message>
+            )}
+            {plan.visual && <p className="console-hint">视觉回归已启用。未建立基线时需在运行报告中审核截图。</p>}
             {writes > 0 && (
               <p className="api-warning" role="alert">
                 包含 {writes} 个写入请求，可能修改或删除数据。请核对站点后确认，只会发送一次，不自动重试。
@@ -760,10 +791,13 @@ export function LaunchPreview(props: PreviewProps) {
                   {c.changed && <span className="change-warning">用例版本已变化或原版本未知</span>}
                   {c.source && URL.canParse(c.url) && c.source !== new URL(c.url).origin && <small>原站点 {c.source}</small>}
                   <code>{c.url}</code>
+                  {!!c.uploads?.length && <small>上传文件 · {c.uploads.join('、')}</small>}
                   {c.issue && <span className="console-negative">{c.issue}</span>}
                 </div>
               ))}
             </div>
+            {plan.budget && <TokenUsage budget={plan.budget} />}
+            {plan.budgetUnavailable && <Message>暂时无法读取本月用量，请核对 Token 预算。</Message>}
             {plan.modelIssue && <Message>{plan.modelIssue}</Message>}
             {plan.model && <p className="console-hint">AI 步骤会向模型发送指令和页面截图，可能产生费用。</p>}
           </>

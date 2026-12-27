@@ -113,10 +113,18 @@ func (w *Workbench) retrySelection(r Run, source string, ids []string) (launchOp
 	}
 	s := w.Library()
 	opts := launchOptions{SuiteID: r.SuiteID, SuiteName: r.SuiteName, EnvironmentID: r.EnvironmentID, EnvironmentName: r.EnvironmentName, PreviousModel: r.Model, PreviousModelKey: r.ModelKey, RetryCases: map[string]CaseResult{}, Source: source, Browser: r.Browser, Workers: max(1, r.Workers), ParentID: r.ID}
+	if r.ChecksHash != "" {
+		suite, e := s.suite(r.SuiteID)
+		if agentSource(source) || e != nil || suite.Checks.hash() != r.ChecksHash {
+			return opts, errors.New("原批次页面检查配置已改变或不可用，请在桌面端重新预览套件")
+		}
+		opts.Checks = suite.Checks
+	}
 	for _, result := range r.Cases {
 		if result.Status != "failed" || len(ids) > 0 && !slices.Contains(ids, result.ID) {
 			continue
 		}
+		opts.RetryOrder = append(opts.RetryOrder, result.ID)
 		if result.Flow != nil {
 			if source != "desktop" {
 				return opts, denied("动线仅支持桌面端运行")
@@ -172,11 +180,24 @@ func classify(c CaseResult, batchError string) (string, string) {
 		return "", ""
 	}
 	if c.Mode == "api" {
-		advice := map[string]string{"接口认证": "检查目标环境、项目和" + credentialStore + "中的认证配置。", "网络异常": "检查实际站点、网络和 TLS 证书。", "超时": "检查服务响应时间与请求超时设置。", "HTTP 状态": "核对接口地址、请求方法和预期状态码。", "接口断言": "逐项核对响应 JSON 的字段、类型与耗时。", "响应过大": "缩小请求范围，或使用分页获取响应。", "请求配置": "检查接口参数和 JSON 请求体。"}
+		advice := map[string]string{
+			"变量绑定": "检查变量和来源步骤、数据列及目标站点是否匹配。",
+			"变量提取": "核对来源步骤的响应字段路径和标量类型。",
+			"接口契约": "对照 OpenAPI 定义检查状态码、媒体类型、字段和必填项。",
+			"接口认证": "检查目标环境、项目和" + credentialStore + "中的认证配置。", "网络异常": "检查实际站点、网络和 TLS 证书。", "超时": "检查服务响应时间与请求超时设置。", "HTTP 状态": "核对接口地址、请求方法和预期状态码。", "接口断言": "逐项核对响应 JSON 的字段、类型与耗时。", "响应过大": "缩小请求范围，或使用分页获取响应。", "请求配置": "检查接口参数和 JSON 请求体。"}
 		if tip := advice[c.FailureKind]; tip != "" {
 			return c.FailureKind, tip
 		}
 		return "接口请求", "在桌面端查看请求记录和失败步骤。"
+	}
+	if c.FailureKind == "视觉回归" {
+		return "视觉回归", "在运行报告中核对当前截图、基线和差异，确认变更后再批准。"
+	}
+	if c.FailureKind == "网络模拟" {
+		return "网络模拟", "检查模拟规则与实际请求的方法、站点和路径。"
+	}
+	if c.FailureKind == "可访问性" {
+		return "可访问性", "检查可见控件的名称、键盘操作和文字对比度。"
 	}
 	msg := strings.ToLower(c.Error)
 	if msg == "" || msg == "测试未正常完成" {

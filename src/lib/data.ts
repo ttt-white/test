@@ -51,6 +51,12 @@ export function testRows(source: string) {
   }
   if (!Array.isArray(rows) || !rows.length) throw Error('请填写至少一行测试数据')
   for (const [i, r] of rows.entries()) {
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      for (const [key, value] of Object.entries(r)) {
+        if (Number.isInteger(value) && !Number.isSafeInteger(value))
+          throw Error('第 ' + (i + 1) + ' 行的 ' + key + ' 超出安全整数范围，请将原值用双引号包裹为字符串')
+      }
+    }
     if (
       !r ||
       Array.isArray(r) ||

@@ -142,7 +142,23 @@ func TestAPISwaggerForms(t *testing.T) {
 		t.Fatal(doc, err)
 	}
 	for _, op := range doc.Operations {
-		if (op.Path == "/json") != (op.Issue == "") {
+		if op.Issue != "" {
+			t.Fatal(op)
+		}
+		switch op.Path {
+		case "/file":
+			if op.Request.BodyKind != "multipart" || len(op.Request.Form) != 1 || !op.Request.Form[0].File || !op.Request.Form[0].Required || op.Request.Form[0].Upload != nil || !strings.Contains(op.Pending, "选择文件") {
+				t.Fatal(op)
+			}
+		case "/form":
+			if op.Request.BodyKind != "form" || len(op.Request.Form) != 1 || op.Request.Form[0].Name != "value" || !op.Request.Form[0].Disabled || op.Request.Form[0].File {
+				t.Fatal(op)
+			}
+		case "/json":
+			if op.Pending != "" || op.Request.Body != "\"hello\"" || len(op.Request.Form) != 0 {
+				t.Fatal(op)
+			}
+		default:
 			t.Fatal(op)
 		}
 	}

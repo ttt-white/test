@@ -1,12 +1,23 @@
 import { parseYaml } from '../../e2e/yaml.ts'
-import type { APIAssertion, APIParam, APIRequest, CaseBundle, Project, SharedStep, TestCase, Workspace } from '../mygo.ts'
+import type {
+  APIAssertion,
+  APIParam,
+  APIRequest,
+  CaseBundle,
+  Dataset,
+  Project,
+  SharedStep,
+  TestCase,
+  Workspace,
+} from '../mygo.ts'
 import { apiSaveIssue, syncPaths } from './api.ts'
-import { testRows } from './data.ts'
 import { caseCSVLines, readCaseCSV } from './caseCsv.ts'
+import { testRows } from './data.ts'
 
 export const caseFileLimit = 32 * 1024 * 1024
 const version = 'midscene-workbench-cases/1'
-export type CaseFormat = 'json' | 'csv'
+const reviewVersion = 'midscene-workbench-review/1'
+export type CaseFormat = 'json' | 'csv' | 'git'
 
 type Fields<T> = Partial<Record<keyof T, unknown>>
 function record<T>(value: unknown): Fields<T> {
@@ -61,16 +72,35 @@ function readAPI(value: unknown, url: string): APIRequest {
   const assertions = list(a.assertions).map((value) => {
     const c = record<APIAssertion>(value)
     const kind = str(c.kind)
-    if (!['status', 'exists', 'equals', 'time'].includes(kind)) throw Error('未知的接口断言类型')
+    if (!['status', 'exists', 'equals', 'time', 'range', 'contains', 'type', 'length', 'matches', 'header'].includes(kind))
+      throw Error('未知的接口断言类型')
     return { kind, path: str(c.path), value: str(c.value), ...(flag(c.disabled) ? { disabled: true } : {}) }
   })
   const requiredFields = list(a.requiredFields).map((field) => str(field))
   return syncPaths(
     {
       method: str(a.method),
+      ...(str(a.contract) ? { contract: str(a.contract), checkContract: flag(a.checkContract) } : {}),
+      ...(str(a.document) ? { document: str(a.document) } : {}),
+      ...(flag(a.dataDriven) ? { dataDriven: true } : {}),
       auth,
       authHeader: str(a.authHeader),
       body: str(a.body),
+      ...(str(a.bodyKind)
+        ? {
+            bodyKind: str(a.bodyKind),
+            form: list(a.form).map((value) => {
+              const p = record<NonNullable<APIRequest['form']>[number]>(value)
+              return {
+                name: str(p.name),
+                value: flag(p.file) ? '' : str(p.value),
+                required: flag(p.required),
+                disabled: flag(p.disabled),
+                file: flag(p.file),
+              }
+            }),
+          }
+        : {}),
       timeoutMs,
       params,
       assertions,
@@ -95,6 +125,10 @@ function readCase(value: unknown, index: number): TestCase {
     yaml: str(row.yaml),
   }
   if (!c.name) throw Error('请填写用例名称')
+  if (str(row.tags)) c.tags = str(row.tags)
+  if (str(row.owner)) c.owner = str(row.owner)
+  if (str(row.priority)) c.priority = str(row.priority)
+  if (str(row.datasetID)) c.datasetID = identifier(row.datasetID)
   if (str(row.projectID)) c.projectID = str(row.projectID)
   if (str(row.data)) {
     c.data = str(row.data)
@@ -165,9 +199,16 @@ function caseStepIDs(c: TestCase, steps: Map<string, SharedStep>) {
 export function selectCaseBundle(source: CaseBundle, cases: TestCase[]): CaseBundle {
   const groups = byID(source.projects),
     steps = byID(source.sharedSteps)
+  const datasets = byID(source.datasets ?? []),
+    datasetIDs = new Set<string>()
   const groupIDs = new Set<string>(),
     stepIDs = new Set<string>()
   for (const [i, c] of cases.entries()) {
+    if (c.datasetID) {
+      if (!c.data || datasets.get(c.datasetID)?.data !== c.data)
+        throw Error('用例「' + c.name + '」引用的共享数据集缺失或与数据快照不一致')
+      datasetIDs.add(c.datasetID)
+    }
     const seen = new Set<string>()
     for (let id = c.projectID; id;) {
       const project = groups.get(id)
@@ -181,6 +222,7 @@ export function selectCaseBundle(source: CaseBundle, cases: TestCase[]): CaseBun
   return {
     cases,
     projects: source.projects.filter((p) => groupIDs.has(p.id)),
+    ...(datasetIDs.size ? { datasets: source.datasets!.filter((d) => datasetIDs.has(d.id)) } : {}),
     sharedSteps: source.sharedSteps.filter((s) => stepIDs.has(s.id)),
   }
 }
@@ -197,6 +239,14 @@ function normalize(input: Fields<CaseBundle>): CaseBundle {
     groupNames.add(key)
     return { id: identifier(p.id), name, parentID }
   })
+  const datasets = list(input.datasets).map((value): Dataset => {
+    const item = record<Dataset>(value),
+      name = str(item.name).trim(),
+      data = str(item.data)
+    if (!name || testRows(data).length > 10000 || new TextEncoder().encode(data).length > 512 * 1024)
+      throw Error('共享数据集名称或内容无效')
+    return { id: identifier(item.id), name, data }
+  })
   const sharedSteps = list(input.sharedSteps).map(readStep)
   const cases = list(input.cases).map((row, i) => {
     try {
@@ -207,7 +257,94 @@ function normalize(input: Fields<CaseBundle>): CaseBundle {
   })
   if (!cases.length) throw Error('文件中没有测试用例')
   byID(cases)
-  return selectCaseBundle({ projects, cases, sharedSteps }, cases)
+  return selectCaseBundle({ projects, cases, sharedSteps, datasets }, cases)
+}
+
+// Keep definitions sorted independently of tree expansion, selection and file
+// order. Never parse API JSON numbers or change request whitespace for a diff.
+function reviewFile(bundle: CaseBundle) {
+  const sorted = <T extends { id: string }>(items: T[]) => [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const lines = (text: string) => (text ? text.split('\n') : [])
+  const data = (source: string) => testRows(source)
+  return (
+    JSON.stringify(
+      {
+        format: reviewVersion,
+        projects: sorted(bundle.projects),
+        sharedSteps: sorted(bundle.sharedSteps).map((step) => ({ ...step, body: lines(step.body) })),
+        datasets: sorted(bundle.datasets ?? []).map((row) => ({ ...row, data: data(row.data) })),
+        cases: sorted(bundle.cases).map((row) => {
+          const item: Record<string, unknown> = { ...row }
+          for (const key of [...bodyKeys, 'expected'] as const) item[key] = lines(row[key])
+          if (row.api) item['api'] = { ...row.api, body: lines(row.api.body) }
+          if (row.datasetID) delete item['data']
+          else if (row.data) item['data'] = data(row.data)
+          return item
+        }),
+      },
+      null,
+      2,
+    ) + '\n'
+  )
+}
+function readReview(data: Fields<CaseBundle>) {
+  function join(value: unknown) {
+    return list(value)
+      .map((v) => str(v))
+      .join('\n')
+  }
+  const datasets = list(data.datasets).map((value) => {
+    const row = record<Dataset>(value)
+    return { id: identifier(row.id), name: str(row.name), data: JSON.stringify(list(row.data)) }
+  })
+  const links = byID(datasets)
+  const sharedSteps = list(data.sharedSteps).map((value) => {
+    const row = record<SharedStep>(value)
+    return { ...row, body: join(row.body) }
+  })
+  let remaining = caseFileLimit
+  const cases = list(data.cases).map((value) => {
+    const row = record<TestCase>(value)
+    const result = { ...row }
+    for (const key of [...bodyKeys, 'expected'] as const) result[key] = join(row[key])
+    if (row.api !== undefined) {
+      const api = record<APIRequest>(row.api)
+      result.api = { ...api, body: join(api.body) }
+    }
+    if (row.datasetID !== undefined) {
+      const dataset = links.get(identifier(row.datasetID))
+      if (!dataset || row.data !== undefined) throw Error('共享数据集缺失或与独立数据冲突')
+      remaining -= new TextEncoder().encode(dataset.data).length
+      if (remaining < 0) throw Error('展开的测试数据超过 32 MB，请拆分文件')
+      result.data = dataset.data
+    } else if (row.data !== undefined) result.data = JSON.stringify(list(row.data))
+    return result
+  })
+  return normalize({ projects: data.projects, sharedSteps, datasets, cases })
+}
+
+// Imports always append copies. Conflicts are review hints, never overwrite keys.
+export function caseConflicts(saved: TestCase[], incoming: TestCase[], destination: string | null) {
+  const keys = new Set<string>(),
+    ids = new Set<string>(),
+    names = new Set<string>()
+  const nameKey = (c: TestCase) => [c.mode, c.name.trim().toLowerCase()].join('\n')
+  const routeKey = (c: TestCase) => [c.api?.method, c.url].join('\n')
+  for (const c of saved) {
+    ids.add(c.id)
+    if (destination !== null && (c.projectID || '') !== destination) continue
+    names.add(nameKey(c))
+    if (c.api) keys.add(routeKey(c))
+  }
+  const result = new Map<string, string>()
+  for (const c of incoming) {
+    const reasons = []
+    if (ids.has(c.id)) reasons.push('同标识')
+    if (names.has(nameKey(c))) reasons.push('同类型同名')
+    if (c.api && keys.has(routeKey(c))) reasons.push('相同请求方法和地址')
+    if (reasons.length) result.set(c.id, reasons.join('、'))
+  }
+  return result
 }
 
 export function parseCaseFile(text: string, format: CaseFormat) {
@@ -224,6 +361,7 @@ export function parseCaseFile(text: string, format: CaseFormat) {
   const data = record<CaseBundle & { format: string; openapi: string; swagger: string }>(value)
   if (data.openapi || data.swagger) throw Error('接口文档请到「接口测试」使用「导入接口」')
   if (data.format === 'midscene-workbench-assets/1') throw Error('测试资产备份请在「运行设置」中恢复')
+  if (data.format === reviewVersion) return readReview(data)
   if (data.format !== version) throw Error('请使用工作台导出的用例 JSON 或用例数组')
   return normalize(data)
 }
@@ -232,9 +370,11 @@ export function encodeCaseFile(source: CaseBundle, format: CaseFormat) {
   const bundle = normalize(source)
   const steps = byID(bundle.sharedSteps)
   const chunks =
-    format === 'json'
-      ? [JSON.stringify({ format: version, ...bundle }, null, 2)]
-      : caseCSVLines(bundle, (c) => [...caseStepIDs(c, steps)].map((id) => steps.get(id)!))
+    format === 'git'
+      ? [reviewFile(bundle)]
+      : format === 'json'
+        ? [JSON.stringify({ format: version, ...bundle }, null, 2)]
+        : caseCSVLines(bundle, (c) => [...caseStepIDs(c, steps)].map((id) => steps.get(id)!))
   // Repeated shared steps can make the CSV far larger than its source.
   const encoder = new TextEncoder()
   const output: string[] = []
@@ -274,12 +414,25 @@ export function copyCaseBundle(data: Workspace, bundle: CaseBundle, destination:
     ids.set(s.id, id)
     sharedSteps.push({ ...s, id, name: uniqueName(s.name, names) })
   }
+  const datasets = [...(data.datasets ?? [])]
+  const used = new Set(datasets.map((d) => d.name.toLowerCase())),
+    datasetIDs = new Map<string, string>()
+  for (const d of bundle.datasets ?? []) {
+    const id = crypto.randomUUID()
+    datasetIDs.set(d.id, id)
+    datasets.push({ ...d, id, name: uniqueName(d.name, used) })
+  }
   const added = bundle.cases.map((c) => {
     const row = { ...c, id: crypto.randomUUID(), projectID: groups.get(c.projectID || '') ?? root }
+    if (c.datasetID) {
+      const id = datasetIDs.get(c.datasetID)
+      if (!id) throw Error('共享数据集缺失')
+      row.datasetID = id
+    }
     for (const key of bodyKeys) {
       row[key] = c[key].replace(/\{\{step:([\w-]+)\}\}/g, (_, id: string) => '{{step:' + ids.get(id) + '}}')
     }
     return row
   })
-  return { workspace: { ...data, projects, sharedSteps, cases: [...data.cases, ...added] }, firstID: added[0]!.id }
+  return { workspace: { ...data, projects, sharedSteps, datasets, cases: [...data.cases, ...added] }, firstID: added[0]!.id }
 }

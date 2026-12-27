@@ -1,6 +1,6 @@
 // Offline capability check. Never read a workspace, provider or browser profile.
-import { createRequire } from 'node:module'
 import { accessSync, constants, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const [feature] = process.argv.slice(2)
 if (feature === 'base') {
@@ -17,14 +17,14 @@ if (feature === 'base') {
 } else {
   const { test, expect } = await import('playwright/test')
   const peer = await import('@playwright/test')
-  const { chromium } = await import('playwright')
+  const { chromium, firefox, webkit } = await import('playwright')
   if (test !== peer.test || expect !== require('@playwright/test').expect || typeof test.step !== 'function') throw Error('test')
   const pw = createRequire(
     process.env.WB_PLAYWRIGHT_ROOT ? process.env.WB_PLAYWRIGHT_ROOT + '/package.json' : require.resolve('playwright'),
   )
   const { registry } = pw('playwright-core/lib/coreBundle').registry
   const result = {}
-  const names = ['chromium', 'chromium-headless-shell', 'ffmpeg', 'chrome']
+  const names = ['chromium', 'chromium-headless-shell', 'ffmpeg', 'chrome', 'firefox', 'webkit']
   if (process.platform === 'win32') names.push('msedge')
   for (const name of names) {
     const entry = registry.findExecutable(name)
@@ -46,10 +46,19 @@ if (feature === 'base') {
       ['chromium', 'chromium'],
       ['chrome', 'chrome'],
       ['msedge', 'msedge'],
+      ['firefox', undefined],
+      ['webkit', undefined],
     ]) {
       if (!result[name]?.ready) continue
       try {
-        const browser = await chromium.launch({ headless: true, channel, timeout: 8000 })
+        const engine = name === 'firefox' ? firefox : name === 'webkit' ? webkit : chromium
+        const home = name === 'firefox' && process.env.WB_FIREFOX_HOME
+        const browser = await engine.launch({
+          headless: true,
+          channel,
+          timeout: 12000,
+          ...(home ? { env: { ...process.env, HOME: home, CFFIXED_USER_HOME: home } } : {}),
+        })
         try {
           const page = await browser.newPage()
           await page.setContent('<button>OK</button>')

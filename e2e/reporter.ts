@@ -1,7 +1,7 @@
 import type { Reporter, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter'
 import { readFileSync, renameSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
 import { connect } from 'node:net'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { stripVTControlCharacters } from 'node:util'
 import { explainFailure, failureKind, type Phase } from './failures'
@@ -35,8 +35,12 @@ function describeFailure(error?: TestError, phase: Phase = 'unknown') {
 const report = process.env.WB_REPORT_PIPE ? connect(process.env.WB_REPORT_PIPE) : undefined
 if (report) {
   const control = createInterface({ input: report })
-  const stop = () => { process.emit('SIGINT', 'SIGINT') }
-  control.on('line', (line) => { if (line === 'stop') stop() })
+  const stop = () => {
+    process.emit('SIGINT', 'SIGINT')
+  }
+  control.on('line', (line) => {
+    if (line === 'stop') stop()
+  })
   control.on('error', stop)
   report.on('error', () => report.destroy())
 }
@@ -148,7 +152,7 @@ export default class WorkbenchReporter implements Reporter {
             ? '可视化 · Chrome 稳定版 · 临时配置'
             : process.env.WB_BROWSER === 'msedge'
               ? '可视化 · Microsoft Edge · 临时配置'
-              : '可视化 · Chromium · 临时配置',
+              : '可视化 · ' + (test.parent.project()?.name || 'Chromium') + ' · 临时配置',
       )
   }
   onStepBegin(test: TestCase, result: TestResult, step: TestStep) {
@@ -196,9 +200,16 @@ export default class WorkbenchReporter implements Reporter {
     })
     const failed = status === 'failed' && matches.length === 1 ? matches[0] : undefined
     const phase = failed?.phase ?? 'unknown'
+    const evidence = result.annotations.find((a) => a.type === 'workbench:evidence')?.description
+    const snapshot = result.annotations.find((a) => a.type === 'workbench:snapshot')?.description
     send('end', test, {
+      evidence: evidence ? JSON.parse(evidence) : undefined,
+      snapshot: snapshot ? JSON.parse(snapshot) : undefined,
       step: failed?.index,
-      failureKind: status === 'failed' ? failureKind(phase, raw) : '',
+      failureKind:
+        status === 'failed'
+          ? (['可访问性', '网络模拟', '视觉回归'].find((k) => raw.includes(k + ' · ')) ?? failureKind(phase, raw))
+          : '',
       replans: result.annotations.filter((a) => a.type === 'workbench:replan').length,
       status,
       duration: result.duration,

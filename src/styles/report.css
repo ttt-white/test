@@ -323,3 +323,22 @@
     padding: 6px;
   }
 }
+.visual-review {
+  padding: 12px 0;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.visual-review > div {
+  display: grid;
+  width: 100%;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+.visual-review img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

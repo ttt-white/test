@@ -29,20 +29,24 @@ type APIDocument struct {
 	Operations []APIOperation `json:"operations"`
 }
 type APIOperation struct {
-	Name    string     `json:"name"`
-	Tag     string     `json:"tag"`
-	Path    string     `json:"path"`
-	BaseURL string     `json:"baseURL,omitempty"`
-	Request APIRequest `json:"request"`
-	Issue   string     `json:"issue,omitempty"`
-	Pending string     `json:"pending,omitempty"`
+	ContractIssue string     `json:"contractIssue,omitempty"`
+	Name          string     `json:"name"`
+	Tag           string     `json:"tag"`
+	Path          string     `json:"path"`
+	BaseURL       string     `json:"baseURL,omitempty"`
+	Request       APIRequest `json:"request"`
+	Issue         string     `json:"issue,omitempty"`
+	Pending       string     `json:"pending,omitempty"`
 }
 type APIImport struct {
-	ProjectID  string         `json:"projectID"`
-	BaseURL    string         `json:"baseURL"`
-	Operations []APIOperation `json:"operations"`
+	Catalog         *APICatalog    `json:"catalog,omitempty"`
+	UpdateContracts bool           `json:"updateContracts,omitempty"`
+	ProjectID       string         `json:"projectID"`
+	BaseURL         string         `json:"baseURL"`
+	Operations      []APIOperation `json:"operations"`
 }
 type APIImportResult struct {
+	Updated int    `json:"updated,omitempty"`
 	Added   int    `json:"added"`
 	Skipped int    `json:"skipped"`
 	Pending int    `json:"pending"`
@@ -187,7 +191,7 @@ func parseAPIDocument(data []byte, location *url.URL) (result APIDocument, err e
 		return APIDocument{}, errors.New("没有找到 paths 接口清单")
 	}
 	if doc.Info != nil {
-		result.Title = doc.Info.Title
+		result.Title = label(strings.TrimSpace(doc.Info.Title))
 	}
 	result.BaseURL = apiBaseURL(doc.Servers, location)
 	paths := doc.Paths.Map()
@@ -249,13 +253,25 @@ func markSwaggerForms(doc *openapi2.T) {
 			continue
 		}
 		for _, op := range item.Operations() {
+			var form, file bool
 			for _, p := range slices.Concat(op.Parameters, item.Parameters) {
 				if p != nil && strings.HasPrefix(p.Ref, "#/parameters/") {
 					p = doc.Parameters[strings.TrimPrefix(p.Ref, "#/parameters/")]
 				}
 				if p != nil && p.In == "formData" {
+					form = true
+					file = file || p.Type.Is("file")
+				}
+			}
+			if form {
+				consumes := op.Consumes
+				if len(consumes) == 0 {
+					consumes = doc.Consumes
+				}
+				if file || (slices.Contains(consumes, "multipart/form-data") && !slices.Contains(consumes, "application/x-www-form-urlencoded")) {
 					op.Consumes = []string{"multipart/form-data"}
-					break
+				} else {
+					op.Consumes = []string{"application/x-www-form-urlencoded"}
 				}
 			}
 		}
@@ -292,8 +308,85 @@ func apiCaseKey(c TestCase) string {
 	return c.ProjectID + "\x00" + c.API.Method + "\x00" + target
 }
 
+// Updating an existing case must not reinterpret a JSON body as a form,
+// or convert a file grant to a field value. Incompatible definitions stay
+// untouched until the user edits the request or imports a separate case.
+func mergeAPIContract(saved, incoming TestCase) (TestCase, bool) {
+	a := *saved.API
+	next := incoming.API
+	if (a.Document != "" && a.Document != next.Document) || cmp.Or(a.BodyKind, "json") != cmp.Or(next.BodyKind, "json") {
+		return saved, false
+	}
+	// Imported constraints can change, never replace manually entered values,
+	// an auth scheme, a case name, endpoint, data set or assertion.
+	a.Document = next.Document
+	if next.Contract != "" {
+		if a.Contract == "" {
+			a.CheckContract = next.CheckContract
+		}
+		a.Contract = next.Contract
+	}
+	a.RequiredFields = slices.Clone(next.RequiredFields)
+	a.BodyRequired = next.BodyRequired
+	a.Form = slices.Clone(a.Form)
+	for _, field := range next.Form {
+		i := -1
+		for j, old := range a.Form {
+			if old.Name != field.Name {
+				continue
+			}
+			if old.File != field.File {
+				return saved, false
+			}
+			// Prefer an active occurrence of a repeated field. Never enable a
+			// disabled value or file on the user's behalf.
+			if i < 0 || a.Form[i].Disabled && !old.Disabled {
+				i = j
+			}
+		}
+		if i < 0 {
+			a.Form = append(a.Form, APIFormField{Name: field.Name, File: field.File, Required: field.Required, Disabled: !field.Required})
+		} else {
+			a.Form[i].Required = field.Required
+		}
+	}
+	a.Params = slices.Clone(a.Params)
+	for _, p := range next.Params {
+		i := slices.IndexFunc(a.Params, func(old APIParam) bool {
+			return p.In == old.In && (p.Name == old.Name || p.In == "header" && strings.EqualFold(p.Name, old.Name))
+		})
+		if i < 0 {
+			p.Value = ""
+			p.Disabled = !p.Required
+			a.Params = append(a.Params, p)
+		} else {
+			a.Params[i].Required = p.Required || p.In == "path"
+		}
+	}
+	if digest(saved.API) == digest(a) {
+		return saved, false
+	}
+	saved.API = &a
+	return saved, true
+}
+
+// Validate every row after updating the constraints, without sending any
+// requests or resolving credentials. The import counter counts cases, not rows.
+func (s Workspace) pendingAPI(c TestCase) bool {
+	rows, err := s.expandRows([]TestCase{c}, launchOptions{Browser: "api"})
+	if err != nil || len(rows) == 0 {
+		return true
+	}
+	for _, row := range rows {
+		if _, err := row.Case.prepareAPI(true); err != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Group creation, deduplication and inserting all selected templates form
-// one workspace transaction. Never replace an existing case or its checks.
+// one workspace transaction. Only explicitly opted-in definitions are updated.
 func (w *Workbench) importAPI(in APIImport) (APIImportResult, error) {
 	var result APIImportResult
 	if len(in.Operations) == 0 || len(in.Operations) > 5000 {
@@ -313,9 +406,17 @@ func (w *Workbench) importAPI(in APIImport) (APIImportResult, error) {
 		}
 	}
 	seen := map[string]bool{}
-	for _, c := range next.Cases {
+	locations := map[string]int{}
+	next.Cases = slices.Clone(next.Cases)
+	for i, c := range next.Cases {
 		if c.Mode == "api" {
-			seen[apiCaseKey(c)] = true
+			key := apiCaseKey(c)
+			if seen[key] {
+				locations[key] = -1
+			} else {
+				locations[key] = i
+			}
+			seen[key] = true
 		}
 	}
 	var added []TestCase
@@ -337,12 +438,29 @@ func (w *Workbench) importAPI(in APIImport) (APIImportResult, error) {
 			}
 			project = groups[key]
 		}
-		c := TestCase{ID: rand.Text(), Name: op.Name, Mode: "api", URL: base + op.Path, ProjectID: project, API: &op.Request}
+		c := TestCase{ID: rand.Text(), Name: op.Name, Mode: "api", URL: base + op.Path, ProjectID: project, API: op.Request.portable()}
 		if err := c.validate(); err != nil {
 			return APIImportResult{}, fmt.Errorf("%s · %w", label(op.Name), err)
 		}
 		k := apiCaseKey(c)
 		if seen[k] {
+			if i, ok := locations[k]; ok && i >= 0 && in.UpdateContracts && op.ContractIssue == "" {
+				delete(locations, k)
+				if changed, update := mergeAPIContract(next.Cases[i], c); update {
+					if err := changed.validate(); err != nil {
+						return APIImportResult{}, err
+					}
+					next.Cases[i] = changed
+					result.Updated++
+					if next.pendingAPI(changed) {
+						result.Pending++
+					}
+					if result.FirstID == "" {
+						result.FirstID = changed.ID
+					}
+					continue
+				}
+			}
 			result.Skipped++
 			continue
 		}
@@ -356,7 +474,10 @@ func (w *Workbench) importAPI(in APIImport) (APIImportResult, error) {
 		added = append(added, c)
 	}
 	result.Added = len(added)
-	if len(added) > 0 {
+	if err := next.updateCatalog(in); err != nil {
+		return APIImportResult{}, err
+	}
+	if len(added) > 0 || result.Updated > 0 || in.Catalog != nil {
 		next.Cases = append(added, next.Cases...)
 		if err := w.save(next); err != nil {
 			return APIImportResult{}, err

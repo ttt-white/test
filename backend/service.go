@@ -31,7 +31,8 @@ const idleTimeout = 60 * time.Second
 // Revision 6 adds observed call sequences and desktop-only flow launches.
 // Revision 7 adds desktop runtime management and conditional activity snapshots.
 // Revision 8 adds private source-folder grants and desktop-only diagnosis.
-const serviceRevision = 8
+// Revision 9 adds test matrices, data bindings, and response contracts.
+const serviceRevision = 9
 
 var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
 
@@ -162,6 +163,7 @@ type localClient struct {
 	preFlow       atomic.Bool
 	preRuntime    atomic.Bool
 	preSource     atomic.Bool
+	preMatrix     atomic.Bool
 	root, home    string
 	mu            sync.Mutex
 	client        *rpc.Client
@@ -199,6 +201,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 	c.preFlow.Store(reply.Revision < 6)
 	c.preRuntime.Store(reply.Revision < 7)
 	c.preSource.Store(reply.Revision < 8)
+	c.preMatrix.Store(reply.Revision < 9)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -301,6 +304,13 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	client, err := c.connect()
 	if err != nil {
 		return err
+	}
+	if c.preMatrix.Load() {
+		// An old service silently discards unfamiliar case/suite fields. Do not let
+		// it run without a requested assertion/profile or save incomplete edits.
+		if strings.HasPrefix(op, "api.") || strings.HasPrefix(op, "visual.") || slices.Contains([]string{"metadata", "review", "previewBackup", "retry", "runSettings", "saveDataset", "deleteDataset", "saveShared", "quality", "coverage", "saveCase", "saveLogin", "saveSuite", "importCases", "restoreAssets", "previewRun", "startRun", "start", "setTimedSuite", "checkTimedSuites"}, op) {
+			return errServiceUpgrade
+		}
 	}
 	if c.preSource.Load() && strings.HasPrefix(op, "source.") {
 		return errServiceUpgrade
@@ -406,6 +416,7 @@ func (s *workspaceService) Call(req LocalRequest, res *LocalReply) error {
 }
 
 type desktopArgs struct {
+	Quality                 QualityQuery
 	SourceRule              SourceRule
 	SourceRef               SourceRef
 	Index                   int
@@ -421,6 +432,9 @@ type desktopArgs struct {
 	APIDebug                APIDebugInput
 	APISecret               APISecretRef
 	Shared                  SharedStep
+	Dataset                 Dataset
+	SharedReview            *SharedReview
+	Metadata                []MetadataEdit
 	Insights                InsightQuery
 	History                 HistoryQuery
 	RunSettings             RunSettings
@@ -480,6 +494,8 @@ func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 		return nil, w.cancelInstall(a.ID)
 	case "runtime.node":
 		return nil, w.setNode(a.ID)
+	case "api.authorizeFile":
+		return w.grantUpload(a.ID, a.BaseID)
 	case "api.flowSites":
 		return nil, w.saveAPIFlowSites(a.FlowSites)
 	case "api.flow":
@@ -513,11 +529,25 @@ func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	case "previewBackup", "restoreAssets":
 		return w.restoreAssets(a.Backup, a.Key, op == "restoreAssets", a.RestoreSettings)
 	case "saveShared":
-		return w.saveShared(a.Shared)
+		return w.saveShared(a.Shared, a.SharedReview)
+	case "metadata":
+		return nil, w.updateMetadata(a.Metadata)
+	case "saveDataset":
+		return w.saveDataset(a.Dataset, a.SharedReview)
+	case "deleteDataset":
+		return nil, w.deleteDataset(a.ID)
 	case "deleteShared":
 		return nil, w.deleteShared(a.ID)
 	case "versions":
 		return w.versions(a.ID), nil
+	case "visual.approve":
+		return nil, w.approveVisual(a.ID, a.Index, a.Key)
+	case "visual.image":
+		return w.visualImage(a.ID, a.Index, a.Action)
+	case "quality":
+		return w.quality(a.Quality)
+	case "coverage":
+		return w.coverage(a.ID)
 	case "insights":
 		return w.insights(a.Insights)
 	case "historyPage":

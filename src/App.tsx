@@ -32,6 +32,7 @@ const AgentAccess = lazy(() => import('@/components/AgentAccess'))
 const GlobalSearch = lazy(() => import('@/components/GlobalSearch'))
 const Drafts = lazy(() => import('@/components/Drafts'))
 const TaskCenter = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TaskCenter })))
+const Quality = lazy(() => import('@/components/Quality'))
 const TestAnalysis = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TestAnalysis })))
 const Runtime = lazy(() => import('@/components/Runtime'))
 const blank: Workspace = { projects: [], cases: [], providers: [], selected: 'env' }
@@ -464,7 +465,7 @@ export default function App() {
                           changeTab(caseSection(row))
                         }
                   }
-                  shared={lib.sharedSteps ?? []}
+                  workspace={lib}
                   suites={(lib.suites ?? []).filter((s) => !s.flow && (s.browser === 'api') === apiOnly)}
                   environments={lib.environments ?? []}
                   apiOnly={apiOnly}
@@ -548,6 +549,7 @@ export default function App() {
                 {tab === 'runtime' && <Runtime runtime={runtime} onChange={afterRuntime} />}
                 {tab === 'settings' && <Settings {...presetProps} board={board} onError={showError} />}
                 {tab === 'tasks' && <TaskCenter {...taskProps} />}
+                {tab === 'quality' && <Quality library={lib} revision={board.revision} open={taskProps.onTasks} />}
                 {(tab === 'analysis' || tab === 'flaky' || tab === 'usage') && (
                   <TestAnalysis {...taskProps} view={tab === 'analysis' ? 'diagnose' : tab} />
                 )}

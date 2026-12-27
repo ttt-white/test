@@ -1,10 +1,14 @@
-import { shortcutKey, credentialStore } from '@/lib/platform'
 import { deleteCase, errorText } from '@/desktop'
-import { newAPI } from '@/lib/api'
+import { newAPI } from '@/lib/apiSummary'
 import { workerLimit } from '@/lib/concurrency'
 import { batchResults } from '@/lib/evidence'
-import { sourceScopeLabel, sourceScopes, type SourceSettings } from '@/lib/projectSources'
+import { credentialStore, shortcutKey } from '@/lib/platform'
 import { projectOptions, projectPath, projectTree, readCollapsed } from '@/lib/projects'
+import { sourceScopeLabel, sourceScopes, type SourceSettings } from '@/lib/projectSources'
+import { useAction } from '@/lib/useAction'
+import { useLayoutSizes } from '@/lib/useLayoutSizes'
+import { useYaml } from '@/lib/useYaml'
+import { cn } from '@/lib/utils'
 import type { CaseResult, LatestCase, LoginChange, Project, Run, SearchHit, TestCase, Workspace } from '@/mygo'
 import {
   Braces,
@@ -14,26 +18,22 @@ import {
   FilePenLine,
   FilePlus2,
   FolderPlus,
-  Maximize2,
-  Minimize2,
   Globe,
   Import,
+  Maximize2,
+  Minimize2,
   Plus,
   Save,
   Search,
   Trash2,
   Upload,
 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useDeferredValue, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { useYaml } from '@/lib/useYaml'
-import { useAction } from '@/lib/useAction'
-import { cn } from '@/lib/utils'
-import { useLayoutSizes } from '@/lib/useLayoutSizes'
-import { EmptyInspector } from './WorkspaceLayout'
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { CaseTools } from './CaseTools'
 import { CaseTree } from './CaseTree'
 import { LoginEditor } from './LoginEditor'
 import type { ProjectAction } from './ProjectDialog'
+import { EmptyInspector } from './WorkspaceLayout'
 
 import { Confirm, IconButton, Picker, Status } from './shared'
 import { StepEditor } from './StepEditor'
@@ -49,6 +49,7 @@ const Results = lazy(() => import('./Results').then((m) => ({ default: m.Results
 const Execution = lazy(() => import('./Execution'))
 const APIEditor = lazy(() => import('./APIEditor'))
 const APIImportDialog = lazy(() => import('./APIImportDialog'))
+const BatchMetadata = lazy(() => import('./BatchMetadata'))
 const CaseFileDialog = lazy(() => import('./CaseFileDialog'))
 interface Props {
   onRunCases: (ids: string[]) => void
@@ -64,7 +65,7 @@ interface Props {
   onAPIEnvironment: (id: string) => void
   onNotice: (text: string) => void
   apiOnly: boolean
-  shared: NonNullable<Workspace['sharedSteps']>
+  workspace: Workspace
   destination?: SearchHit | undefined
   globalLimit: number
   ego: boolean
@@ -144,7 +145,7 @@ export function Cases({
   onAPIEnvironment,
   onNotice,
   apiOnly,
-  shared,
+  workspace,
   destination,
   globalLimit,
   ego,
@@ -203,6 +204,7 @@ export function Cases({
   const [confirm, setConfirm] = useState<'delete' | TestCase | null>(null)
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [batch, setBatch] = useState(false)
   const [fileAction, setFileAction] = useState<'import' | 'export'>()
   const [importProject, setImportProject] = useState<string>()
   const search = useRef<HTMLInputElement>(null)
@@ -592,6 +594,16 @@ export function Cases({
               {showSelected ? '返回全部用例' : '查看全部已选'} · {checked.length}
             </Button>
             {checked.length > count && <span>隐藏 {checked.length - count}</span>}
+            <Button
+              size="xs"
+              variant="ghost"
+              aria-label="批量编辑用例属性"
+              title={dirty && draft && checkedIDs.has(draft.id) ? '请先保存当前编辑的用例' : '批量编辑用例属性'}
+              disabled={busy || saving || !!(dirty && draft && checkedIDs.has(draft.id))}
+              onClick={() => setBatch(true)}
+            >
+              属性
+            </Button>
             <Button variant="outline" size="xs" disabled={busy || saving} onClick={onSuite}>
               保存为套件
             </Button>
@@ -689,7 +701,10 @@ export function Cases({
             <FieldGroup className="case-form" key={session}>
               <div className={draft.mode === 'api' ? 'api-meta' : 'case-meta'}>
                 <Field>
-                  <div className="case-target-title project-field" title={sourceScopeLabel(scopes, draft.projectID || '') || undefined}>
+                  <div
+                    className="case-target-title project-field"
+                    title={sourceScopeLabel(scopes, draft.projectID || '') || undefined}
+                  >
                     <FieldLabel htmlFor="case-name">用例名称</FieldLabel>
                     <Picker
                       label="所属项目组"
@@ -739,7 +754,8 @@ export function Cases({
                 loginPending={!!login}
                 draft={draft}
                 edit={edit}
-                shared={shared}
+                workspace={workspace}
+                shared={workspace.sharedSteps ?? []}
                 refresh={onRefresh}
                 ego={ego}
                 busy={busy || saving}
@@ -816,12 +832,36 @@ export function Cases({
           />
         )}
       </div>
+      {batch && (
+        <Suspense fallback={null}>
+          <BatchMetadata
+            rows={cases.filter((c) => checkedIDs.has(c.id))}
+            close={() => setBatch(false)}
+            done={async (total) => {
+              setBatch(false)
+              onNotice('已更新 ' + total + ' 条用例的属性')
+              try {
+                const data = await onRefresh()
+                const saved = draft && checkedIDs.has(draft.id) && data.cases.find((c) => c.id === draft.id)
+                if (saved && !dirty) edit(saved)
+              } catch (e) {
+                onNotice('属性已保存，刷新失败 · ' + errorText(e))
+              }
+            }}
+          />
+        </Suspense>
+      )}
       {fileAction && (
         <Suspense fallback={null}>
           <CaseFileDialog
             action={fileAction}
             apiOnly={apiOnly}
-            source={{ cases, projects, sharedSteps: shared }}
+            source={{
+              cases: fileAction === 'import' ? workspace.cases : cases,
+              projects,
+              sharedSteps: workspace.sharedSteps ?? [],
+              datasets: workspace.datasets ?? [],
+            }}
             currentID={draft?.id || ''}
             checked={checked}
             dirty={dirty}
@@ -834,6 +874,7 @@ export function Cases({
       {apiOnly && importing && (
         <Suspense fallback={null}>
           <APIImportDialog
+            cases={cases}
             projects={projects}
             projectID={
               importProject !== undefined && (!importProject || projects.some((p) => p.id === importProject))
@@ -841,9 +882,12 @@ export function Cases({
                 : draft?.projectID || ''
             }
             close={() => setImporting(false)}
-            onImport={({ firstID, added, skipped, pending }, project) => {
+            onImport={({ firstID, added, skipped, pending, updated }, project) => {
               setImportProject(project)
-              return afterCaseImport(firstID, `已导入 ${added} 个接口 · 跳过 ${skipped} 个 · 待补充 ${pending} 个`)
+              return afterCaseImport(
+                firstID,
+                `已导入 ${added} 个接口 · 跳过 ${skipped} 个 · 待补充 ${pending} 个${updated ? ' · 更新 ' + updated + ' 个' : ''}`,
+              )
             }}
           />
         </Suspense>

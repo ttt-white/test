@@ -101,3 +101,71 @@ func TestBackupRejectsInvalidReferences(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupCoverageAndPageChecks(t *testing.T) {
+	w, d := apiDesktop(t)
+	const site = "https://orders.example"
+	api := apiFixture(site + "/orders")
+	api.API.Document = "订单"
+	saved, err := d.SaveCase(api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, err := d.SaveCase(TestCase{Mode: "script", Name: "确认订单", URL: site, Script: "await page.title()", ProjectID: saved.ProjectID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := &PageChecks{Accessibility: true, Evidence: true, Mocks: []NetworkMock{{Method: "GET", Path: "/items", Status: 200, Body: "[]", Delay: 15}}, Visual: &VisualPolicy{Masks: []string{".clock"}, Tolerance: 3, Percent: 0.05}}
+	suite, err := d.SaveSuite(Suite{Name: "确认", CaseIDs: []string{web.ID}, Workers: 1, Browser: "headless", Checks: checks, Profiles: []RunProfile{{"webkit", 390, 844, "dark"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := RunSettings{Video: "failed", Workers: 3, MonthlyTokens: 45678}
+	if err = d.SaveRunSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	catalog := APICatalog{Name: "订单", ProjectID: saved.ProjectID, Routes: []APIRoute{{"GET", api.URL}, {"GET", site + "/missing"}}}
+	if _, err = d.ImportAPICases(APIImport{ProjectID: saved.ProjectID, BaseURL: site, Operations: []APIOperation{{Name: saved.Name, Path: "/orders", Request: *saved.API}}, Catalog: &catalog}); err != nil {
+		t.Fatal(err)
+	}
+	backup := w.Library().assetBackup()
+	if len(backup.Catalogs) != 1 {
+		t.Fatal(backup)
+	}
+	backup.Catalogs = append(backup.Catalogs, APICatalog{Name: "顶层文档", Routes: []APIRoute{{"POST", site + "/submit"}}})
+	source, _ := json.Marshal(backup)
+	preview, err := d.PreviewBackup(string(source))
+	if err != nil || preview.Catalogs != 2 || preview.Settings != settings {
+		t.Fatal(preview, err)
+	}
+	if _, err = d.RestoreAssets(string(source), preview.PreviewKey, true); err != nil {
+		t.Fatal(err)
+	}
+	cur := w.Library()
+	copied := cur.Suites[1]
+	if len(cur.Catalogs) != 3 || cur.Catalogs[1].ProjectID == saved.ProjectID || cur.Catalogs[2].ProjectID == "" || cur.Catalogs[2].ProjectID == cur.Catalogs[1].ProjectID || copied.Checks.hash() != checks.hash() || digest(copied.Profiles) != digest(suite.Profiles) || copied.CaseIDs[0] == web.ID || cur.MonthlyTokens != settings.MonthlyTokens {
+		t.Fatal(cur.Catalogs, copied)
+	}
+	rows := coverageRows(cur, nil, SiteEnvironment{})
+	if len(rows) != 5 {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row.URL == api.URL && row.Cases != 1 || row.URL != api.URL && row.Cases != 0 {
+			t.Error(row)
+		}
+	}
+	for _, invalid := range []APICatalog{{Name: "其他", ProjectID: "missing", Routes: catalog.Routes}, {Name: "重复", Routes: []APIRoute{{"GET", api.URL}, {"GET", api.URL}}}, {Name: "查询", Routes: []APIRoute{{"GET", api.URL + "?q=test"}}}, catalog} {
+		bad := backup
+		bad.Catalogs = append(backup.Catalogs, invalid)
+		data, _ := json.Marshal(bad)
+		if _, err = d.PreviewBackup(string(data)); err == nil {
+			t.Errorf("invalid catalog accepted: %+v", invalid)
+		}
+	}
+	backup.Suites[0].Profiles[0].Width = 1
+	data, _ := json.Marshal(backup)
+	if _, err = d.PreviewBackup(string(data)); err == nil {
+		t.Fatal("invalid profile accepted")
+	}
+}

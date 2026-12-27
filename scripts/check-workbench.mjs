@@ -1,13 +1,13 @@
 // Run with node scripts/check-workbench.mjs. No real workspace, Keychain or network services.
+import { chromium, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
-import { seed, mockDesktop, serveRecording } from './workbench-fixture.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'vite'
-import { chromium, expect } from '@playwright/test'
 import { appName, guideTitle } from '../src/brand.ts'
+import { mockDesktop, seed, serveRecording } from './workbench-fixture.mjs'
 
 const temp = mkdtempSync(join(tmpdir(), 'wb-ui-'))
 const server = await createServer({
@@ -224,6 +224,20 @@ try {
   const json = JSON.parse(await download('导出 2 条'))
   assert.equal(json.cases[0].mode, 'ai')
   assert.equal(json.sharedSteps.length, 1)
+  await btn('导出用例').click()
+  await btn('全部用例').click()
+  await btn('Git JSON').click()
+  await layout('case-git-export-narrow')
+  const review = await download('导出 2 条')
+  assert.equal(JSON.parse(review).format, 'midscene-workbench-review/1')
+  await btn('导入用例').click()
+  await field('选择用例文件').setInputFiles({ name: 'cases.review.json', mimeType: 'application/json', buffer: review })
+  await expect(dialog).toContainText('与已有用例重复 2 条')
+  await expect(dialog).toContainText('同标识')
+  await layout('case-conflicts-narrow')
+  await btn('跳过重复项').click()
+  await expect(btn('确认导入 0 条')).toBeDisabled()
+  await btn('取消').click()
   await btn('导入用例').click()
   const input = field('选择用例文件')
   const template = await download('下载 CSV 模板', appName + '-cases-template.csv')

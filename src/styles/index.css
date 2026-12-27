@@ -6,6 +6,11 @@
 @import './case-tools.css';
 @import './workspace.css';
 
+/* Listbox, dialog and overlay utilities ship with the corresponding lazy views. */
+@source not '../components/ui/select.tsx';
+@source not '../components/ui/dialog.tsx';
+@source not '../components/ui/alert-dialog.tsx';
+
 @font-face {
   font-family: 'Geist Variable';
   font-style: normal;

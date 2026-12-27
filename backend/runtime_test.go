@@ -212,6 +212,29 @@ func TestDesktopRuntimeWithOlderService(t *testing.T) {
 	}
 }
 
+func TestDesktopWithRevisionEightService(t *testing.T) {
+	w := newTestApp(t)
+	server := rpc.NewServer()
+	if err := server.RegisterName("Local", &workspaceService{w}); err != nil {
+		t.Fatal(err)
+	}
+	left, right := net.Pipe()
+	go server.ServeConn(left)
+	client := &localClient{home: w.home, client: rpc.NewClient(right)}
+	defer client.close()
+	client.preMatrix.Store(true)
+	for _, op := range []string{"saveCase", "saveLogin", "saveSuite", "importCases", "saveDataset", "saveShared", "start", "startRun", "previewRun", "api.import", "retry", "review", "runSettings", "previewBackup", "restoreAssets", "quality", "coverage", "setTimedSuite", "checkTimedSuites", "visual.approve"} {
+		if err := client.call(t.Context(), op, desktopArgs{}, nil); !errors.Is(err, errServiceUpgrade) {
+			t.Errorf("%s: %v", op, err)
+		}
+	}
+	for _, op := range []string{"library", "historyPage", "board"} {
+		if err := client.call(t.Context(), op, desktopArgs{}, nil); err != nil {
+			t.Errorf("%s: %v", op, err)
+		}
+	}
+}
+
 func TestNoNodeAPIAndHistory(t *testing.T) {
 	w, d := apiDesktop(t)
 	if err := writeAtomic(filepath.Join(w.home, "node-path"), []byte(filepath.Join(t.TempDir(), "node"))); err != nil {
@@ -411,7 +434,7 @@ func TestPortableRuntimeRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, row := range info.Components {
-		if row.ID == "ego" || row.ID == "system-ffmpeg" || row.ID == "chrome" {
+		if row.ID == "firefox" || row.ID == "webkit" || row.ID == "ego" || row.ID == "system-ffmpeg" || row.ID == "chrome" {
 			continue
 		}
 		if row.Status != "ready" {

@@ -46,7 +46,7 @@ func (w *Workbench) dispatch() {
 		w.slots.used++
 		next.held[q.index] = true
 		msg := next.apply(event{Type: "begin", Index: q.index, EgoSpace: q.worker})
-		next.checkpoint()
+		next.checkpoint(q.index)
 		if next.logLine != nil {
 			next.logLine(msg)
 		}
@@ -142,16 +142,6 @@ func (w *Workbench) setLimit(n int) {
 	w.dispatch()
 }
 
-// An atomic checkpoint is separate from result.json, so ordinary history
-// never advertises active runs as finished or partially serialized reports.
-func (t *task) checkpoint() {
-	if t.dir != "" {
-		if err := writeJSON(filepath.Join(t.dir, "progress.json"), t.run); err != nil && t.run.Error == "" {
-			t.run.Error = "无法保存执行进度，请检查剩余磁盘空间"
-		}
-	}
-}
-
 // Called once by the process holding the workspace lock, before accepting
 // clients. Completed cases keep their original status, even after a crash.
 func (w *Workbench) recoverRuns() error {
@@ -170,7 +160,7 @@ func (w *Workbench) recoverRuns() error {
 			continue
 		}
 		if fileExists(filepath.Join(dir, "result.json")) {
-			_ = os.Remove(path)
+			clearProgress(dir)
 			continue
 		}
 		var run Run
@@ -181,10 +171,13 @@ func (w *Workbench) recoverRuns() error {
 		if json.Unmarshal(data, &run) != nil || run.ID != d.Name() {
 			return errors.New("工作台进度文件已损坏，请检查运行记录")
 		}
+		if err := readCheckpoints(dir, &run); err != nil {
+			return err
+		}
 		run.Status = "interrupted"
 		run.Error = "后台服务异常退出，未完成的用例已中断，不会自动重试"
 		if info, e := os.Stat(path); e == nil {
-			run.Duration = max(0, info.ModTime().UnixMilli()-run.Started)
+			run.Duration = max(run.Duration, info.ModTime().UnixMilli()-run.Started)
 		}
 		for i, c := range run.Cases {
 			_ = os.Remove(filepath.Join(dir, fmt.Sprintf("flow-%d.json", i)))
@@ -199,12 +192,13 @@ func (w *Workbench) recoverRuns() error {
 				run.Error += "。" + e.Error()
 			}
 		}
+		_ = os.Remove(filepath.Join(dir, "checks.json"))
 		_ = os.Remove(filepath.Join(dir, "input.json"))
 		run.Report = makeReport(dir, run) == nil
 		if err = writeJSON(filepath.Join(dir, "result.json"), run); err != nil {
 			return err
 		}
-		_ = os.Remove(path)
+		clearProgress(dir)
 	}
 	return nil
 }

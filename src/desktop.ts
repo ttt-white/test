@@ -1,16 +1,13 @@
 import { currentWindow, isMyGo } from 'mygo-runtime'
-import examples from '../e2e/examples.json'
-import { apiPending, apiPreviewURL, apiSaveIssue, apiWrite, mixedMessage } from './lib/api'
 import { appName } from './brand'
 import { config } from './config'
+import { mixedMessage } from './lib/apiSummary'
 import type { CaseFormat } from './lib/caseFiles'
-import { testRows } from './lib/data'
 import { projectPath } from './lib/projects'
 import {
   Workbench,
   type CaseBundle,
   type LaunchRequest,
-  type SharedStep,
   type LoginChange,
   type Project,
   type Run,
@@ -23,7 +20,7 @@ import {
 
 export const desktop = isMyGo()
 export const previewMessage = '网页预览可编辑本地用例、套件和环境。请运行 pnpm dev，在桌面端执行测试和管理密钥。'
-const storageKey = 'midscene.preview.v1'
+export const storageKey = 'midscene.preview.v1'
 
 export function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error)
@@ -32,7 +29,7 @@ export function errorText(error: unknown) {
 export async function library(): Promise<Workspace> {
   if (desktop) return Workbench.library()
   const saved = localStorage.getItem(storageKey)
-  const parsed: Partial<TestCase>[] | Workspace = saved ? JSON.parse(saved) : examples
+  const parsed: Partial<TestCase>[] | Workspace = saved ? JSON.parse(saved) : (await import('../e2e/examples.json')).default
   const legacy = Array.isArray(parsed)
   const rows = legacy ? parsed : parsed.cases
   return {
@@ -51,6 +48,7 @@ export async function library(): Promise<Workspace> {
       yaml: c.yaml || '',
     })),
     versions: legacy ? [] : (parsed.versions ?? []),
+    datasets: legacy ? [] : (parsed.datasets ?? []),
     sharedSteps: legacy ? [] : (parsed.sharedSteps ?? []),
     suites: legacy ? [] : (parsed.suites ?? []),
     environments: legacy ? [] : (parsed.environments ?? []),
@@ -60,6 +58,7 @@ export async function library(): Promise<Workspace> {
 }
 export async function saveCase(row: TestCase, login: LoginChange | null) {
   if (row.mode === 'api') {
+    const { apiSaveIssue } = await import('./lib/api')
     const issue = apiSaveIssue(row)
     if (issue || login) throw new Error(issue || '请先移除网站账号')
   } else if (row.api) {
@@ -69,6 +68,7 @@ export async function saveCase(row: TestCase, login: LoginChange | null) {
   if (desktop) return login ? Workbench.saveCaseWithLogin(row, login) : Workbench.saveCase(row)
   if (login || row.hasLogin) throw new Error(previewMessage)
   const data = await library()
+  if (row.datasetID) (await import('./lib/sharedAssets')).checkDataLinks(row, data)
   const saved = { ...row, id: row.id || crypto.randomUUID() }
   const old = data.cases.find((c) => c.id === row.id)
   if (old && JSON.stringify(old) !== JSON.stringify(row))
@@ -78,6 +78,7 @@ export async function saveCase(row: TestCase, login: LoginChange | null) {
   return saved
 }
 export async function exportCases(format: CaseFormat | 'csv-template' | 'api-template', content: string) {
+  if (format === 'git') format = 'json'
   if (desktop) return Workbench.exportCases(format, content)
   const mime = format === 'json' ? 'application/json' : 'text/csv'
   const url = URL.createObjectURL(new Blob([content], { type: mime + ';charset=utf-8' }))
@@ -185,7 +186,13 @@ export const defaultEnv = {
 
 export function browserLabel(run: Run, compact = false) {
   if (run.browser === 'api') return run.cases[0]?.flow ? '接口动线' : '接口测试'
-  return run.browser === 'ego' ? 'ego lite' : run.headless ? (compact ? '无头' : '无头 1920 × 1080') : '可视化'
+  return run.browser === 'ego'
+    ? 'ego lite'
+    : run.headless
+      ? compact || run.cases[0]?.profile
+        ? '无头'
+        : '无头 1920 × 1080'
+      : '可视化'
 }
 export function runLabel(run: Run) {
   if (run.browser === 'api') return '原生 HTTP · 无模型调用'
@@ -246,66 +253,8 @@ export async function deletePreset(id: string, environment: boolean) {
 // Preview only. Native runs always resolve and validate again inside the service.
 export async function previewRun(request: LaunchRequest): Promise<RunPreview> {
   if (desktop) return Workbench.previewRun(request)
-  const data = await library()
-  const suite = data.suites?.find((s) => s.id === request.suiteID)
-  if (suite?.flow || request.flows?.length) throw Error('请在桌面端生成并预览调用动线')
-  const env = data.environments?.find((e) => e.id === (request.environmentID || suite?.environmentID))
-  const unmapped = new Set<string>()
-  const cases = (suite?.caseIDs ?? request.caseIDs ?? []).flatMap((id) => {
-    const row = data.cases.find((c) => c.id === id)
-    if (!row) throw new Error('有用例已失效，请先编辑套件')
-    const source = new URL(row.url).origin
-    const target = env?.mappings.find((m) => m.from === source)?.to
-    if (env && !target) unmapped.add(source)
-    const url = target ? row.url.replace(/^https?:\/\/[^/?#]+/i, () => target) : row.url
-    const count = row.data ? testRows(row.data).length : 1
-    return Array.from({ length: count }, (_, i) => ({
-      id: row.data ? id + '~' + i : id,
-      baseID: id,
-      name: row.data ? row.name + ' · 数据 ' + (i + 1) : row.name,
-      mode: row.mode,
-      ...(row.api ? { method: row.api.method, write: apiWrite(row.api.method) } : {}),
-      url: row.api ? apiPreviewURL(url, row.api) : url,
-      source,
-      version: '',
-      login: !!row.hasLogin,
-      usesAI: row.mode === 'ai',
-      changed: false,
-      issue: row.api
-        ? apiSaveIssue(row) || apiPending(row)
-        : target && source !== target && row.hasLogin
-          ? '已绑定网站账号，不能跨站点运行'
-          : '',
-    }))
-  })
-  const hasAPI = cases.some((c) => c.mode === 'api')
-  if (hasAPI && !cases.every((c) => c.mode === 'api')) throw Error(mixedMessage)
-  return {
-    cases,
-    unmapped: [...unmapped],
-    suite: suite?.name ?? '',
-    environment: env?.name ?? '',
-    browser: hasAPI ? 'api' : request.browser || suite?.browser || 'headed',
-    workers: Math.min(cases.length, request.workers || suite?.workers || 1),
-    model: '',
-    previousModel: '',
-    previewKey: '',
-  }
-}
-export async function saveShared(row: SharedStep) {
-  if (desktop) return Workbench.saveSharedStep(row)
-  if (!row.body.trim() || row.body.includes('{{step:')) throw Error('请检查公共步骤内容，不能嵌套引用')
-  const data = await library()
-  const { item, rows } = upsert(data.sharedSteps ?? [], row)
-  localStorage.setItem(storageKey, JSON.stringify({ ...data, sharedSteps: rows }))
-  return item
-}
-export async function deleteShared(id: string) {
-  if (desktop) return Workbench.deleteSharedStep(id)
-  const data = await library()
-  if (data.cases.some((c) => [c.steps, c.script, c.egoScript, c.yaml].some((t) => t.includes('{{step:' + id + '}}'))))
-    throw Error('请先移除用例中的引用')
-  localStorage.setItem(storageKey, JSON.stringify({ ...data, sharedSteps: data.sharedSteps?.filter((x) => x.id !== id) }))
+  const { browserPreview } = await import('./lib/browserPreview')
+  return browserPreview(await library(), request)
 }
 export async function versionList(id: string) {
   if (desktop) return Workbench.caseVersions(id)

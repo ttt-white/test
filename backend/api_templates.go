@@ -113,7 +113,35 @@ func (numbers apiExampleNumbers) apiOperation(doc *openapi3.T, item *openapi3.Pa
 		r.BodyRequired = body.Required
 		content, key := apiJSONMedia(body.Content)
 		if content == nil {
-			row.Issue = "仅支持 JSON 请求体，暂不支持表单和文件上传"
+			parameterIssue := row.Issue
+			row.Issue = "不支持的请求体类型或缺少表单字段定义"
+			for _, kind := range []string{"application/x-www-form-urlencoded", "multipart/form-data"} {
+				form := body.Content[kind]
+				if form == nil || form.Schema == nil || form.Schema.Value == nil || len(form.Schema.Value.Properties) == 0 {
+					continue
+				}
+				row.Issue = parameterIssue
+				r.BodyKind = "form"
+				if kind == "multipart/form-data" {
+					r.BodyKind = "multipart"
+				}
+				schema := form.Schema.Value
+				for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
+					def := schema.Properties[name]
+					if def == nil || def.Value == nil || sensitiveParam.MatchString(name) {
+						row.Issue = "表单字段无效或包含凭据"
+						break
+					}
+					file := def.Value.Format == "binary" || def.Value.ContentMediaType != ""
+					if file && r.BodyKind != "multipart" || def.Value.Type.Is("object") || def.Value.Type.Is("array") {
+						row.Issue = "暂不支持嵌套表单"
+						break
+					}
+					required := slices.Contains(schema.Required, name)
+					r.Form = append(r.Form, APIFormField{Name: name, File: file, Required: required, Disabled: !required})
+				}
+				break
+			}
 		} else {
 			example := firstAPIExample(content.Example, content.Examples)
 			if content.Schema != nil {
@@ -145,6 +173,15 @@ func (numbers apiExampleNumbers) apiOperation(doc *openapi3.T, item *openapi3.Pa
 		}
 	}
 	slices.Sort(codes)
+	if doc.Info != nil {
+		r.Document = label(strings.TrimSpace(doc.Info.Title))
+	}
+	if spec, e := responseContract(doc, op); e != nil {
+		row.ContractIssue = e.Error()
+	} else if spec != "" {
+		r.Contract = spec
+		r.CheckContract = true
+	}
 	r.Assertions = []APIAssertion{{Kind: "status", Value: cmp.Or(strings.Join(codes, ","), "2xx")}}
 	return row
 }

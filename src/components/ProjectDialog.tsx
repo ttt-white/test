@@ -2,8 +2,8 @@ import { deleteProject, desktop, errorText, moveCases, saveProject } from '@/des
 import { sourceScopeLabel, type SourceScopes, type SourceSettings } from '@/lib/projectSources'
 import { projectOptions } from '@/lib/projects'
 import { Workbench, type Project, type SourceRule, type Workspace } from '@/mygo'
-import { ProjectSources } from './ProjectSources'
 import { useState } from 'react'
+import { ProjectSources } from './ProjectSources'
 import { Message, Picker } from './shared'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
@@ -11,9 +11,7 @@ import { Field, FieldLabel } from './ui/field'
 import { Input } from './ui/input'
 
 export type ProjectAction =
-  | { type: 'new'; parentID: string }
-  | { type: 'edit' | 'wrap' | 'delete'; project: Project }
-  | { type: 'move'; ids: string[] }
+  { type: 'new'; parentID: string } | { type: 'edit' | 'wrap' | 'delete'; project: Project } | { type: 'move'; ids: string[] }
 
 interface Props {
   sources: SourceSettings
@@ -88,7 +86,7 @@ export function ProjectDialog({
             {action.type === 'move'
               ? '将选中的 ' + action.ids.length + ' 条用例移到同一项目组，保留运行历史和网站账号。'
               : deleting
-                ? '将删除空组「' + project!.name + '」。'
+                ? '将删除空组「' + project!.name + '」和组内的接口覆盖清单。'
                 : action.type === 'wrap'
                   ? '新组将成为「' + action.project.name + '」的直接父级，组内内容保持不变。'
                   : editing

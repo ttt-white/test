@@ -65,9 +65,10 @@ type APIFlowStep struct {
 	Disabled bool         `json:"disabled"`
 }
 type APIFlow struct {
-	Ref     APIFlowRef    `json:"ref"`
-	Version string        `json:"version"`
-	Steps   []APIFlowStep `json:"steps"`
+	Suggestions []FlowSuggestion `json:"suggestions,omitempty"`
+	Ref         APIFlowRef       `json:"ref"`
+	Version     string           `json:"version"`
+	Steps       []APIFlowStep    `json:"steps"`
 }
 
 var observedPath = regexp.MustCompile(`^/(?:[A-Za-z][A-Za-z_-]{0,31}|v[0-9]{1,3}|\{param[0-9]+\}|/)*$`)
@@ -149,14 +150,15 @@ func (s Workspace) flowSources(rows []Run) []APIFlowSource {
 			if !ok || c.Capture == nil {
 				continue
 			}
-			if _, seen := latest[c.ID]; seen {
+			rowID := dataIdentity(c)
+			if _, seen := latest[rowID]; seen {
 				continue
 			}
 			key := [2]string{source.ID, r.Browser}
 			if _, ok := versions[key]; !ok {
 				versions[key] = s.flowVersion(source, r.Browser)
 			}
-			latest[c.ID] = APIFlowSource{
+			latest[rowID] = APIFlowSource{
 				Ref: APIFlowRef{source.ID, c.ID, r.ID}, Name: source.Name, Origin: c.Origin,
 				Started: r.Started, Browser: r.Browser, EnvironmentID: r.EnvironmentID, Environment: r.EnvironmentName,
 				Status: c.Status, Count: c.Capture.Count, Truncated: c.Capture.Truncated,
@@ -321,7 +323,11 @@ func (w *Workbench) apiFlow(ref APIFlowRef) (APIFlow, error) {
 	if err != nil {
 		return APIFlow{}, err
 	}
-	f, err := w.resolveFlow(w.Library(), ref, r)
+	s := w.Library()
+	f, err := w.resolveFlow(s, ref, r)
+	if err == nil && s.currentCapture(f, r) {
+		f.Suggestions = w.suggestFlow(s, f, r.Started)
+	}
 	return f.APIFlow, err
 }
 func (f resolvedFlow) validateStep(i int) error {
@@ -479,6 +485,7 @@ func (w *Workbench) planFlows(s Workspace, opts *launchOptions) (map[string]*API
 			return nil, fmt.Errorf("%s · 来源已变更或调用记录不完整，请重新运行端到端用例", f.source.Name)
 		}
 		before := len(opts.Files)
+		vars := map[string]any{}
 		for i, step := range f.Steps {
 			if step.Disabled {
 				continue
@@ -495,6 +502,15 @@ func (w *Workbench) planFlows(s Workspace, opts *launchOptions) (map[string]*API
 			}
 			if err = f.validateStep(i); err != nil {
 				return nil, fmt.Errorf("%s · %w", row.Name, err)
+			}
+			if _, e := bindAPI(row, "flow", vars); e != nil {
+				return nil, fmt.Errorf("%s · %w", row.Name, e)
+			}
+			for _, x := range row.API.Extracts {
+				if _, exists := vars[x.Name]; exists {
+					return nil, fmt.Errorf("%s · 变量 %s 重复", row.Name, x.Name)
+				}
+				vars[x.Name] = flowValue{"preview", loginSite(row.URL)}
 			}
 			links[row.ID] = &APIFlowLink{Ref: ref, Position: i + 1, SourceStatus: f.sourceStatus}
 			opts.Files = append(opts.Files, row)

@@ -67,8 +67,8 @@ function indexedText(c: TestCase) {
   if (text === undefined) {
     text = (
       c.mode === 'api'
-        ? [c.name, c.url, c.api?.method, '接口测试 HTTP']
-        : [c.name, c.url, c.steps, c.expected, c.script, c.egoScript, c.yaml]
+        ? [c.name, c.tags, c.owner, c.priority, c.url, c.api?.method, '接口测试 HTTP']
+        : [c.name, c.tags, c.owner, c.priority, c.url, c.steps, c.expected, c.script, c.egoScript, c.yaml]
     )
       .join(' ')
       .toLowerCase()

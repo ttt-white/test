@@ -19,6 +19,10 @@ func (w *Workbench) runAPIBatch(ctx context.Context, t *task, cases []TestCase) 
 	for range t.run.Workers {
 		running.Go(func() {
 			for group := range groups {
+				var vars map[string]any
+				if t.run.Cases[group[0]].Flow != nil {
+					vars = make(map[string]any)
+				}
 				for n, index := range group {
 					if ctx.Err() != nil {
 						return
@@ -35,10 +39,11 @@ func (w *Workbench) runAPIBatch(ctx context.Context, t *task, cases []TestCase) 
 						return
 					case <-q.ready:
 					}
-					if !w.runAPICall(ctx, t, index, cases[index]) {
+					if !w.runAPICall(ctx, t, index, cases[index], vars) {
 						w.runMu.Lock()
 						for _, remaining := range group[n+1:] {
 							t.apply(event{Type: "end", Index: remaining, Status: "skipped", Text: "前序调用未通过，已跳过"})
+							t.checkpoint(remaining)
 						}
 						w.runMu.Unlock()
 						break
@@ -64,12 +69,27 @@ func (w *Workbench) runAPIBatch(ctx context.Context, t *task, cases []TestCase) 
 	return nil
 }
 
-func (w *Workbench) runAPICall(ctx context.Context, t *task, index int, row TestCase) bool {
+func (w *Workbench) runAPICall(ctx context.Context, t *task, index int, row TestCase, vars map[string]any) bool {
 	start := time.Now()
 	w.runMu.Lock()
 	t.apply(event{Type: "step", Index: index, Text: row.API.Method + " " + apiSafeURL(row.URL), Status: "running", At: start.UnixMilli()})
 	w.runMu.Unlock()
-	result := w.requestAPI(ctx, row, false)
+	var result APIResponse
+	if vars != nil {
+		var err error
+		row, err = bindAPI(row, "flow", vars)
+		if err != nil {
+			result = APIResponse{FailureKind: "变量绑定", Error: err.Error()}
+		}
+	}
+	if result.FailureKind == "" {
+		result = w.requestWithVariables(ctx, row, false, vars)
+		if vars != nil && result.FailureKind == "" {
+			for _, x := range row.API.Extracts {
+				vars[x.Name] = flowValue{vars[x.Name], loginSite(row.URL)}
+			}
+		}
+	}
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 	defer w.release(t, index)
@@ -105,7 +125,7 @@ func (w *Workbench) runAPICall(ctx context.Context, t *task, index int, row Test
 		t.apply(event{Type: "stepEnd", Index: index, Step: i + 2, Status: s, Text: check.Error})
 	}
 	msg := t.apply(event{Type: "end", Index: index, Step: failedStep, Status: status, Duration: time.Since(start).Milliseconds(), FailureKind: result.FailureKind, Text: result.Error})
-	t.checkpoint()
+	t.checkpoint(index)
 	if t.logLine != nil {
 		t.logLine(fmt.Sprintf("%s · HTTP %d · %d ms", msg, result.Stats.Status, result.Stats.Elapsed))
 	}

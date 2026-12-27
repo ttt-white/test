@@ -67,10 +67,10 @@ func (i *runtimeInstaller) close() {
 	}
 }
 func (w *Workbench) installRuntime(component string) (RuntimeInstall, error) {
-	if !slices.Contains([]string{"all", "playwright", "base", "midscene", "chromium", "chromium-headless-shell", "ffmpeg"}, component) {
+	if !slices.Contains([]string{"all", "playwright", "base", "midscene", "chromium", "chromium-headless-shell", "ffmpeg", "firefox", "webkit"}, component) {
 		return RuntimeInstall{}, errors.New("不支持的运行组件")
 	}
-	if !w.external() && !slices.Contains([]string{"chromium", "chromium-headless-shell", "ffmpeg"}, component) {
+	if !w.external() && !slices.Contains([]string{"chromium", "chromium-headless-shell", "ffmpeg", "firefox", "webkit"}, component) {
 		return RuntimeInstall{}, errors.New("开发环境请在项目中使用 pnpm install --frozen-lockfile")
 	}
 	i := &w.installer
@@ -281,7 +281,7 @@ func (w *Workbench) runInstall(ctx context.Context, component string) error {
 	if component == "all" {
 		items = []string{"playwright", "base", "midscene", "chromium", "chromium-headless-shell", "ffmpeg"}
 	}
-	labels := map[string]string{"base": "YAML 基础组件", "midscene": "Midscene " + verified.Midscene, "playwright": "全局 Playwright " + verified.Playwright, "chromium": "Chromium", "chromium-headless-shell": "Chromium Headless Shell", "ffmpeg": "Playwright FFmpeg"}
+	labels := map[string]string{"base": "YAML 基础组件", "midscene": "Midscene " + verified.Midscene, "playwright": "全局 Playwright " + verified.Playwright, "chromium": "Chromium", "chromium-headless-shell": "Chromium Headless Shell", "ffmpeg": "Playwright FFmpeg", "firefox": "Firefox", "webkit": "WebKit"}
 	for index, id := range items {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -353,8 +353,8 @@ func (w *Workbench) runInstall(ctx context.Context, component string) error {
 				args = append(args, "--no-shell", "chromium")
 			case "chromium-headless-shell":
 				args = append(args, "--only-shell", "chromium")
-			case "ffmpeg":
-				args = append(args, "ffmpeg")
+			case "ffmpeg", "firefox", "webkit":
+				args = append(args, id)
 			}
 			if err = installCommand(ctx, p, w.home, progress, p.node, args...); err != nil {
 				return err

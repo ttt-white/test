@@ -46,6 +46,8 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
   const manage = useContext(ManageRuntime)
   const [workers, setWorkers] = useState(String(library.agent?.workers || board.limit))
   const [video, setVideo] = useState(library.video || 'all')
+  const [tokens, setTokens] = useState(String(library.monthlyTokens ?? 0))
+  const validTokens = /^\d+$/.test(tokens) && Number.isSafeInteger(Number(tokens))
   const [days, setDays] = useState('30')
   const [passedOnly, setPassedOnly] = useState(true)
   const [pending, setPending] = useState(false)
@@ -77,10 +79,10 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
     }
   }, [board.revision, days, passedOnly, onError, scan])
   async function save() {
-    if (!n || !desktop) return
+    if (!n || !desktop || !validTokens) return
     setPending(true)
     try {
-      await Workbench.saveRunSettings({ workers: n, video })
+      await Workbench.saveRunSettings({ workers: n, video, monthlyTokens: Number(tokens) })
       await refresh()
       onNotice('已保存运行设置')
     } catch (e) {
@@ -119,7 +121,7 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
             <Settings2 />
             执行与录屏
           </h2>
-          <Button size="sm" disabled={!desktop || !n || pending} onClick={() => void save()}>
+          <Button size="sm" disabled={!desktop || !n || !validTokens || pending} onClick={() => void save()}>
             <Save />
             保存设置
           </Button>
@@ -142,6 +144,22 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
         <p className="console-hint">
           桌面端、CLI 和 MCP 共享并行上限。调低上限后，正在执行的用例会继续完成。录屏策略仅对新批次生效。
         </p>
+        <label className="preset-field">
+          每月 Token 提醒额度
+          <Input
+            type="number"
+            min={0}
+            step={1}
+            value={tokens}
+            onChange={(event) => setTokens(event.target.value)}
+            aria-invalid={!validTokens}
+            disabled={!desktop || pending}
+          />
+        </label>
+        <p className="console-hint">
+          设为 0 关闭。按本机自然月统计已结束批次的已记录用量。达到 80% 或用完时，AI 用量和运行预览会提示，不会阻止执行。
+        </p>
+        {!validTokens && <p className="console-negative">请填写不小于 0 的安全整数。</p>}
         {!desktop && <p className="console-hint">{previewMessage}</p>}
       </section>
       <section className="surface console-section">
@@ -196,6 +214,7 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
           if (settings) {
             setWorkers(String(settings.workers))
             setVideo(settings.video)
+            setTokens(String(settings.monthlyTokens ?? 0))
           }
           await refresh()
           onNotice('已恢复到「' + group + '」')

@@ -1,12 +1,16 @@
-import { dateText, duration, desktop, previewMessage } from '@/desktop'
+import { dateText, desktop, duration, previewMessage } from '@/desktop'
 import { Workbench, type InsightPage } from '@/mygo'
 import { Activity, ChartNoAxesCombined } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Pagination } from './Pagination'
 import { Picker } from './shared'
+import { TokenUsage } from './TokenUsage'
 import { Button } from './ui/button'
 import { Spinner } from './ui/spinner'
 
+function perSuccess(tokens: number, passed: number) {
+  return passed ? (tokens / passed).toLocaleString('zh-CN', { maximumFractionDigits: 1 }) : '—'
+}
 const periods = [
   { value: '7', label: '近 7 天' },
   { value: '30', label: '近 30 天' },
@@ -85,8 +89,8 @@ export function Insights({ flaky, revision, onTasks, onError }: Props) {
         {!desktop
           ? previewMessage
           : flaky
-            ? '同一用例版本、站点、浏览器、模式和模型下，通过与失败之间至少切换两次。未完成或条件不全的记录不参与统计。'
-            : '统计 AI 用例的累计执行耗时、回放记录的 Token 和重新规划次数。缺少用量的记录不计入 Token 总数，历史数据可能不完整。'}
+            ? '同一用例版本、环境、站点、浏览器、模式和模型下，通过与失败之间至少切换两次。未完成或条件不全的记录不参与统计。'
+            : '统计 AI 用例的累计执行耗时、回放记录的 Token 和重新规划次数。每次通过的消耗为已记录 Token 总量（含失败）除以有用量记录的通过次数。缺失记录不参与计算。'}
       </p>
       {desktop && data === undefined && <Spinner />}
       {data === null && (
@@ -106,6 +110,7 @@ export function Insights({ flaky, revision, onTasks, onError }: Props) {
       )}
       {data && summary && (
         <>
+          {data.budget && !flaky && <TokenUsage budget={data.budget} />}
           <div className="analysis-summary">
             <span>
               执行 <b>{summary.executions}</b> 次
@@ -121,6 +126,9 @@ export function Insights({ flaky, revision, onTasks, onError }: Props) {
                 </span>
                 <span>
                   有用量 <b>{summary.metered}</b> 次
+                </span>
+                <span>
+                  Token / 通过 <b>{perSuccess(summary.tokens, summary.meteredPassed)}</b>
                 </span>
                 <span>
                   累计耗时 <b>{duration(summary.duration)}</b>
@@ -149,6 +157,7 @@ export function Insights({ flaky, revision, onTasks, onError }: Props) {
                     ) : (
                       <>
                         <th>已记录 Token</th>
+                        <th>Token / 通过</th>
                         <th>重新规划</th>
                         <th>累计耗时</th>
                       </>
@@ -195,6 +204,10 @@ export function Insights({ flaky, revision, onTasks, onError }: Props) {
                             <small>
                               已记录 {r.metered}/{r.executions}
                             </small>
+                          </td>
+                          <td>
+                            {perSuccess(r.tokens, r.meteredPassed)}
+                            <small>通过 {r.meteredPassed} 次有记录</small>
                           </td>
                           <td>{r.replans}</td>
                           <td>{duration(r.duration)}</td>

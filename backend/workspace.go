@@ -19,6 +19,10 @@ import (
 )
 
 type TestCase struct {
+	DatasetID string      `json:"datasetID,omitempty"`
+	Tags      string      `json:"tags,omitempty"`
+	Owner     string      `json:"owner,omitempty"`
+	Priority  string      `json:"priority,omitempty"`
 	API       *APIRequest `json:"api,omitempty"`
 	Data      string      `json:"data,omitempty"`
 	ID        string      `json:"id"`
@@ -50,20 +54,23 @@ type Provider struct {
 }
 
 type Workspace struct {
-	Sources      map[string]SourceRule `json:"sources,omitempty"`
-	FlowSites    []APIFlowSites        `json:"flowSites,omitempty"`
-	Timed        []TimedSuite          `json:"timed,omitempty"`
-	Versions     []CaseRevision        `json:"versions,omitempty"`
-	SharedSteps  []SharedStep          `json:"sharedSteps,omitempty"`
-	Video        string                `json:"video,omitempty"`
-	Suites       []Suite               `json:"suites,omitempty"`
-	Environments []SiteEnvironment     `json:"environments,omitempty"`
-	Agent        AgentSettings         `json:"agent,omitempty"`
-	Drafts       []Draft               `json:"drafts,omitempty"`
-	Projects     []Project             `json:"projects"`
-	Cases        []TestCase            `json:"cases"`
-	Providers    []Provider            `json:"providers"`
-	Selected     string                `json:"selected"`
+	MonthlyTokens int64                 `json:"monthlyTokens,omitempty"`
+	Datasets      []Dataset             `json:"datasets,omitempty"`
+	Catalogs      []APICatalog          `json:"catalogs,omitempty"`
+	Sources       map[string]SourceRule `json:"sources,omitempty"`
+	FlowSites     []APIFlowSites        `json:"flowSites,omitempty"`
+	Timed         []TimedSuite          `json:"timed,omitempty"`
+	Versions      []CaseRevision        `json:"versions,omitempty"`
+	SharedSteps   []SharedStep          `json:"sharedSteps,omitempty"`
+	Video         string                `json:"video,omitempty"`
+	Suites        []Suite               `json:"suites,omitempty"`
+	Environments  []SiteEnvironment     `json:"environments,omitempty"`
+	Agent         AgentSettings         `json:"agent,omitempty"`
+	Drafts        []Draft               `json:"drafts,omitempty"`
+	Projects      []Project             `json:"projects"`
+	Cases         []TestCase            `json:"cases"`
+	Providers     []Provider            `json:"providers"`
+	Selected      string                `json:"selected"`
 }
 
 type keyStore interface {
@@ -80,6 +87,7 @@ type Workbench struct {
 	timedNotices []TimedNotice // guarded by runMu
 	apiDebug     sync.Map      // desktop debug request ID -> context.CancelFunc
 	runIndex     historyIndex
+	visualMu     sync.Mutex
 	videoMu      sync.Mutex
 	root, home   string
 	store        keyStore
@@ -193,7 +201,28 @@ func httpURL(raw string) error {
 	}
 	return nil
 }
+func (c *TestCase) normalizeMetadata() error {
+	c.Owner = strings.TrimSpace(c.Owner)
+	tags := tagsOf(c.Tags)
+	seen := map[string]bool{}
+	result := tags[:0]
+	for _, tag := range tags {
+		if !seen[tag] {
+			seen[tag] = true
+			result = append(result, tag)
+		}
+	}
+	c.Tags = strings.Join(result, ",")
+	if len(c.Tags) > 512 || len(c.Owner) > 128 || !slices.Contains([]string{"", "P0", "P1", "P2", "P3"}, c.Priority) {
+		return errors.New("请检查标签、负责人和优先级")
+	}
+
+	return nil
+}
 func (c *TestCase) validate() error {
+	if err := c.normalizeMetadata(); err != nil {
+		return err
+	}
 	if _, err := dataRows(c.Data); err != nil {
 		return err
 	}
@@ -238,6 +267,9 @@ func (w *Workbench) SaveCase(c TestCase) (TestCase, error) {
 }
 
 func (w *Workbench) saveCase(c TestCase, change *LoginChange) (TestCase, error) {
+	if c.Mode == "api" && c.API != nil && len(c.API.Extracts) > 0 {
+		return TestCase{}, errors.New("响应提取仅适用于调用动线")
+	}
 	if c.Mode == "yaml" {
 		if strings.TrimSpace(c.YAML) == "" || strings.TrimSpace(c.Name) == "" {
 			return TestCase{}, errors.New("请填写用例名称和 YAML 脚本")
@@ -254,6 +286,9 @@ func (w *Workbench) saveCase(c TestCase, change *LoginChange) (TestCase, error) 
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	next := w.state
+	if err := next.checkDataset(c); err != nil {
+		return TestCase{}, err
+	}
 	if c.ProjectID != "" && next.projectIndex(c.ProjectID) < 0 {
 		return TestCase{}, errNoProject
 	}

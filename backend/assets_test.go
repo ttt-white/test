@@ -115,3 +115,15 @@ func TestDrivenIntegration(t *testing.T) {
 		t.Fatal("silently ran a different data row")
 	}
 }
+
+func TestUnsafeDataIDs(t *testing.T) {
+	for _, id := range []string{"1234567890123456789", "1234567890123456790", "-9007199254740992", "9.1e18"} {
+		if _, err := dataRows(`[{"id":` + id + `}]`); err == nil || !strings.Contains(err.Error(), "安全整数") {
+			t.Errorf("unsafe ID was accepted %s: %v", id, err)
+		}
+	}
+	rows, err := dataRows(`[{"id":"1234567890123456789"},{"id":"1234567890123456790"},{"id":9007199254740991}]`)
+	if err != nil || digest(rows[0]) == digest(rows[1]) {
+		t.Fatal(rows, err)
+	}
+}

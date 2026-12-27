@@ -1,5 +1,5 @@
 import { duration, host } from '@/desktop'
-import { apiPending } from '@/lib/api'
+import { apiPending } from '@/lib/apiSummary'
 import type { Branch } from '@/lib/projects'
 import { sourceScopeLabel, type SourceScopes } from '@/lib/projectSources'
 import { cn } from '@/lib/utils'
@@ -32,9 +32,7 @@ interface Props {
   filter: string
 }
 type Node = { key: string; depth: number } & (
-  | { type: 'group'; branch: Branch; open: boolean }
-  | { type: 'case'; row: TestCase }
-  | { type: 'empty'; parent: string }
+  { type: 'group'; branch: Branch; open: boolean } | { type: 'case'; row: TestCase } | { type: 'empty'; parent: string }
 )
 function flatten(root: Branch, collapsed: string[]) {
   const result: Node[] = []
@@ -233,7 +231,7 @@ export const CaseTree = memo(function CaseTree({
             >
               <strong>{p.name}</strong>
               {scope?.rule.mode === 'own' && (
-                <FolderCode className="size-3.5 shrink-0 text-primary" aria-label={sourceTitle} role="img" />
+                <FolderCode className="text-primary size-3.5 shrink-0" aria-label={sourceTitle} role="img" />
               )}
               <span className={cn(running && 'text-primary')}>
                 {running ? running + ' 运行中' : count ? count + '/' + ids.length : ids.length}

@@ -1,22 +1,23 @@
+import { dateText, desktop, errorText, versionList } from '@/desktop'
+import { deleteDataset, deleteShared, saveDataset, saveShared } from '@/lib/assetMutations'
+import { csvRows, editableRows, testRows } from '@/lib/data'
 import { isWindows } from '@/lib/platform'
-import '@/styles/regression.css'
-import '@/styles/agent.css'
-import { desktop, dateText, deleteShared, errorText, saveShared, versionList } from '@/desktop'
-import { csvRows, testRows, editableRows } from '@/lib/data'
 import { caseSection } from '@/lib/projects'
-import { Workbench } from '@/mygo'
-import type { CaseRevision, SharedStep, TestCase } from '@/mygo'
-import { CircleDot, Check, FileInput, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { lazy, Suspense, useContext } from 'react'
 import { ManageRuntime } from '@/lib/runtime'
-const FlowEditor = lazy(() => import('./FlowEditor').then((m) => ({ default: m.FlowEditor })))
+import { references } from '@/lib/sharedAssets'
+import type { CaseRevision, Dataset, SharedStep, TestCase } from '@/mygo'
+import { Workbench } from '@/mygo'
+import '@/styles/agent.css'
+import '@/styles/regression.css'
+import { Check, CircleDot, FileInput, Pencil, Plus, Trash2 } from 'lucide-react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { Confirm, IconButton, Message, Picker } from './shared'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 import { Input } from './ui/input'
-import { Textarea } from './ui/textarea'
 import { Spinner } from './ui/spinner'
+import { Textarea } from './ui/textarea'
+const FlowEditor = lazy(() => import('./FlowEditor').then((m) => ({ default: m.FlowEditor })))
 
 import type { Props } from './CaseTools'
 type ToolProps = Props & { close: () => void }
@@ -63,11 +64,13 @@ function Recorder({ draft, edit, close, loginPending }: ToolProps) {
       <DialogHeader>
         <DialogTitle>录制网页操作</DialogTitle>
         <DialogDescription>
-          在独立的 {isWindows ? 'Chrome、Edge 或 Chromium' : 'Chrome 或 Chromium'} 窗口手动操作，关闭录制窗口或点击「结束录制」后生成可编辑的 Playwright 脚本。
+          在独立的 {isWindows ? 'Chrome、Edge 或 Chromium' : 'Chrome 或 Chromium'}{' '}
+          窗口手动操作，关闭录制窗口或点击「结束录制」后生成可编辑的 Playwright 脚本。
         </DialogDescription>
       </DialogHeader>
       <p className="console-hint">
-        仅记录入口站点主页面的点击、选项、勾选、回车和输入框定位。输入值留空，录制后请补充非敏感数据和断言。操作会真实影响目标站点。
+        记录入口站点主页面和有稳定标识的同源一级 iframe。按 Alt 点击添加可见或勾选断言，Alt + Shift 点击断言文本，Alt + Ctrl
+        点击断言数量。请补充输入值、下拉选项 value 和预期文本。操作会真实影响目标站点。
       </p>
       {!valid ? <Message>请先填写不含账号密码的 HTTP(S) 入口网址。</Message> : <code className="setup-code">{draft.url}</code>}
       {blocked && <Message>录制窗口不使用已绑定的网站账号。请在未绑定账号的用例中录制公开页面操作。</Message>}
@@ -114,8 +117,66 @@ function Recorder({ draft, edit, close, loginPending }: ToolProps) {
     </>
   )
 }
-function DataEditor({ draft, edit, close }: ToolProps) {
+function Impact({ items }: { items: ReturnType<typeof references> }) {
+  return (
+    <details className="asset-impact">
+      <summary>
+        影响范围 · {items.cases.length} 条用例 · {items.suites.length} 个套件 · {items.review.timedIDs.length} 个定时任务
+      </summary>
+      <div>
+        {items.cases.length === 0 && <p>没有已保存的用例引用。</p>}
+        {items.cases.map((c) => (
+          <p key={c.id}>
+            {c.mode === 'api' ? '接口' : '网页'} · {c.name}
+          </p>
+        ))}
+        {items.suites.map((s) => (
+          <p key={s.id}>
+            套件 · {s.name}
+            {items.review.timedIDs.includes(s.id) ? ' · 已设置定时任务' : ''}
+          </p>
+        ))}
+      </div>
+    </details>
+  )
+}
+function DataEditor({ draft, edit, close, workspace, refresh }: ToolProps) {
+  const datasets = workspace.datasets ?? []
+  const [selected, select] = useState(() => datasets.find((x) => x.id === draft.datasetID))
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState('')
+  const [pending, setPending] = useState(false)
+  const [confirm, setConfirm] = useState<'save' | 'delete'>()
+  const [local, setLocal] = useState(() => editableRows(draft.data))
   const [source, setSource] = useState(() => editableRows(draft.data))
+  const locked = !!selected && !editing
+  const impact = references(workspace, selected)
+  function switchTo(dataset?: Dataset) {
+    if (!selected && !editing) setLocal(source)
+    select(dataset)
+    setSource(dataset ? editableRows(dataset.data) : local)
+    setEditing(false)
+    setError('')
+  }
+  async function write(remove = false) {
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      if (remove && selected) {
+        await deleteDataset(selected.id)
+        switchTo()
+      } else {
+        const saved = await saveDataset({ id: selected?.id || '', name: name.trim(), data: JSON.stringify(rows) }, impact.review)
+        switchTo(saved)
+      }
+      await refresh()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setPending(false)
+    }
+  }
   const [error, setError] = useState('')
   const file = useRef<HTMLInputElement>(null)
   let rows: ReturnType<typeof testRows> = [],
@@ -145,6 +206,68 @@ function DataEditor({ draft, edit, close }: ToolProps) {
         </DialogDescription>
       </DialogHeader>
       <div className="console-heading">
+        {editing ? (
+          <label className="preset-field grow">
+            共享数据集名称
+            <Input autoFocus value={name} disabled={pending} onChange={(e) => setName(e.target.value)} />
+          </label>
+        ) : (
+          <Picker
+            label="数据来源"
+            value={selected?.id ?? 'inline'}
+            options={[
+              { value: 'inline', label: '独立数据' },
+              ...datasets.map((d) => ({ value: d.id, label: '共享 · ' + d.name })),
+            ]}
+            onChange={(id) => switchTo(datasets.find((d) => d.id === id))}
+            disabled={pending}
+          />
+        )}
+        {!editing && (
+          <div className="console-actions">
+            {selected && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pending}
+                onClick={() => {
+                  select(undefined)
+                  setError('')
+                }}
+              >
+                转为独立数据
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                setEditing(true)
+                setName(selected?.name ?? '')
+                setError('')
+              }}
+            >
+              {selected ? '编辑共享数据集' : '另存为共享数据集'}
+            </Button>
+            {selected && (
+              <IconButton
+                label="删除共享数据集"
+                icon={Trash2}
+                disabled={pending || !!impact.cases.length}
+                onClick={() => setConfirm('delete')}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {selected && <Impact items={impact} />}
+      {editing && (
+        <p className="console-hint">
+          保存后立即更新共享数据集和已引用的用例。当前编辑区需点击「应用到编辑区」并保存用例后才会建立新引用。
+        </p>
+      )}
+      <div className="console-heading">
         <strong>共 {rows.length} 行</strong>
         <div className="console-actions">
           <input
@@ -159,7 +282,7 @@ function DataEditor({ draft, edit, close }: ToolProps) {
               if (f) void load(f)
             }}
           />
-          <Button size="sm" variant="outline" onClick={() => file.current?.click()}>
+          <Button size="sm" variant="outline" disabled={locked || pending} onClick={() => file.current?.click()}>
             <FileInput />
             导入 JSON / CSV
           </Button>
@@ -170,7 +293,7 @@ function DataEditor({ draft, edit, close }: ToolProps) {
               setSource('')
               setError('')
             }}
-            disabled={!source}
+            disabled={locked || pending || !source}
           >
             清空
           </Button>
@@ -180,6 +303,7 @@ function DataEditor({ draft, edit, close }: ToolProps) {
         className="asset-source"
         spellCheck={false}
         aria-label="JSON 测试数据"
+        readOnly={locked || pending}
         value={source}
         onChange={(e) => {
           setSource(e.target.value)
@@ -189,32 +313,71 @@ function DataEditor({ draft, edit, close }: ToolProps) {
       />
       {rows[0] && <p className="console-hint">数据列 · {Object.keys(rows[0]).join('、')}</p>}
       <p className="console-hint">
-        AI 和 YAML 操作可使用 <code>{'{{data.keyword}}'}</code>，Playwright 和 ego lite 脚本通过 <code>data.keyword</code>{' '}
-        读取当前行。CSV 值均为文本。
+        {draft.mode === 'api' ? (
+          <>
+            应用后按行发送请求。把 <code>{'{{data.id}}'}</code> 写入路径参数、查询参数、表单文本或 JSON
+            字符串值。运行前会逐行检查，每条写入都可能修改数据。
+          </>
+        ) : (
+          <>
+            AI 和 YAML 操作可使用 <code>{'{{data.keyword}}'}</code>，Playwright 和 ego lite 脚本通过 <code>data.keyword</code>{' '}
+            读取当前行。
+          </>
+        )}
+        CSV 值均为文本。超长编号请用字符串。
       </p>
       {(warning || error) && <Message>{error || warning}</Message>}
       <DialogFooter>
-        <Button variant="outline" onClick={close}>
+        <Button variant="outline" disabled={pending} onClick={() => (editing ? switchTo(selected) : close())}>
           取消
         </Button>
-        <Button
-          disabled={!!warning || !!error}
-          onClick={() => {
-            const next = { ...draft }
-            if (rows.length) next.data = JSON.stringify(rows)
-            else delete next.data
-            edit(next)
-            close()
-          }}
-        >
-          应用到编辑区
-        </Button>
+        {editing ? (
+          <Button
+            disabled={pending || !!warning || !name.trim() || !rows.length}
+            onClick={() => (selected && impact.cases.length ? setConfirm('save') : void write())}
+          >
+            {pending && <Spinner />}保存共享数据集
+          </Button>
+        ) : (
+          <Button
+            disabled={pending || !!warning || !!error}
+            onClick={() => {
+              const next = { ...draft }
+              if (selected) next.datasetID = selected.id
+              else delete next.datasetID
+              if (rows.length) next.data = selected?.data ?? JSON.stringify(rows)
+              else delete next.data
+              if (next.mode === 'api' && next.api) next.api = { ...next.api, dataDriven: !!next.data }
+              edit(next)
+              close()
+            }}
+          >
+            应用到编辑区
+          </Button>
+        )}
       </DialogFooter>
+      {confirm && selected && (
+        <Confirm
+          title={confirm === 'delete' ? '删除共享数据集「' + selected.name + '」？' : '更新共享数据集「' + selected.name + '」？'}
+          description={
+            confirm === 'delete'
+              ? '仅可删除没有被引用的共享数据集。'
+              : '将同步更新 ' + impact.cases.length + ' 条用例，影响 ' + impact.suites.length + ' 个套件。历史结果保持原样。'
+          }
+          action={confirm === 'delete' ? '删除' : '确认更新'}
+          onClose={() => setConfirm(undefined)}
+          onConfirm={() => void write(confirm === 'delete')}
+        />
+      )}
     </>
   )
 }
 const fields = [
   ['name', '名称'],
+  ['tags', '标签'],
+  ['owner', '负责人'],
+  ['priority', '优先级'],
+  ['datasetID', '共享数据集引用'],
   ['url', '网址'],
   ['mode', '执行模式'],
   ['steps', '操作步骤'],
@@ -228,7 +391,7 @@ const fields = [
 function versionText(c: TestCase, key: (typeof fields)[number][0]) {
   return key === 'api' ? JSON.stringify(c.api, null, 2) : c[key]
 }
-function Versions({ draft, edit, close, copyVersion }: ToolProps) {
+function Versions({ draft, edit, close, copyVersion, workspace }: ToolProps) {
   const [items, setItems] = useState<CaseRevision[]>()
   const [selected, setSelected] = useState('0')
   const [error, setError] = useState('')
@@ -246,7 +409,10 @@ function Versions({ draft, edit, close, copyVersion }: ToolProps) {
       stale = true
     }
   }, [draft.id, draft.mode])
-  const prior = items?.[Number(selected)]?.case
+  const original = items?.[Number(selected)]?.case
+  const prior = original ? { ...original } : undefined
+  if (prior?.datasetID && !workspace.datasets?.some((d) => d.id === prior.datasetID && d.data === prior.data))
+    delete prior.datasetID
   // Before the editors were separated, one ID could have both kinds of revision.
   const otherSection = prior && caseSection(prior) !== caseSection(draft)
   const destination = prior?.mode === 'api' ? '接口测试' : '端到端测试'
@@ -317,7 +483,7 @@ function Versions({ draft, edit, close, copyVersion }: ToolProps) {
       {confirm && prior && (
         <Confirm
           title="用历史版本替换编辑内容？"
-          description="当前未保存的编辑会被替换。网站账号不会随版本恢复。"
+          description="当前未保存的编辑会被替换。网站账号不会随版本恢复。共享数据已变更时，恢复为当时的独立数据。"
           action="恢复内容"
           onClose={() => setConfirm(false)}
           onConfirm={() => {
@@ -330,18 +496,21 @@ function Versions({ draft, edit, close, copyVersion }: ToolProps) {
     </>
   )
 }
-function SharedSteps({ draft, edit, shared, refresh, ego, close }: ToolProps) {
+function SharedSteps({ draft, edit, shared, refresh, ego, close, workspace }: ToolProps) {
   const kind = draft.mode === 'script' ? (ego ? 'ego' : 'script') : 'ai'
   const [editor, setEditor] = useState<SharedStep>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [remove, setRemove] = useState<SharedStep>()
   const items = shared.filter((s) => s.kind === kind)
+  const [original, setOriginal] = useState<SharedStep>()
+  const impact = references(workspace, original)
+  const [confirm, setConfirm] = useState(false)
   async function save(row: SharedStep, remove = false) {
     setPending(true)
     try {
       if (remove) await deleteShared(row.id)
-      else await saveShared(row)
+      else await saveShared(row, impact.review)
       await refresh()
       setEditor(undefined)
       setError('')
@@ -388,7 +557,11 @@ function SharedSteps({ draft, edit, shared, refresh, ego, close }: ToolProps) {
               onChange={(e) => setEditor({ ...editor, body: e.target.value })}
             />
           </label>
-          <p className="console-hint">请勿包含密码、密钥或其他公共步骤的引用。</p>
+          <p className="console-hint">
+            {kind === 'ai' ? '使用 {{data.keyword}} 读取当前行。' : '使用 data.keyword 读取当前行。'}
+            请勿包含密码、密钥或其他公共步骤的引用。
+          </p>
+          {editor.id && <Impact items={impact} />}
         </>
       ) : (
         <div className="versions-list">
@@ -398,7 +571,14 @@ function SharedSteps({ draft, edit, shared, refresh, ego, close }: ToolProps) {
               <div className="console-heading">
                 <strong>{s.name}</strong>
                 <div className="console-actions">
-                  <IconButton icon={Pencil} label={'编辑 ' + s.name} onClick={() => setEditor(s)} />
+                  <IconButton
+                    icon={Pencil}
+                    label={'编辑 ' + s.name}
+                    onClick={() => {
+                      setOriginal(s)
+                      setEditor(s)
+                    }}
+                  />
                   <IconButton label={'删除 ' + s.name} icon={Trash2} onClick={() => setRemove(s)} />
                   <Button size="sm" variant="outline" onClick={() => void insert(s)}>
                     <Plus />
@@ -424,17 +604,42 @@ function SharedSteps({ draft, edit, shared, refresh, ego, close }: ToolProps) {
           {editor ? '取消' : '关闭'}
         </Button>
         {editor ? (
-          <Button disabled={pending || !editor.name.trim() || !editor.body.trim()} onClick={() => void save(editor)}>
+          <Button
+            disabled={pending || !editor.name.trim() || !editor.body.trim()}
+            onClick={() => (impact.cases.length ? setConfirm(true) : void save(editor))}
+          >
             <Check />
             保存公共步骤
           </Button>
         ) : (
-          <Button onClick={() => setEditor({ id: '', name: '', body: '', kind })}>
+          <Button
+            onClick={() => {
+              setOriginal(undefined)
+              setEditor({ id: '', name: '', body: '', kind })
+            }}
+          >
             <Plus />
             新建公共步骤
           </Button>
         )}
       </DialogFooter>
+      {confirm && editor && (
+        <Confirm
+          title="更新公共步骤？"
+          description={
+            '下次执行将影响 ' +
+            impact.cases.length +
+            ' 条用例、' +
+            impact.suites.length +
+            ' 个套件和 ' +
+            impact.review.timedIDs.length +
+            ' 个定时任务。'
+          }
+          action="确认更新"
+          onClose={() => setConfirm(false)}
+          onConfirm={() => void save(editor)}
+        />
+      )}
       {remove && (
         <Confirm
           title={'删除「' + remove.name + '」？'}
@@ -443,6 +648,54 @@ function SharedSteps({ draft, edit, shared, refresh, ego, close }: ToolProps) {
           onConfirm={() => void save(remove, true)}
         />
       )}
+    </>
+  )
+}
+function CaseMetadata({ draft, edit, close }: ToolProps) {
+  const [tags, setTags] = useState(draft.tags ?? '')
+  const [owner, setOwner] = useState(draft.owner ?? '')
+  const [priority, setPriority] = useState(draft.priority || 'none')
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>用例属性</DialogTitle>
+        <DialogDescription>可按标签、负责人或优先级查找用例，保存用例后生效。历史报告保留执行时的属性。</DialogDescription>
+      </DialogHeader>
+      <label className="preset-field">
+        标签
+        <Input placeholder="冒烟，订单，支付" value={tags} onChange={(e) => setTags(e.target.value)} />
+      </label>
+      <label className="preset-field">
+        负责人
+        <Input value={owner} onChange={(e) => setOwner(e.target.value)} />
+      </label>
+      <label className="preset-field">
+        优先级
+        <Picker
+          label="优先级"
+          value={priority}
+          onChange={setPriority}
+          options={[{ value: 'none', label: '未设置' }, ...['P0', 'P1', 'P2', 'P3'].map((value) => ({ value, label: value }))]}
+        />
+      </label>
+      <DialogFooter>
+        <Button variant="outline" onClick={close}>
+          取消
+        </Button>
+        <Button
+          onClick={() => {
+            edit({
+              ...draft,
+              tags: [...new Set(tags.split(/[，、,\s]+/).filter(Boolean))].join(','),
+              owner: owner.trim(),
+              priority: priority === 'none' ? '' : priority,
+            })
+            close()
+          }}
+        >
+          应用属性
+        </Button>
+      </DialogFooter>
     </>
   )
 }
@@ -455,7 +708,9 @@ export default function CaseToolDialogs({ view, ...toolProps }: ToolProps & { vi
       }}
     >
       <DialogContent className="preset-dialog asset-dialog">
-        {view === 'flow' ? (
+        {view === 'metadata' ? (
+          <CaseMetadata {...toolProps} />
+        ) : view === 'flow' ? (
           <Suspense fallback={<Spinner />}>
             <FlowEditor {...toolProps} />
           </Suspense>

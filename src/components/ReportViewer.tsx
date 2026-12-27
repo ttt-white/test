@@ -12,6 +12,7 @@ import { SourcePanel } from './SourcePanel'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { Spinner } from './ui/spinner'
+import VisualReview from './VisualReview'
 const ScriptEditor = lazy(() => import('./ScriptEditor'))
 const RecordingPlayer = lazy(() => import('./RecordingPlayer'))
 export type ReportPage = 'report' | 'replay' | 'screenshot' | 'script' | 'video'
@@ -83,6 +84,19 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
             </span>
             <span>{duration(item.duration)}</span>
           </header>
+          {item.snapshot && (
+            <p className="console-hint">
+              {item.snapshot.engine} {item.snapshot.version} · {item.snapshot.platform} · {item.snapshot.width} ×{' '}
+              {item.snapshot.height} · {item.snapshot.color === 'dark' ? '深色' : '浅色'}
+            </p>
+          )}
+          {item.evidence && (
+            <p>
+              控制台错误 {item.evidence.console} · 未捕获异常 {item.evidence.exceptions} · 网络失败 {item.evidence.network} ·
+              模拟命中 {item.evidence.mockHits}
+            </p>
+          )}
+          {item.visual && <VisualReview key={run.id + index} id={run.id} index={index} result={item.visual} />}
           {item.api ? <APIResult stats={item.api} /> : item.origin && <p className="console-hint">{item.origin}</p>}
           <ol>
             {item.steps.map((step, i) => (

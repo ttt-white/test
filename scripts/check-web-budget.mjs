@@ -1,8 +1,8 @@
 // Compare uncompressed bytes. Report compressed sizes separately so that a
 // change to server compression cannot mask a larger startup dependency graph.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { gzipSync } from 'node:zlib'
 import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 const html = readFileSync('dist/index.html', 'utf8')
 const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8'))
@@ -18,7 +18,10 @@ function includeChunk(key, assets, visited = new Set()) {
 }
 const initial = new Set(Array.from(html.matchAll(/(?:href|src)="\/assets\/([^"?]+\.(?:js|css))"/g), (match) => match[1]))
 includeChunk('index.html', initial)
+// An empty browser preview fetches its fixtures. On desktop, the native
+// library supplies existing cases, and may open the inspector on first load.
 const history = new Set(initial)
+includeChunk('e2e/examples.json', initial)
 includeChunk('src/components/Execution.tsx', history)
 const files = readdirSync('dist/assets')
   .filter((name) => /\.(js|css)$/.test(name))

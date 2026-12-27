@@ -17,6 +17,8 @@ import (
 const backupFormat = "midscene-workbench-assets/1"
 
 type assetBackup struct {
+	Catalogs     []APICatalog      `json:"catalogs,omitempty"`
+	Datasets     []Dataset         `json:"datasets,omitempty"`
 	Format       string            `json:"format"`
 	Projects     []Project         `json:"projects"`
 	Cases        []TestCase        `json:"cases"`
@@ -26,6 +28,8 @@ type assetBackup struct {
 	Settings     RunSettings       `json:"settings"`
 }
 type BackupPreview struct {
+	Catalogs     int         `json:"catalogs"`
+	Datasets     int         `json:"datasets"`
 	Group        string      `json:"group"`
 	Projects     int         `json:"projects"`
 	Cases        int         `json:"cases"`
@@ -41,12 +45,13 @@ func (s Workspace) assetBackup() assetBackup {
 	rows := slices.Clone(s.Cases)
 	for i := range rows {
 		rows[i].HasLogin = false
+		rows[i].API = rows[i].API.portable()
 	}
 	video := s.Video
 	if video == "" {
 		video = "all"
 	}
-	return assetBackup{backupFormat, s.Projects, rows, s.SharedSteps, s.Suites, s.Environments, RunSettings{s.Agent.limit(), video}}
+	return assetBackup{Format: backupFormat, Catalogs: s.Catalogs, Projects: s.Projects, Cases: rows, Steps: s.SharedSteps, Datasets: s.Datasets, Suites: s.Suites, Environments: s.Environments, Settings: RunSettings{Workers: s.Agent.limit(), Video: video, MonthlyTokens: s.MonthlyTokens}}
 }
 func (d *Desktop) BackupAssets() (bool, error) {
 	s, err := d.Library()
@@ -75,7 +80,7 @@ func readBackup(source string) (assetBackup, error) {
 	if decoder.Decode(&b) != nil || decoder.Decode(new(any)) != io.EOF || b.Format != backupFormat {
 		return b, errors.New("请使用工作台导出的测试资产 JSON 备份")
 	}
-	if b.Settings.Workers < 1 || !slices.Contains([]string{"all", "failed", "off"}, b.Settings.Video) {
+	if b.Settings.MonthlyTokens < 0 || b.Settings.MonthlyTokens > 9007199254740991 || b.Settings.Workers < 1 || !slices.Contains([]string{"all", "failed", "off"}, b.Settings.Video) {
 		return b, errors.New("备份的运行设置无效")
 	}
 	return b, nil
@@ -112,8 +117,8 @@ func (s *Workspace) newImportGroup(name string) Project {
 
 // Both backup restores and case imports append independent copies. Resolve
 // references only against this file, never against the existing workspace.
-func (s *Workspace) appendCaseCopies(b CaseBundle, rootID string, caseIDs map[string]string) error {
-	projectIDs, stepIDs := map[string]string{}, map[string]string{}
+func (s *Workspace) appendCaseCopies(b CaseBundle, rootID string, caseIDs, projectIDs map[string]string) error {
+	stepIDs := map[string]string{}
 	projectNames := map[[2]string]bool{}
 	parents := map[string]string{}
 	for _, x := range b.Projects {
@@ -163,8 +168,33 @@ func (s *Workspace) appendCaseCopies(b CaseBundle, rootID string, caseIDs map[st
 		x.ID = id
 		s.SharedSteps = append(s.SharedSteps, x)
 	}
+	datasetIDs := map[string]string{}
+	names = map[string]bool{}
+	for _, x := range s.Datasets {
+		names[strings.ToLower(x.Name)] = true
+	}
+	s.Datasets = slices.Clone(s.Datasets)
+	for _, x := range b.Datasets {
+		id, err := newAssetID(x.ID, datasetIDs)
+		if err != nil {
+			return err
+		}
+		if err = x.validate(); err != nil {
+			return err
+		}
+		x.Name = uniqueAssetName(x.Name, names)
+		x.ID = id
+		s.Datasets = append(s.Datasets, x)
+	}
 	s.Cases = slices.Clone(s.Cases)
 	for i, c := range b.Cases {
+		if c.DatasetID != "" {
+			c.DatasetID = datasetIDs[c.DatasetID]
+			if c.DatasetID == "" {
+				return fmt.Errorf("第 %d 条用例的共享数据集缺失", i+1)
+			}
+		}
+		c.API = c.API.portable()
 		id, err := newAssetID(c.ID, caseIDs)
 		if err != nil {
 			return err
@@ -202,6 +232,9 @@ func (s *Workspace) appendCaseCopies(b CaseBundle, rootID string, caseIDs map[st
 			}
 			*field.body = out.String()
 		}
+		if err := s.checkDataset(c); err != nil {
+			return fmt.Errorf("第 %d 条用例 · %w", i+1, err)
+		}
 		if err := c.validate(); err != nil {
 			return fmt.Errorf("第 %d 条用例 · %w", i+1, err)
 		}
@@ -214,12 +247,22 @@ func (s *Workspace) appendCaseCopies(b CaseBundle, rootID string, caseIDs map[st
 }
 
 func restorePlan(s Workspace, b assetBackup) (Workspace, BackupPreview, error) {
-	p := BackupPreview{Projects: len(b.Projects), Cases: len(b.Cases), Suites: len(b.Suites), Steps: len(b.Steps), Environments: len(b.Environments), Settings: b.Settings}
-	caseIDs, envIDs := map[string]string{}, map[string]string{}
+	p := BackupPreview{Catalogs: len(b.Catalogs), Datasets: len(b.Datasets), Projects: len(b.Projects), Cases: len(b.Cases), Suites: len(b.Suites), Steps: len(b.Steps), Environments: len(b.Environments), Settings: b.Settings}
+	caseIDs, envIDs, projectIDs := map[string]string{}, map[string]string{}, map[string]string{}
 	root := s.newImportGroup("备份恢复")
 	p.Group = root.Name
-	if err := s.appendCaseCopies(CaseBundle{Projects: b.Projects, Cases: b.Cases, SharedSteps: b.Steps}, root.ID, caseIDs); err != nil {
+	if err := s.appendCaseCopies(CaseBundle{Datasets: b.Datasets, Projects: b.Projects, Cases: b.Cases, SharedSteps: b.Steps}, root.ID, caseIDs, projectIDs); err != nil {
 		return s, p, err
+	}
+	// An ungrouped catalog belongs to the restored root. Never associate a
+	// restored document with a project already on this machine.
+	projectIDs[""] = root.ID
+	for _, doc := range b.Catalogs {
+		doc.ProjectID = projectIDs[doc.ProjectID]
+		before := len(s.Catalogs)
+		if doc.ProjectID == "" || s.updateCatalog(APIImport{ProjectID: doc.ProjectID, Catalog: &doc}) != nil || len(s.Catalogs) != before+1 || len(s.Catalogs[before].Routes) != len(doc.Routes) {
+			return s, p, errors.New("请检查备份中的接口覆盖清单、路径和所属项目")
+		}
 	}
 	names := map[string]bool{}
 	for _, x := range s.Environments {
@@ -258,7 +301,7 @@ func restorePlan(s Workspace, b assetBackup) (Workspace, BackupPreview, error) {
 	}
 	s.Suites = slices.Clone(s.Suites)
 	for _, x := range b.Suites {
-		if strings.TrimSpace(x.Name) == "" || x.Workers < 1 || (!validBrowser(x.Browser) && x.Browser != "api") || x.Flow && x.Browser != "api" || len(x.CaseIDs) == 0 || x.EnvironmentID != "" && envIDs[x.EnvironmentID] == "" {
+		if x.Checks.validate(x.Browser) != nil || validateProfiles(x.Profiles, x.Browser) != nil || strings.TrimSpace(x.Name) == "" || x.Workers < 1 || (!validBrowser(x.Browser) && x.Browser != "api") || x.Flow && x.Browser != "api" || len(x.CaseIDs) == 0 || x.EnvironmentID != "" && envIDs[x.EnvironmentID] == "" {
 			return s, p, errors.New("请检查备份中的套件及默认环境")
 		}
 		x.ID = rand.Text()
@@ -311,6 +354,7 @@ func (w *Workbench) restoreAssets(source, key string, apply, settings bool) (Bac
 	if settings {
 		next.Agent.Workers = b.Settings.Workers
 		next.Video = b.Settings.Video
+		next.MonthlyTokens = b.Settings.MonthlyTokens
 	}
 	if err = w.save(next); err != nil {
 		return p, err

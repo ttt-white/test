@@ -1,10 +1,6 @@
-import { shortcutKey } from '@/lib/platform'
-import '@/styles/api-flow.css'
-import '@/styles/api.css'
-import '@/styles/regression.css'
-import '@/styles/agent.css'
 import { dateText, desktop, errorText, host, previewMessage } from '@/desktop'
 import { apiPending, apiSaveIssue, apiWrite } from '@/lib/api'
+import { shortcutKey } from '@/lib/platform'
 import { projectOptions } from '@/lib/projects'
 import {
   Workbench,
@@ -17,6 +13,10 @@ import {
   type TestCase,
   type Workspace,
 } from '@/mygo'
+import '@/styles/agent.css'
+import '@/styles/api-flow.css'
+import '@/styles/api.css'
+import '@/styles/regression.css'
 import {
   ArrowUpRight,
   ChevronRight,
@@ -24,27 +24,27 @@ import {
   History,
   Layers,
   ListOrdered,
-  Settings2,
   Network,
   Play,
   RefreshCw,
   Route,
   Save,
   Search,
+  Settings2,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import APIEditor from './APIEditor'
 import { WorkerInput } from './Cases'
-import { Results } from './Results'
 import { ResponseCheckEditor } from './ResponseCheck'
+import { Results } from './Results'
 import { Confirm, Message, Picker, Status } from './shared'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty'
 import { Input } from './ui/input'
-import { Textarea } from './ui/textarea'
 import { Spinner } from './ui/spinner'
+import { Textarea } from './ui/textarea'
 
 interface Props {
   library: Workspace
@@ -508,6 +508,28 @@ function Sequence({ entry, source, hold, stale, library, environment, onEnvironm
       stale = true
     }
   }, [caseID, rowID, runID, revision])
+  async function reuse(indices: number[]) {
+    if (!flow?.suggestions?.length || busy || stale) return
+    const matches = new Map(flow.suggestions.filter((s) => indices.includes(s.index)).map((s) => [s.index, s]))
+    setBusy(true)
+    setError('')
+    try {
+      const next = await Workbench.saveAPIFlow({
+        ref: flow.ref,
+        version: flow.version,
+        steps: flow.steps.map((step, i) => {
+          const old = matches.get(i)
+          return old ? { ...step, request: old.request, disabled: old.disabled } : step
+        }),
+      })
+      setFlow(next)
+      onNotice('已复用 ' + matches.size + ' 条调用配置，请核对变量依赖和新增请求')
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   async function save(index: number, patch: Partial<APIFlowStep>) {
     if (!flow || busy || stale || !available(source)) return
     setBusy(true)
@@ -576,6 +598,7 @@ function Sequence({ entry, source, hold, stale, library, environment, onEnvironm
             按发起顺序逐项执行，失败后跳过后续调用。仅保留路径模板和参数名，请补充测试值、请求体和认证。不会复用浏览器登录状态。
           </p>
           {source.status !== 'passed' && <p className="api-warning">来源用例未通过，以下仅包含当时已发起的调用。</p>}
+          {!!flow.suggestions?.length && <ReuseCalls flow={flow} apply={reuse} busy={busy || stale || !available(source)} />}
           <ol className="flow-steps">
             {flow.steps.map((step, i) => {
               const call = step.call
@@ -782,5 +805,34 @@ function FlowSites({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+function ReuseCalls({ flow, apply, busy }: { flow: APIFlow; apply: (indices: number[]) => Promise<void>; busy: boolean }) {
+  const [selected, choose] = useState<number[]>([])
+  return (
+    <details className="suite-options">
+      <summary>重新采集 · 可复用 {flow.suggestions?.length} 条旧配置</summary>
+      <p>仅列出同一行、站点和请求结构下唯一匹配的已配置调用。其余请求需重新核对。保存后不会自动发送请求，上传文件需重新选择。</p>
+      {flow.suggestions?.map((s) => (
+        <div key={s.index} className="console-actions">
+          <label>
+            <Checkbox
+              disabled={busy}
+              checked={selected.includes(s.index)}
+              onCheckedChange={(on) => choose(on ? [...selected, s.index] : selected.filter((n) => n !== s.index))}
+            />
+            原第 {s.previous + 1} 项 → 第 {s.index + 1} 项 · {s.request.method} {flow.steps[s.index]?.call.path} ·{' '}
+            {s.disabled ? '停用' : '启用'}
+          </label>
+          <details>
+            <summary>核对参数和断言</summary>
+            <pre className="api-target">{JSON.stringify(s.request, null, 2)}</pre>
+          </details>
+        </div>
+      ))}
+      <Button size="sm" variant="outline" disabled={busy || !selected.length} onClick={() => void apply(selected)}>
+        保存选中的 {selected.length} 条配置
+      </Button>
+    </details>
   )
 }

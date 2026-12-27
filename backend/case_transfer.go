@@ -11,6 +11,7 @@ import (
 // CaseBundle contains just the selected definitions and their dependencies.
 // File IDs are local references, never IDs to update in the destination.
 type CaseBundle struct {
+	Datasets    []Dataset    `json:"datasets,omitempty"`
 	Projects    []Project    `json:"projects"`
 	Cases       []TestCase   `json:"cases"`
 	SharedSteps []SharedStep `json:"sharedSteps"`
@@ -77,7 +78,7 @@ func (w *Workbench) importCases(b CaseBundle, separate bool, projectID string) (
 		}
 	}
 	start := len(next.Cases)
-	if err := next.appendCaseCopies(b, projectID, map[string]string{}); err != nil {
+	if err := next.appendCaseCopies(b, projectID, map[string]string{}, map[string]string{}); err != nil {
 		return "", err
 	}
 	if err := w.checkImportedYAML(next.Cases[start:]); err != nil {

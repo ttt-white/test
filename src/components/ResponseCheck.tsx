@@ -53,6 +53,7 @@ export function ResponseCheckEditor({ source, draft, edit, close }: Props) {
       setForm({
         ...form,
         path: call.path,
+        query: '',
         method: call.method,
         status: call.status >= 200 && call.status < 300 ? String(call.status) : '200',
       })
@@ -65,13 +66,13 @@ export function ResponseCheckEditor({ source, draft, edit, close }: Props) {
     return (
       <label className="preset-field">
         {label}
-        <Input value={form[key]} placeholder={hint} spellCheck={false} onChange={(e) => update(key, e.target.value)} />
+        <Input value={form[key] ?? ''} placeholder={hint} spellCheck={false} onChange={(e) => update(key, e.target.value)} />
       </label>
     )
   }
   let script = '',
     error = ''
-  if (Object.values(form).every((x) => x.trim())) {
+  if ([form.trigger, form.method, form.path, form.field, form.target, form.status].every((x) => x.trim())) {
     try {
       script = responseCheckCode(form)
     } catch (e) {
@@ -112,12 +113,13 @@ export function ResponseCheckEditor({ source, draft, edit, close }: Props) {
         {input('path', '请求路径', '/api/orders')}
         {input('status', '预期状态码', '200')}
       </div>
+      {input('query', '查询条件（可选）', 'page=2&size=10')}
       <div className="check-response-values">
         {input('field', 'JSON 字段', 'data.list[0].name')}
         {input('target', '结果元素的选择器', '#order-name')}
       </div>
       <p className="console-hint">
-        按请求方法和路径匹配第一条响应，忽略查询参数。请使用文本、数字或布尔字段。不会额外发送请求或读取接口密钥，页面点击本身可能修改数据。
+        按同站点、方法、路径和指定查询条件匹配。遇到多个匹配请求请细化条件，勿填入密钥。请使用文本、数字或布尔字段。不会额外发送请求或读取接口密钥，页面点击本身可能修改数据。
       </p>
       {script && (
         <label className="preset-field">

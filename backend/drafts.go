@@ -184,6 +184,9 @@ func (w *Workbench) review(items []ReviewItem, action string) error {
 		if c.ID != d.Case.ID || c.ProjectID != d.Case.ProjectID {
 			return errors.New("请勿变更草稿的原用例和项目组")
 		}
+		if err := next.checkDataset(c); err != nil {
+			return err
+		}
 		if err := next.validateReview(c, d.BaseVersion, d.Source); err != nil {
 			return err
 		}

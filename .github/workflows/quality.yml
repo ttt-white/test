@@ -1,0 +1,54 @@
+name: Workbench quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d
+        with:
+          version: 12.18.0
+          cache: true
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec playwright install chromium firefox webkit
+      - name: Verify desktop bindings
+        run: pnpm generate && git diff --exit-code -- src/mygo.ts
+      - run: pnpm lint
+      - name: Typecheck, build and enforce startup budgets
+        run: pnpm build:web
+      - run: node --test e2e/*.test.ts e2e/*.test.mjs scripts/release.test.mjs
+      - name: Go race tests, local integrations and browser matrix
+        env:
+          WORKBENCH_INTEGRATION: '1'
+          WORKBENCH_MATRIX: '1'
+        run: go test -race -count=1 -timeout=20m ./...
+      - run: pnpm check:workspace
+      - run: node scripts/check-workbench.mjs
+      - run: node scripts/check-cli.mjs
+      - name: Local API and regression fixtures
+        env:
+          WORKBENCH_REGRESSION_UI: '1'
+          MIDSCENE_API_UI: '1'
+        run: go test -count=1 -timeout=10m -run 'Test(API.*WorkbenchUI|RegressionWorkbenchUI)' ./backend

@@ -1,7 +1,7 @@
 {
   "name": "test",
   "homepage": "https://ttt-white.github.io/test/",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -36,8 +36,8 @@
     "prepare": "node scripts/install-hooks.mjs",
     "commit": "czg",
     "agent": "node scripts/agent.mjs",
-    "e2e": "go run ./backend e2e",
-    "e2e:smoke": "go run ./backend e2e --smoke"
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:smoke": "node scripts/e2e.mjs --smoke"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

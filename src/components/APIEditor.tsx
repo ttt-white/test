@@ -1,10 +1,10 @@
-import '@/styles/api.css'
-import '@/styles/regression.css'
-import '@/styles/agent.css'
 import { desktop, errorText, previewMessage } from '@/desktop'
 import { apiMethods, apiPending, apiPreviewURL, apiSaveIssue, apiWrite, formatJSON, syncPaths } from '@/lib/api'
+import { responseSuggestions } from '@/lib/apiSuggestions'
+import { rowCount } from '@/lib/data'
 import {
   Workbench,
+  type APIAssertion,
   type APIDebugInput,
   type APIFlowLink,
   type APIRequest,
@@ -13,9 +13,12 @@ import {
   type SiteEnvironment,
   type TestCase,
 } from '@/mygo'
+import '@/styles/agent.css'
+import '@/styles/api.css'
+import '@/styles/regression.css'
 import { Globe, Send, Square, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { APIAssertions, APIAuth, APIBody, APIParameters } from './APIFields'
+import { APIAssertions, APIAuth, APIBody, APIExtractions, APIParameters } from './APIFields'
 import { APIResult } from './APIResult'
 import { IconButton, Message, Picker, Segment, Status } from './shared'
 import { Button } from './ui/button'
@@ -53,6 +56,9 @@ interface Review {
 
 export default function APIEditor({ flow, draft, request, edit, environments, environment, setEnvironment, busy }: Props) {
   const fixedTarget = !!flow
+  const [selectedRow, setSelectedRow] = useState(1)
+  const rows = useMemo(() => rowCount(draft.data), [draft.data])
+  const debugRow = Math.min(rows, Math.max(1, selectedRow))
   const [panel, setPanel] = useState('params')
   const [review, setReview] = useState<Review>()
   const [loading, setLoading] = useState(false)
@@ -88,6 +94,7 @@ export default function APIEditor({ flow, draft, request, edit, environments, en
       const input: APIDebugInput = {
         ...(flow ? { flow } : {}),
         case: draft,
+        ...(request.dataDriven ? { dataRow: debugRow } : {}),
         id: crypto.randomUUID(),
         environmentID: environment,
         previewKey: '',
@@ -177,14 +184,41 @@ export default function APIEditor({ flow, draft, request, edit, environments, en
           />{' '}
           ms
         </label>
+        {request.dataDriven && (
+          <label>
+            调试数据行{' '}
+            <Input
+              aria-label="调试数据行"
+              type="number"
+              min={1}
+              max={rows}
+              value={debugRow}
+              onChange={(event) => setSelectedRow(Math.trunc(Number(event.target.value)))}
+            />{' '}
+            / {rows}
+          </label>
+        )}
         {apiWrite(request.method) && <span className="api-warning">写入请求 · 可能修改数据</span>}
       </div>
-      {targetURL && targetURL !== url && !issue && <code className="api-target">请求预览 · {targetURL}</code>}
-      <Segment label="接口请求设置" options={panels} value={panel} onChange={setPanel} />
+      {request.dataDriven && (
+        <p className="api-note">
+          调试仅发送所选行，运行将执行 {rows} 行。参数或 JSON 值使用 <code>{'{{data.id}}'}</code>。
+        </p>
+      )}
+      {targetURL && !request.dataDriven && targetURL !== url && !issue && (
+        <code className="api-target">请求预览 · {targetURL}</code>
+      )}
+      <Segment
+        label="接口请求设置"
+        options={fixedTarget ? [...panels, { value: 'extract', label: '变量提取' }] : panels}
+        value={panel}
+        onChange={setPanel}
+      />
       {(panel === 'params' || panel === 'headers') && (
         <APIParameters {...fields} fixedTarget={!!fixedTarget} headers={panel === 'headers'} />
       )}
-      {panel === 'body' && <APIBody {...fields} />}
+      {panel === 'extract' && fixedTarget && <APIExtractions {...fields} />}
+      {panel === 'body' && <APIBody {...fields} origin={origin} />}
       {panel === 'auth' && <APIAuth {...fields} origin={origin} projectID={draft.projectID || ''} />}
       {panel === 'assertions' && <APIAssertions {...fields} />}
       {issue && (
@@ -200,7 +234,17 @@ export default function APIEditor({ flow, draft, request, edit, environments, en
           正在发送，取消不会撤销服务端已完成的操作
         </div>
       )}
-      {result && <ResponsePanel {...result} close={() => setResult(undefined)} />}
+      {result && (
+        <ResponsePanel
+          {...result}
+          add={(check) => {
+            update({ assertions: [...request.assertions, check] })
+            setPanel('assertions')
+          }}
+          assertions={request.assertions}
+          close={() => setResult(undefined)}
+        />
+      )}
       {review && (
         <Dialog
           open
@@ -216,6 +260,13 @@ export default function APIEditor({ flow, draft, request, edit, environments, en
             <code className="api-target">
               {review.target.method} {review.target.url}
             </code>
+            {review.input.case.api?.form
+              ?.filter((p) => !p.disabled && p.upload)
+              .map((p, i) => (
+                <p key={i}>
+                  发送文件 · {p.upload?.name} · {p.upload?.bytes} B
+                </p>
+              ))}
             {review.target.write && (
               <p className="api-warning">此请求可能修改或删除数据，发送后无法撤销。仅发送一次，不会自动重试。</p>
             )}
@@ -234,8 +285,23 @@ export default function APIEditor({ flow, draft, request, edit, environments, en
   )
 }
 
-function ResponsePanel({ data, target, close }: { data: APIResponse; target: APITarget; close: () => void }) {
+function ResponsePanel({
+  data,
+  target,
+  close,
+  add,
+  assertions,
+}: {
+  add: (check: APIAssertion) => void
+  assertions: APIAssertion[]
+  data: APIResponse
+  target: APITarget
+  close: () => void
+}) {
   const [panel, setPanel] = useState(data.error && data.checks.length ? 'checks' : 'body')
+  const [selected, setSelected] = useState('')
+  const options = useMemo(() => responseSuggestions(data.body), [data.body])
+  const suggested = options.find((s) => s.path === selected) ?? options.find((s) => s.path !== '$') ?? options[0]
   const body = useMemo(() => (data.body.length > 256 * 1024 ? data.body : formatJSON(data.body)), [data.body])
   return (
     <section className="api-response" aria-label="响应结果">
@@ -250,6 +316,26 @@ function ResponsePanel({ data, target, close }: { data: APIResponse; target: API
         <p className="console-negative">
           {data.failureKind} · {data.error}
         </p>
+      )}
+      {suggested && (
+        <div className="api-caption">
+          <Picker
+            label="选择响应字段"
+            options={options.map((item) => ({ value: item.path, label: item.path + ' · ' + item.value }))}
+            value={suggested.path}
+            onChange={setSelected}
+          />
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={assertions.some(
+              (c) => c.kind === 'type' && c.path === suggested.path && c.value === suggested.value && !c.disabled,
+            )}
+            onClick={() => add(suggested)}
+          >
+            添加类型断言
+          </Button>
+        </div>
       )}
       <Segment label="调试响应" value={panel} options={responsePanels} onChange={setPanel} />
       {panel === 'checks' ? (

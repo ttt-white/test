@@ -71,6 +71,7 @@ func (w *Workbench) saveAPIFlowSites(in APIFlowSites) error {
 }
 
 type browserInput struct {
+	Profile *RunProfile `json:"profile,omitempty"`
 	TestCase
 	Sites []string `json:"sites,omitempty"`
 }

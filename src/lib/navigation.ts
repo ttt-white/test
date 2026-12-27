@@ -34,6 +34,7 @@ export const sections = [
   {
     name: '质量分析',
     items: [
+      { label: '质量概览', icon: ChartNoAxesCombined, id: 'quality' },
       { label: '失败诊断', icon: Bug, id: 'analysis' },
       { label: '稳定性', icon: ChartNoAxesCombined, id: 'flaky' },
       { label: 'AI 用量', icon: Cpu, id: 'usage' },

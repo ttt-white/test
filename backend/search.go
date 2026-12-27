@@ -139,6 +139,11 @@ func (s Workspace) caseDocument(c TestCase, draft *Draft, agent bool) searchDocu
 	if agent && draft != nil {
 		return d
 	}
+	if !agent {
+		d.add("标签", mask(c.Tags))
+		d.add("负责人", mask(c.Owner))
+		d.add("优先级", c.Priority)
+	}
 	if c.Mode == "api" && c.API != nil && !agent {
 		d.add("方法", c.API.Method)
 		d.add("请求地址", apiSafeURL(c.URL))
@@ -206,6 +211,9 @@ func (s Workspace) runDocuments(runs []Run, agent, brief bool) []searchDocument 
 					d.add("请求地址", c.API.URL)
 					d.add("状态码", strconv.Itoa(c.API.Status))
 				}
+				d.add("标签", mask(c.Tags))
+				d.add("负责人", mask(c.Owner))
+				d.add("优先级", c.Priority)
 				d.add("套件", label(r.SuiteName))
 				d.add("环境", label(r.EnvironmentName))
 				d.add("实际站点", c.Origin)

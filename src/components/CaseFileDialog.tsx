@@ -1,12 +1,12 @@
-import { credentialStore } from '@/lib/platform'
-import '@/styles/case-file.css'
-import '@/styles/regression.css'
-import '@/styles/agent.css'
 import { errorText, exportCases, host, importCases } from '@/desktop'
 import { newAPI } from '@/lib/api'
-import { caseFileLimit, encodeCaseFile, parseCaseFile, selectCaseBundle, type CaseFormat } from '@/lib/caseFiles'
+import { caseConflicts, caseFileLimit, encodeCaseFile, parseCaseFile, selectCaseBundle, type CaseFormat } from '@/lib/caseFiles'
+import { credentialStore } from '@/lib/platform'
 import { projectOptions, projectTree } from '@/lib/projects'
 import type { CaseBundle, TestCase } from '@/mygo'
+import '@/styles/agent.css'
+import '@/styles/case-file.css'
+import '@/styles/regression.css'
 import { Download, FileInput, FileSpreadsheet, Upload } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Pagination } from './Pagination'
@@ -33,6 +33,7 @@ const modes: Record<string, string> = { ai: 'AI 操作', script: '浏览器脚�
 const formats = [
   { value: 'json', label: 'JSON' },
   { value: 'csv', label: 'CSV' },
+  { value: 'git', label: 'Git JSON' },
 ]
 const webTemplate: TestCase = {
   id: 'example',
@@ -57,11 +58,13 @@ const apiTemplate: TestCase = {
 function CasePreview({
   bundle,
   selection,
+  conflicts,
   setSelection,
   disabled,
 }: {
   bundle: CaseBundle
   selection?: Set<string>
+  conflicts?: Map<string, string>
   setSelection: (ids: Set<string>) => void
   disabled: boolean
 }) {
@@ -83,6 +86,19 @@ function CasePreview({
   const count = selection ? matches.filter((c) => selection.has(c.id)).length : 0
   return (
     <section className="case-file-preview" aria-label="用例预览">
+      {selection && conflicts && conflicts.size > 0 && (
+        <div className="console-heading">
+          <span>与已有用例重复 {conflicts.size} 条，选中后将新增副本。</span>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={disabled || ![...selection].some((id) => conflicts.has(id))}
+            onClick={() => setSelection(new Set([...selection].filter((id) => !conflicts.has(id))))}
+          >
+            跳过重复项
+          </Button>
+        </div>
+      )}
       {selection && total > limit && (
         <div className="flex items-center gap-2 px-2.5 py-2">
           <Input
@@ -149,6 +165,7 @@ function CasePreview({
                 <strong className="block truncate" title={c.name}>
                   {c.name}
                 </strong>
+                {conflicts?.has(c.id) && <span className="change-warning block">{conflicts.get(c.id)}</span>}
                 <small className="block truncate" title={description}>
                   {description}
                 </small>
@@ -198,6 +215,15 @@ export default function CaseFileDialog({
         : projectTree(source.projects, source.cases).ids.filter((id) => scope === 'all' || chosen.has(id))
     return { ...source, cases: ids.flatMap((id) => byID.get(id) ?? []) }
   }, [source, scope, currentID, checked, importing, file])
+  const conflicts = useMemo(
+    () =>
+      caseConflicts(
+        source.cases,
+        file?.bundle.cases ?? [],
+        destination === 'new' ? null : destination === 'root' ? '' : destination,
+      ),
+    [source.cases, file, destination],
+  )
   const count = importing ? selected.size : (preview?.cases.length ?? 0)
   const busy = !!pending
 
@@ -248,7 +274,7 @@ export default function CaseFileDialog({
     } else {
       const content = encodeCaseFile(preview, format)
       if (await exportCases(format, content)) {
-        onNotice('已导出 ' + count + ' 条用例 · ' + format.toUpperCase())
+        onNotice('已导出 ' + count + ' 条用例 · ' + (format === 'git' ? 'Git JSON' : format.toUpperCase()))
         close()
       }
     }
@@ -347,6 +373,11 @@ export default function CaseFileDialog({
           </>
         ) : (
           <>
+            {!!preview?.cases.some((c) => c.datasetID) && (
+              <p className="console-hint">
+                {format !== 'csv' ? 'JSON 会保留共享数据集。导入时将创建独立副本。' : 'CSV 会在每条用例中保留独立的数据快照。'}
+              </p>
+            )}
             <FieldGroup className="case-export-fields">
               <Field>
                 <FieldLabel>导出范围</FieldLabel>
@@ -368,13 +399,16 @@ export default function CaseFileDialog({
                   options={formats}
                   value={format}
                   onChange={(v) => {
-                    setFormat(v === 'csv' ? 'csv' : 'json')
+                    setFormat(v === 'csv' || v === 'git' ? v : 'json')
                     setError('')
                   }}
                   disabled={busy}
                 />
               </Field>
             </FieldGroup>
+            {format === 'git' && (
+              <p className="console-hint">按稳定标识排序，脚本按行保存，共享数据只写一份。适合放入 Git 审阅，支持重新导入。</p>
+            )}
             {dirty && <p className="change-warning">当前编辑尚未保存。导出只包含已保存的版本。</p>}
           </>
         )}
@@ -383,7 +417,7 @@ export default function CaseFileDialog({
             <CasePreview
               key={scope}
               bundle={preview}
-              {...(importing ? { selection: selected } : {})}
+              {...(importing ? { selection: selected, conflicts } : {})}
               setSelection={setSelected}
               disabled={busy}
             />

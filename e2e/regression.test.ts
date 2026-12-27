@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { csvRows, testRows } from '../src/lib/data.ts'
-import { batchResults, failedStep, evidenceOffset, separateCaseError } from '../src/lib/evidence.ts'
+import { batchResults, evidenceOffset, failedStep, separateCaseError } from '../src/lib/evidence.ts'
 import type { CaseResult } from '../src/mygo.ts'
 import { failureKind } from './failures.ts'
-import { resolvedYaml, runYamlSteps, parseYaml } from './yaml.ts'
+import { parseYaml, resolvedYaml, runYamlSteps } from './yaml.ts'
 
 await test('business status codes do not imply model failures', () => {
   for (const code of [401, 403, 429]) {
@@ -171,4 +171,11 @@ await test('status of a data-driven case reflects the entire active batch', () =
   assert.equal(batchResults(cases.slice(0, 3)).get('case')?.status, 'running')
   assert.equal(batchResults(cases).get('case')?.id, 'case~3')
   assert.equal(batchResults(cases.reverse()).get('case')?.status, 'failed')
+})
+
+await test('long business identifiers must be strings and remain distinct', () => {
+  for (const raw of ['1234567890123456789', '1234567890123456790', '-9007199254740992', '9.1e18'])
+    assert.throws(() => testRows('[{"id":' + raw + '}]'), /安全整数/)
+  const values = testRows('[{"id":"1234567890123456789"},{"id":"1234567890123456790"},{"id":9007199254740991}]')
+  assert.notDeepEqual(values[0], values[1])
 })

@@ -3,7 +3,17 @@
 export async function recordActions(page, origin) {
   const rows = []
   const install = (origin) => {
-    if (window !== window.top || location.origin !== origin) return
+    if (location.origin !== origin) return
+    // A child must share the entry origin and have a stable frame selector.
+    let frameTarget = ''
+    if (window !== window.top) {
+      if (window.parent !== window.top || !window.frameElement || window.top.location.origin !== origin) return
+      const frame = window.frameElement
+      const test = frame.getAttribute('data-testid')
+      if (test) frameTarget = 'iframe[data-testid="' + CSS.escape(test) + '"]'
+      else if (frame.id) frameTarget = 'iframe#' + CSS.escape(frame.id)
+      if (!frameTarget || window.parent.document.querySelectorAll(frameTarget).length !== 1) return
+    }
     function identify(node) {
       const id = node.getAttribute('data-testid')
       if (id && document.querySelectorAll('[data-testid="' + CSS.escape(id) + '"]').length === 1)
@@ -15,6 +25,16 @@ export async function recordActions(page, origin) {
         const target = node.localName + '[name="' + CSS.escape(name) + '"]'
         if (document.querySelectorAll(target).length === 1) return { kind: 'css', target }
       }
+      const roles = { button: 'button', textarea: 'textbox', select: 'combobox' }
+      const role = roles[node.localName]
+      if (
+        role &&
+        !node.hasAttribute('role') &&
+        !node.multiple &&
+        !(node.size > 1) &&
+        document.querySelectorAll(node.localName + ',[role="' + role + '"]').length === 1
+      )
+        return { kind: 'role', target: role }
       const path = []
       for (let el = node; el?.parentElement; el = el.parentElement) {
         path.unshift(el.localName + ':nth-child(' + (Array.from(el.parentElement.children).indexOf(el) + 1) + ')')
@@ -37,33 +57,94 @@ export async function recordActions(page, origin) {
         'textarea,input:not([type=checkbox],[type=radio],[type=button],[type=submit]),[contenteditable=true]',
       )
       const checkable = node.matches('input[type=checkbox],input[type=radio]')
-      let action, option
-      if (event.type === 'change' && checkable) action = node.checked ? 'check' : 'uncheck'
+      let action
+      if (event.type === 'click' && event.altKey) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        action = event.shiftKey
+          ? 'text'
+          : event.ctrlKey
+            ? 'count'
+            : checkable
+              ? node.checked
+                ? 'unchecked'
+                : 'checked'
+              : 'visible'
+      } else if (event.type === 'change' && checkable) action = node.checked ? 'check' : 'uncheck'
       else if (event.type === 'change' && node instanceof HTMLSelectElement) {
         action = 'select'
-        option = node.selectedIndex
+        if (node.multiple) return
       } else if (event.type === 'input' && field) action = 'fill'
       else if (event.type === 'keydown' && event.key === 'Enter' && field && !event.isComposing) action = 'enter'
       else if (event.type === 'click' && !field && !checkable && !node.matches('select,label,option,html,body')) action = 'click'
       else return
       const target = identify(node)
-      if (target) void window.__workbenchManual({ ...target, action, option }).catch(() => {})
+      if (target) void window.__workbenchManual({ ...target, action, frameTarget }).catch(() => {})
     }
     for (const name of ['click', 'input', 'change', 'keydown']) window.addEventListener(name, capture, true)
   }
   await page.exposeBinding('__workbenchManual', ({ frame }, event) => {
-    if (frame !== page.mainFrame() || rows.length >= 1000 || !event || typeof event !== 'object') return
+    if (rows.length >= 1000 || !event || typeof event !== 'object') return
     if (!URL.canParse(frame.url()) || new URL(frame.url()).origin !== origin) return
-    const { kind, target, action, option } = event
-    if (typeof target !== 'string' || !target || target.length > 512 || !['test', 'css'].includes(kind)) return
-    const locator = 'page.' + (kind === 'test' ? 'getByTestId' : 'locator') + '(' + JSON.stringify(target) + ')'
+    const { kind, target, action, frameTarget } = event
+    let root = 'page'
+    if (frame !== page.mainFrame()) {
+      if (
+        frame.parentFrame() !== page.mainFrame() ||
+        !URL.canParse(page.url()) ||
+        new URL(page.url()).origin !== origin ||
+        typeof frameTarget !== 'string' ||
+        !frameTarget.startsWith('iframe') ||
+        frameTarget.length > 512
+      )
+        return
+      root += '.frameLocator(' + JSON.stringify(frameTarget) + ')'
+    }
+    if (typeof target !== 'string' || !target || target.length > 512 || !['test', 'css', 'role'].includes(kind)) return
+    const locator =
+      root +
+      '.' +
+      (kind === 'test' ? 'getByTestId' : kind === 'role' ? 'getByRole' : 'locator') +
+      '(' +
+      JSON.stringify(target) +
+      ')'
+    if (action === 'select') {
+      // Never carry page-provided option text or values into the saved script.
+      rows.push(
+        [
+          '{',
+          "  const option = '' // 请填写非敏感的选项 value",
+          "  expect(Boolean(option), '请先填写下拉选项 value').toBe(true)",
+          '  const select = ' + locator,
+          '  await select.selectOption({ value: option })',
+          '  await expect(select).toHaveValue(option)',
+          '}',
+        ].join('\n'),
+      )
+      return
+    }
+    if (['visible', 'text', 'checked', 'unchecked', 'count'].includes(action)) {
+      const assertion = {
+        visible: 'toBeVisible()',
+        text: "toHaveText('') // 请补充预期文本",
+        checked: 'toBeChecked()',
+        unchecked: 'not.toBeChecked()',
+        count: 'toHaveCount(1)',
+      }
+      rows.push('await expect(' + locator + ').' + assertion[action])
+      return
+    }
     let call
-    if (action === 'select' && Number.isSafeInteger(option) && option >= 0) call = 'selectOption({index: ' + option + '})'
-    else if (action === 'enter') call = "press('Enter')"
+    if (action === 'enter') call = "press('Enter')"
     else if (action === 'fill') call = "fill('') // 请补充非敏感测试数据"
     else if (['click', 'check', 'uncheck'].includes(action)) call = action + '()'
     else return
-    const line = 'await ' + locator + '.' + call
+    const line =
+      'await ' +
+      locator +
+      '.' +
+      call +
+      (target.includes(':nth-child(') && action !== 'fill' ? ' // 依赖元素顺序，请核对定位' : '')
     if (action === 'fill' && rows.at(-1) === line) return
     rows.push(line)
   })

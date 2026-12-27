@@ -1,22 +1,10 @@
 import type { APIRequest, TestCase } from '../mygo'
 
+import { apiPaths, jsonError } from './apiSummary.ts'
+export { apiPaths, apiPending, jsonError, mixedMessage, newAPI } from './apiSummary.ts'
+
 export const apiMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
-export const mixedMessage = '接口用例与网页用例请分批运行，分别保存为套件'
-export function newAPI(): APIRequest {
-  return {
-    method: 'GET',
-    auth: 'none',
-    authHeader: '',
-    params: [],
-    body: '',
-    timeoutMs: 30000,
-    assertions: [{ kind: 'status', path: '', value: '2xx' }],
-  }
-}
 export const apiWrite = (method: string) => !['GET', 'HEAD', 'OPTIONS'].includes(method)
-export function apiPaths(url: string) {
-  return [...new Set([...(url.split('?')[0] ?? '').matchAll(/\{([^{}?#/]+)\}/g)].map((m) => m[1]!))]
-}
 export function syncPaths(request: APIRequest, url: string) {
   const paths = apiPaths(url)
   const params = request.params.filter((p) => p.in !== 'path' || paths.includes(p.name))
@@ -24,15 +12,6 @@ export function syncPaths(request: APIRequest, url: string) {
     if (!params.some((p) => p.in === 'path' && p.name === name)) params.push({ in: 'path', name, value: '', required: true })
   }
   return { ...request, params }
-}
-export function jsonError(value: string) {
-  if (!value.trim()) return ''
-  try {
-    JSON.parse(value)
-    return ''
-  } catch (e) {
-    return e instanceof Error ? 'JSON 格式错误 · ' + e.message : 'JSON 格式错误'
-  }
 }
 // Pretty-print valid JSON without converting 64-bit identifiers to JS numbers.
 export function formatJSON(raw: string) {
@@ -64,40 +43,6 @@ export function formatJSON(raw: string) {
   }
   return formatted
 }
-// Match the importer's JSON Pointer encoding, including every item of an
-// array. An absent optional parent does not require descendants to exist.
-function requiredField(value: unknown, parts: string[], index = 0): boolean {
-  const part = parts[index]
-  if (part === undefined) return true
-  if (part === '~2') return Array.isArray(value) && value.every((item: unknown) => requiredField(item, parts, index + 1))
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const key = part.replaceAll('~1', '/').replaceAll('~0', '~')
-  if (!Object.hasOwn(value, key)) return index < parts.length - 1
-  const child = (value as Record<string, unknown>)[key]
-  return child != null && requiredField(child, parts, index + 1)
-}
-export function apiPending(row: TestCase): string {
-  const a = row.api
-  if (row.mode !== 'api' || !a) return ''
-  if (a.auth === 'pending') return '请在「认证」中确认文档要求的认证方式'
-  const missing = apiPaths(row.url).find((name) => !a.params.some((p) => p.in === 'path' && p.name === name && p.value.trim()))
-  if (missing) return '请补充路径参数 ' + missing
-  const param = a.params.find((p) => p.required && (p.disabled || !p.value.trim()))
-  if (param) return '请补充必填参数 ' + param.name
-  if (a.bodyRequired && !a.body.trim()) return '请补充必填 JSON 请求体'
-  if (a.body.trim()) {
-    if (['GET', 'HEAD'].includes(a.method)) return 'GET 和 HEAD 请使用查询参数并清空请求体'
-    const err = jsonError(a.body)
-    if (err) return err
-    if (a.requiredFields?.length) {
-      const json: unknown = JSON.parse(a.body)
-      for (const field of a.requiredFields) {
-        if (!requiredField(json, field.slice(1).split('/'))) return '请补充请求体必填字段 ' + field.replaceAll('/~2/', '/[]/')
-      }
-    }
-  }
-  return ''
-}
 const headerPattern = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/
 const reservedHeaders = new Set([
   'host',
@@ -117,7 +62,7 @@ const fieldPattern = /^(?:\$\.)?(?:[^.[\]\s$]+|\$?\[\d+\])(?:\.[^.[\]\s$]+|\[\d+
 export function apiSaveIssue(row: TestCase) {
   const a = row.api
   if (!a) return '请填写接口配置'
-  if (row.data || row.hasLogin) return '接口用例不能使用网站账号或网页测试数据，请检查用例配置'
+  if (!!row.data !== !!a.dataDriven || row.hasLogin) return '接口用例不能使用网站账号或网页测试数据，请检查用例配置'
   if (!Number.isInteger(a.timeoutMs) || a.timeoutMs < 1 || a.timeoutMs > 60000) return '请填写 1 至 60000 毫秒的超时时间'
   const url = row.url.trim()
   if (!apiMethods.includes(a.method)) return '请检查接口请求方法'
@@ -128,6 +73,13 @@ export function apiSaveIssue(row: TestCase) {
   const path = url.split('?')[0] ?? ''
   if (/[{}]/.test(path.replace(/\{[^{}?#/]+\}/g, '')) || /[{};]/.test(parsed.search))
     return '请检查查询参数编码，仅在路径中使用 {名称} 占位符'
+  if (a.bodyKind && a.bodyKind !== 'json') {
+    if (!['form', 'multipart'].includes(a.bodyKind) || a.body || ['GET', 'HEAD'].includes(a.method))
+      return '请检查表单格式或请求方法'
+    if (a.form?.some((p) => !p.name.trim() || (p.file && a.bodyKind !== 'multipart'))) return '请检查表单字段名和文件类型'
+    if (a.params.some((p) => !p.disabled && p.in === 'header' && p.name.toLowerCase() === 'content-type'))
+      return '表单自动设置 Content-Type，请移除手工请求头'
+  }
   if (a.params.length > 1000 || a.assertions.length > 200) return '单条用例最多 1000 个参数和 200 条断言'
   if (a.body.length > 0 && new TextEncoder().encode(a.body).length > 2 * 1024 * 1024) return '请求体不能超过 2 MB'
   if (a.body.trim() && ['GET', 'HEAD'].includes(a.method)) return 'GET 和 HEAD 请使用查询参数并清空请求体'
@@ -161,19 +113,41 @@ export function apiSaveIssue(row: TestCase) {
       return prefix + '请填写状态码或 2xx，多个状态码使用逗号分隔'
     if (c.kind === 'time' && (!/^\d+$/.test(c.value) || Number(c.value) <= 0 || !Number.isSafeInteger(Number(c.value))))
       return prefix + '请填写正整数毫秒值'
-    if (['exists', 'equals'].includes(c.kind) && c.path !== '$' && !fieldPattern.test(c.path))
+    if (c.kind === 'header' && (!validHeader(c.path) || /authorization|token|secret|password|cookie|api[-_]?key/i.test(c.path)))
+      return prefix + '请填写非敏感响应头'
+    if (c.kind === 'length' && (!/^\d+$/.test(c.value) || !Number.isSafeInteger(Number(c.value))))
+      return prefix + '请填写非负整数长度'
+    if (c.kind === 'range') {
+      try {
+        const pair: unknown = JSON.parse(c.value)
+        if (
+          !Array.isArray(pair) ||
+          pair.length !== 2 ||
+          !pair.every((n: unknown) => typeof n === 'number') ||
+          Number(pair[0]) > Number(pair[1])
+        )
+          throw Error()
+      } catch {
+        return prefix + '请填写数字范围，如 [0,100]'
+      }
+    }
+    if (!['header', 'status', 'time'].includes(c.kind) && c.path !== '$' && !fieldPattern.test(c.path))
       return prefix + '请填写字段路径，如 data.list[0].id'
-    if (c.kind === 'equals' && !c.value.trim()) return prefix + '请填写预期值'
+    if (c.kind !== 'exists' && !c.value.trim()) return prefix + '请填写预期值'
   }
   return jsonError(a.body)
 }
-export function apiPreviewURL(url: string, a: APIRequest) {
+export function apiPreviewURL(url: string, a: APIRequest, values?: Record<string, string | number | boolean>) {
+  function bound(value: string) {
+    const key = /^\{\{data\.([^{}]+)\}\}$/.exec(value)?.[1]
+    return values && key && Object.hasOwn(values, key) ? String(values[key]) : value
+  }
   const rendered = url.replace(/\{([^{}?#/]+)\}/g, (key: string, name: string) => {
     const p = a.params.find((p) => p.in === 'path' && p.name === name)
-    return p?.value ? encodeURIComponent(p.value) : key
+    return p?.value ? encodeURIComponent(bound(p.value)) : key
   })
   const params = new URLSearchParams()
-  for (const p of a.params) if (p.in === 'query' && !p.disabled && p.name.trim()) params.append(p.name.trim(), p.value)
+  for (const p of a.params) if (p.in === 'query' && !p.disabled && p.name.trim()) params.append(p.name.trim(), bound(p.value))
   params.sort()
   return rendered + (params.size ? (url.includes('?') ? '&' : '?') + params.toString() : '')
 }

@@ -1,9 +1,10 @@
+import { desktop, errorText } from '@/desktop'
+import { importDiff } from '@/lib/apiSuggestions'
+import { projectOptions } from '@/lib/projects'
+import { Workbench, type APIDocument, type APIImportResult, type Project, type TestCase } from '@/mygo'
+import '@/styles/agent.css'
 import '@/styles/api.css'
 import '@/styles/regression.css'
-import '@/styles/agent.css'
-import { desktop, errorText } from '@/desktop'
-import { projectOptions } from '@/lib/projects'
-import { Workbench, type APIDocument, type APIImportResult, type Project } from '@/mygo'
 import { FileJson, Import, Link2, TextQuote } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Pagination } from './Pagination'
@@ -21,12 +22,13 @@ const sources = [
   { value: 'json', label: '粘贴 JSON', icon: TextQuote },
 ]
 interface Props {
+  cases: TestCase[]
   projects: Project[]
   projectID: string
   close: () => void
   onImport: (result: APIImportResult, projectID: string) => Promise<void>
 }
-export default function APIImportDialog({ projects, projectID, close, onImport }: Props) {
+export default function APIImportDialog({ cases, projects, projectID, close, onImport }: Props) {
   const [source, setSource] = useState('url')
   const [url, setURL] = useState('')
   const [raw, setRaw] = useState('')
@@ -39,6 +41,11 @@ export default function APIImportDialog({ projects, projectID, close, onImport }
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
   const [selected, setSelected] = useState(new Set<number>())
+  const [sync, setSync] = useState(false)
+  const diff = useMemo(
+    () => (doc ? importDiff(doc, project, projects, cases, base) : undefined),
+    [base, cases, doc, project, projects],
+  )
   const options = [{ value: 'root', label: '顶层' }, ...projectOptions(projects)]
   const groups = useMemo(() => {
     const result = new Map<string, number[]>()
@@ -77,6 +84,7 @@ export default function APIImportDialog({ projects, projectID, close, onImport }
         throw Error('接口文档不能超过 8 MB')
       const json = source === 'file' ? await file?.text() : source === 'json' ? raw : ''
       const data = await Workbench.previewAPIDocument(source === 'url' ? url.trim() : '', json || '')
+      setSync(false)
       setDoc(data)
       setBase(undefined)
       setSearch('')
@@ -94,6 +102,17 @@ export default function APIImportDialog({ projects, projectID, close, onImport }
     setError('')
     try {
       const result = await Workbench.importAPICases({
+        catalog: {
+          name: doc.title || '未命名文档',
+          projectID: project,
+          routes: doc.operations
+            .filter((op) => !op.issue)
+            .map((op) => ({
+              method: op.request.method,
+              url: (base ?? (op.baseURL || doc.baseURL)).trim().replace(/\/+$/, '') + op.path,
+            })),
+        },
+        updateContracts: sync,
         projectID: project,
         baseURL: base ?? doc.baseURL,
         operations: base === undefined ? chosen : chosen.map((op) => ({ ...op, baseURL: '' })),
@@ -217,7 +236,7 @@ export default function APIImportDialog({ projects, projectID, close, onImport }
               </label>
             </div>
             <p className="api-note">
-              按首个标签创建子组，跳过同组、同方法、同地址的已有用例。
+              按首个标签创建子组，默认跳过同组、同方法、同地址的已有用例。
               {base === undefined
                 ? chosen.some((op) => op.baseURL)
                   ? '部分接口使用单独的基础地址。'
@@ -229,6 +248,30 @@ export default function APIImportDialog({ projects, projectID, close, onImport }
                 </Button>
               )}
             </p>
+            {diff && (
+              <div className="api-fields">
+                <label className="api-caption">
+                  <Checkbox disabled={pending} checked={sync} onCheckedChange={(value) => setSync(!!value)} />{' '}
+                  同步选中接口的契约和参数约束
+                </label>
+                <p>
+                  文档 {diff.rows.length} 项 · 有用例 {diff.rows.filter((x) => x.id).length} · 有业务断言{' '}
+                  {diff.rows.filter((x) => x.asserted).length}
+                  。保留手工输入、文件授权、认证和断言。匹配多条用例或请求体不兼容时跳过同步。
+                </p>
+                {diff.removed.length > 0 && (
+                  <details>
+                    <summary>同名文档中未匹配的用例 {diff.removed.length} 项</summary>
+                    <p>请核对地址、分组或接口是否已删除。</p>
+                    {diff.removed.map((c) => (
+                      <p key={c.id}>
+                        {c.api?.method} {c.name}
+                      </p>
+                    ))}
+                  </details>
+                )}
+              </div>
+            )}
             <div className="api-import-filter">
               <label>{selectRows(indices, '选择全部匹配接口')}全选匹配项</label>
               <Input
@@ -263,6 +306,11 @@ export default function APIImportDialog({ projects, projectID, close, onImport }
                             </b>
                             <code>{op.path}</code>
                             <span className="api-operation-name">{op.name}</span>
+                            <small>
+                              {diff?.rows[i]?.tag}
+                              {op.request.contract ? ' · 响应校验' : ''}
+                            </small>
+                            {op.contractIssue && <small className="api-required">未附加契约 · {op.contractIssue}</small>}
                             {base === undefined && op.baseURL && <small>单独地址 · {op.baseURL}</small>}
                             {(op.pending || op.issue) && (
                               <small className={op.issue ? 'console-negative' : 'api-required'}>

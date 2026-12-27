@@ -340,8 +340,25 @@ func (w *Workbench) browserChecks(p runtimePaths, browsers map[string]runtimeBro
 	}
 }
 
+// Firefox on a clean macOS account may not have a profile service directory.
+// Provide an isolated home for its first start, leaving personal profiles alone.
+func isolatedFirefox() (string, func(), error) {
+	if runtime.GOOS != "darwin" {
+		return "", func() {}, nil
+	}
+	path, err := os.MkdirTemp("", "wb-firefox-")
+	if err != nil {
+		return "", nil, err
+	}
+	clean := func() { _ = os.RemoveAll(path) }
+	if err = os.MkdirAll(filepath.Join(path, "Library", "Application Support"), 0700); err != nil {
+		clean()
+		return "", nil, err
+	}
+	return "WB_FIREFOX_HOME=" + path, clean, nil
+}
 func (w *Workbench) probe(ctx context.Context, p runtimePaths, feature string) (map[string]runtimeBrowser, error) {
-	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
 	cmd := p.command(ctx, toolsEnv(p.node), filepath.Join(w.root, "e2e", "runtime-check.mjs"), feature)
 	cmd.Dir = w.home
@@ -349,6 +366,14 @@ func (w *Workbench) probe(ctx context.Context, p runtimePaths, feature string) (
 	var data []byte
 	var err error
 	if feature == "check" {
+		env, clean, e := isolatedFirefox()
+		if e != nil {
+			return nil, e
+		}
+		defer clean()
+		if env != "" {
+			cmd.Env = append(cmd.Env, env)
+		}
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		wait, e := startManaged(ctx, cmd, false)
@@ -398,7 +423,7 @@ func (w *Workbench) runnerPaths(ctx context.Context, base, sdk bool, browser str
 		}
 	} else if browser == "" || browser == "ego" {
 		return p, nil
-	} else if runtime.GOOS != "windows" {
+	} else if runtime.GOOS != "windows" && browser != "alternate" {
 		// On macOS the development checkout prefers stable Chrome for headed
 		// tests. Windows uses the same browser selection in both builds.
 		if browser != "headless" && executable(systemBrowserPath("chrome")) {
@@ -423,6 +448,9 @@ func (w *Workbench) runnerPaths(ctx context.Context, base, sdk bool, browser str
 		return p, missing("兼容的全局 Playwright（不自动降级）")
 	}
 	if browser == "ego" {
+		return p, nil
+	}
+	if browser == "alternate" {
 		return p, nil
 	}
 	if browser == "headless" {
@@ -565,6 +593,8 @@ func (w *Workbench) runtimeInfo(ctx context.Context, check bool) RuntimeInfo {
 	for _, row := range []struct{ id, name, message string }{
 		{"chromium", "Chromium", "可视化执行与录制 · 复用匹配版本的缓存"},
 		{"chromium-headless-shell", "Chromium Headless Shell", "仅无头执行需要"},
+		{"firefox", "Firefox", "可选 · 跨引擎 Playwright 脚本"},
+		{"webkit", "WebKit", "可选 · 跨引擎 Playwright 脚本"},
 		{"ffmpeg", "Playwright FFmpeg", "仅 Playwright 录屏需要"},
 		{"chrome", "Google Chrome", "优先用于可视化执行和录制，使用临时配置"},
 		{"msedge", "Microsoft Edge", "未安装 Chrome 时用于可视化执行和录制，使用临时配置"},

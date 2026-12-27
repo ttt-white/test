@@ -72,7 +72,7 @@ type SharedStep struct {
 	Body string `json:"body"`
 }
 
-func (w *Workbench) saveShared(row SharedStep) (SharedStep, error) {
+func (w *Workbench) saveShared(row SharedStep, review *SharedReview) (SharedStep, error) {
 	row.Name = strings.TrimSpace(row.Name)
 	row.Body = strings.TrimSpace(row.Body)
 	if row.Name == "" || row.Body == "" || !slices.Contains([]string{"ai", "script", "ego"}, row.Kind) {
@@ -102,7 +102,21 @@ func (w *Workbench) saveShared(row SharedStep) (SharedStep, error) {
 	} else if pos < 0 {
 		return row, errors.New("公共步骤已不存在")
 	} else {
+		old := next.SharedSteps[pos]
+		if review != nil && (review.Step == nil || *review.Step != old || !next.reviewMatches(*review, func(c TestCase) bool { return c.usesStep(row.ID) })) {
+			return row, errSharedChanged
+		}
 		next.SharedSteps[pos] = row
+		if old.Body != row.Body {
+			for _, c := range next.Cases {
+				if !c.usesStep(row.ID) {
+					continue
+				}
+				if err := next.validateSharedBindings(c); err != nil {
+					return row, err
+				}
+			}
+		}
 	}
 	return row, w.save(next)
 }
@@ -111,10 +125,8 @@ func (w *Workbench) deleteShared(id string) error {
 	defer w.mu.Unlock()
 	next := w.state
 	for _, c := range next.Cases {
-		for _, text := range []string{c.Steps, c.Script, c.EgoScript, c.YAML} {
-			if strings.Contains(text, "{{step:"+id+"}}") {
-				return fmt.Errorf("用例「%s」仍在引用该步骤，请先移除引用", c.Name)
-			}
+		if c.usesStep(id) {
+			return fmt.Errorf("用例「%s」仍在引用该步骤，请先移除引用", c.Name)
 		}
 	}
 	next.SharedSteps = slices.DeleteFunc(slices.Clone(next.SharedSteps), func(s SharedStep) bool { return s.ID == id })
@@ -202,8 +214,12 @@ func dataRows(raw string) ([]dataRecord, error) {
 			if strings.TrimSpace(k) == "" {
 				return nil, errors.New("数据列名不能为空")
 			}
-			switch v.(type) {
-			case bool, string, float64:
+			switch n := v.(type) {
+			case float64:
+				if n > 9007199254740991 || n < -9007199254740991 {
+					return nil, fmt.Errorf("第 %d 行的 %s 超出安全整数范围，请将原值用双引号包裹为字符串", i+1, k)
+				}
+			case bool, string:
 			default:
 				return nil, fmt.Errorf("第 %d 行只能包含文本、数字和布尔值", i+1)
 			}
@@ -215,6 +231,7 @@ func dataRows(raw string) ([]dataRecord, error) {
 // Each data row has a durable result identity independent of the file order.
 // Browser credentials and permission checks always use the original case ID.
 type executionRow struct {
+	Profile     *RunProfile
 	Case        TestCase
 	ID, Version string
 }
@@ -231,10 +248,57 @@ func dataRowID(id string, values dataRecord, seen map[string]int) string {
 
 func (s Workspace) expandRows(cases []TestCase, opts launchOptions) ([]executionRow, error) {
 	var out []executionRow
+	retries, err := opts.rowProfiles()
+	if err != nil {
+		return nil, err
+	}
+	remaining := maxExecutionBytes
+	add := func(c TestCase, id, version string) error {
+		profiles := opts.Profiles
+		if opts.ParentID != "" {
+			profiles = retries[id]
+		}
+		n := max(1, len(profiles))
+		if len(out)+n > maxExecutionRows {
+			return fmt.Errorf("展开后超过 %d 条，请拆分套件或数据集", maxExecutionRows)
+		}
+		remaining -= n * (len(c.Data) + len(c.Steps) + len(c.Expected) + len(c.Script) + len(c.EgoScript) + len(c.YAML) + len(c.URL) + len(c.Name))
+		if c.API != nil {
+			remaining -= len(c.API.Body) + len(c.API.Params)*128 + len(c.API.Form)*96
+			for _, p := range c.API.Form {
+				remaining -= len(p.Value)
+			}
+			for _, p := range c.API.Params {
+				remaining -= len(p.Value)
+			}
+		}
+		if remaining < 0 {
+			return errors.New("展开后执行内容超过 64 MB，请拆分套件或数据集")
+		}
+		if len(profiles) == 0 {
+			out = append(out, executionRow{Case: c, ID: id, Version: version})
+			return nil
+		}
+		for _, p := range profiles {
+			if p.Engine != "chromium" && (c.Mode != "script" || c.HasLogin) {
+				return errors.New("Firefox 和 WebKit 目前仅支持未绑定网站账号的 Playwright 脚本")
+			}
+			item := c
+			item.Name += " · " + p.String()
+			out = append(out, executionRow{Case: item, ID: profileRowID(id, p), Version: version, Profile: &p})
+		}
+		return nil
+	}
 	for _, saved := range cases {
+		if err := s.datasetCurrent(saved); err != nil {
+			return nil, err
+		}
 		c, err := s.expandShared(saved, opts.Browser)
 		if err != nil {
 			return nil, err
+		}
+		if c.Mode == "api" && (c.API == nil || (c.Data != "") != c.API.DataDriven) {
+			return nil, errors.New("请明确绑定接口测试数据")
 		}
 		records, err := dataRows(c.Data)
 		if err != nil {
@@ -242,18 +306,20 @@ func (s Workspace) expandRows(cases []TestCase, opts launchOptions) ([]execution
 		}
 		if len(records) == 0 {
 			if opts.ParentID != "" {
-				if _, ok := opts.RetryCases[c.ID]; !ok {
+				if _, ok := opts.RetryCases[c.ID]; !ok && len(retries[c.ID]) == 0 {
 					continue
 				}
 			}
-			out = append(out, executionRow{c, c.ID, caseVersion(c)})
+			if err := add(c, c.ID, caseVersion(c)); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		seen := map[string]int{}
 		for i, values := range records {
 			id := dataRowID(c.ID, values, seen)
 			if opts.ParentID != "" {
-				if _, ok := opts.RetryCases[id]; !ok {
+				if _, ok := opts.RetryCases[id]; !ok && len(retries[id]) == 0 {
 					continue
 				}
 			}
@@ -262,6 +328,12 @@ func (s Workspace) expandRows(cases []TestCase, opts launchOptions) ([]execution
 			row.Data = string(data)
 			version := caseVersion(row)
 			row.Name = fmt.Sprintf("%s · 数据 %d", c.Name, i+1)
+			if c.Mode == "api" {
+				row, err = bindAPI(row, "data", values)
+				if err != nil {
+					return nil, fmt.Errorf("%s · 数据 %d · %w", c.Name, i+1, err)
+				}
+			}
 			expand := func(src string) string {
 				return dataMarker.ReplaceAllStringFunc(src, func(m string) string {
 					key := m[len("{{data.") : len(m)-2]
@@ -283,7 +355,9 @@ func (s Workspace) expandRows(cases []TestCase, opts launchOptions) ([]execution
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, executionRow{row, id, version})
+			if err := add(row, id, version); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if opts.ParentID != "" && len(out) != len(opts.RetryCases) {

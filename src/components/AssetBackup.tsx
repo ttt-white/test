@@ -1,12 +1,12 @@
-import { credentialStore } from '@/lib/platform'
 import { desktop, errorText } from '@/desktop'
+import { credentialStore } from '@/lib/platform'
 import { Workbench, type BackupPreview, type RunSettings } from '@/mygo'
 import { Archive, Download, FileInput } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Message } from './shared'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 import { Spinner } from './ui/spinner'
 
 interface Props {
@@ -90,8 +90,8 @@ export function AssetBackup({ onRestored, onNotice }: Props) {
         </div>
       </div>
       <p className="console-hint">
-        备份项目、用例、套件、环境、公共步骤和运行设置。排除账号、{credentialStore}中的密钥、模型配置、Agent
-        授权、版本、草稿与报告。用例、脚本和数据以明文保存，请妥善保管。
+        备份项目、用例、套件、环境、接口覆盖清单、共享数据集、公共步骤和运行设置。排除文件授权、视觉基线、账号、{credentialStore}
+        中的密钥、模型配置、Agent 授权、版本、草稿与报告。用例、脚本和数据以明文保存，请妥善保管。
       </p>
       {!backup && pending && <Spinner />}
       {!backup && error && <Message onClose={() => setError('')}>{error}</Message>}
@@ -107,7 +107,7 @@ export function AssetBackup({ onRestored, onNotice }: Props) {
               <DialogTitle>恢复为独立副本</DialogTitle>
               <DialogDescription>
                 在「{p.group}
-                」下创建新项目和用例。套件、环境和公共步骤重名时自动编号，现有资产保留。网站账号和接口凭据需重新配置。
+                」下创建新项目和用例。套件、环境、数据集和公共步骤重名时自动编号，现有资产保留。网站账号和接口凭据需重新配置。
               </DialogDescription>
             </DialogHeader>
             <div className="analysis-summary">
@@ -116,12 +116,15 @@ export function AssetBackup({ onRestored, onNotice }: Props) {
               <span>套件 {p.suites}</span>
               <span>环境 {p.environments}</span>
               <span>公共步骤 {p.steps}</span>
+              <span>共享数据集 {p.datasets}</span>
+              <span>接口覆盖清单 {p.catalogs}</span>
             </div>
             {p.missing > 0 && <Message>套件中有 {p.missing} 条失效引用，恢复后需要手动处理。</Message>}
             <label className="console-actions">
               <Checkbox disabled={pending} checked={settings} onCheckedChange={setSettings} />
-              同时替换全局并行数和录屏设置（并行 {p.settings.workers} 条 ·{' '}
-              {p.settings.video === 'off' ? '关闭录屏' : p.settings.video === 'failed' ? '仅保留失败录屏' : '保留全部录屏'}）
+              同时替换全局并行数、录屏和 Token 提醒设置（并行 {p.settings.workers} 条 ·{' '}
+              {p.settings.video === 'off' ? '关闭录屏' : p.settings.video === 'failed' ? '仅保留失败录屏' : '保留全部录屏'} · 每月
+              Token 提醒 {p.settings.monthlyTokens || '关闭'}）
             </label>
             <label className="console-actions">
               <Checkbox disabled={pending} checked={trusted} onCheckedChange={setTrusted} />

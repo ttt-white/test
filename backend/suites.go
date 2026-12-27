@@ -8,18 +8,21 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // A suite is an ordered list of references. Moving or editing a case never
 // changes membership. A missing ID is retained until explicitly removed.
 type Suite struct {
-	Flow          bool     `json:"flow,omitempty"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	CaseIDs       []string `json:"caseIDs"`
-	Browser       string   `json:"browser"`
-	Workers       int      `json:"workers"`
-	EnvironmentID string   `json:"environmentID"`
+	Checks        *PageChecks  `json:"checks,omitempty"`
+	Profiles      []RunProfile `json:"profiles,omitempty"`
+	Flow          bool         `json:"flow,omitempty"`
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	CaseIDs       []string     `json:"caseIDs"`
+	Browser       string       `json:"browser"`
+	Workers       int          `json:"workers"`
+	EnvironmentID string       `json:"environmentID"`
 }
 
 type SiteMapping struct {
@@ -91,6 +94,13 @@ func (w *Workbench) saveSuite(row Suite) (Suite, error) {
 	} else if !validBrowser(row.Browser) {
 		return Suite{}, errors.New("请检查套件浏览器")
 	}
+	if err := row.Checks.validate(row.Browser); err != nil {
+		return Suite{}, err
+	}
+	if err := validateProfiles(row.Profiles, row.Browser); err != nil {
+		return Suite{}, err
+	}
+	row.Profiles = slices.Clone(row.Profiles)
 	row.CaseIDs = slices.Clone(row.CaseIDs)
 	next.Suites = slices.Clone(next.Suites)
 	for _, old := range next.Suites {
@@ -219,6 +229,8 @@ type LaunchRequest struct {
 	PreviewKey    string   `json:"previewKey,omitempty"`
 }
 type PreviewCase struct {
+	Uploads       []string     `json:"uploads,omitempty"`
+	Profile       *RunProfile  `json:"profile,omitempty"`
 	Flow          *APIFlowLink `json:"flow,omitempty"`
 	UnknownOrigin bool         `json:"unknownOrigin,omitempty"`
 	Method        string       `json:"method,omitempty"`
@@ -236,18 +248,22 @@ type PreviewCase struct {
 	Issue         string       `json:"issue,omitempty"`
 }
 type RunPreview struct {
-	ModelIssue    string        `json:"modelIssue,omitempty"`
-	ModelKey      string        `json:"modelKey,omitempty"`
-	ModelChanged  bool          `json:"modelChanged,omitempty"`
-	Cases         []PreviewCase `json:"cases"`
-	Unmapped      []string      `json:"unmapped"`
-	Suite         string        `json:"suite"`
-	Environment   string        `json:"environment"`
-	Browser       string        `json:"browser"`
-	Workers       int           `json:"workers"`
-	Model         string        `json:"model"`
-	PreviousModel string        `json:"previousModel"`
-	PreviewKey    string        `json:"previewKey"`
+	Budget            *TokenBudget  `json:"budget,omitempty"`
+	BudgetUnavailable bool          `json:"budgetUnavailable,omitempty"`
+	MockCount         int           `json:"mockCount,omitempty"`
+	Visual            bool          `json:"visual,omitempty"`
+	ModelIssue        string        `json:"modelIssue,omitempty"`
+	ModelKey          string        `json:"modelKey,omitempty"`
+	ModelChanged      bool          `json:"modelChanged,omitempty"`
+	Cases             []PreviewCase `json:"cases"`
+	Unmapped          []string      `json:"unmapped"`
+	Suite             string        `json:"suite"`
+	Environment       string        `json:"environment"`
+	Browser           string        `json:"browser"`
+	Workers           int           `json:"workers"`
+	Model             string        `json:"model"`
+	PreviousModel     string        `json:"previousModel"`
+	PreviewKey        string        `json:"previewKey"`
 }
 
 func (w *Workbench) requestOptions(in LaunchRequest) (launchOptions, error) {
@@ -279,7 +295,16 @@ func (w *Workbench) preview(in LaunchRequest) (RunPreview, error) {
 	if err != nil {
 		return RunPreview{}, err
 	}
-	p, err := w.prepareLaunch(w.Library(), &opts)
+	s := w.Library()
+	p, err := w.prepareLaunch(s, &opts)
+	// Informational usage changes must not invalidate an approved schedule.
+	if err == nil && p.needsModel && s.MonthlyTokens > 0 {
+		if runs, e := w.summaries(); e == nil {
+			p.preview.Budget = monthlyUsage(runs, s.MonthlyTokens, time.Now())
+		} else {
+			p.preview.BudgetUnavailable = true
+		}
+	}
 	return p.preview, err
 }
 
@@ -305,6 +330,8 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 			return plan, err
 		}
 		p.Suite = suite.Name
+		opts.Profiles = suite.Profiles
+		opts.Checks = suite.Checks
 		if suite.Flow {
 			if opts.Source != "desktop" || len(opts.FlowRefs) != 0 || len(opts.IDs) != 0 {
 				return plan, errors.New("动线套件仅可在桌面端单独运行")
@@ -385,6 +412,28 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 	} else if !validBrowser(opts.Browser) {
 		return plan, errors.New("请使用可视化、无头或 ego lite 浏览器模式")
 	}
+	if apiOnly && links == nil {
+		for _, row := range rows {
+			if row.API == nil || len(row.API.Extracts) > 0 {
+				return plan, errors.New("请检查独立接口配置")
+			}
+			if !row.API.DataDriven {
+				if _, e := bindAPI(row, "", nil); e != nil {
+					return plan, fmt.Errorf("%s · %w", row.Name, e)
+				}
+			}
+		}
+	}
+	if err := opts.Checks.validate(opts.Browser); err != nil {
+		return plan, err
+	}
+	if opts.Checks != nil && len(opts.Checks.Mocks) > 0 && slices.ContainsFunc(rows, func(c TestCase) bool { return c.HasLogin }) {
+		return plan, errors.New("网络模拟不支持绑定网站账号的用例")
+	}
+	if opts.Checks != nil {
+		p.MockCount = len(opts.Checks.Mocks)
+		p.Visual = opts.Checks.Visual != nil
+	}
 	plan.original = slices.Clone(rows)
 	expanded, err := s.expandRows(rows, *opts)
 	if err != nil {
@@ -409,14 +458,19 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 	plan.cases = rows
 	p.Browser = opts.Browser
 	p.Workers = min(opts.Workers, len(rows), s.Agent.limit())
+	checksHash := opts.Checks.hash()
+	scoped := map[APIFlowRef]map[string]any{}
 	for i, c := range rows {
 		src := loginSite(c.URL)
-		pc := PreviewCase{Flow: links[c.ID], ID: expanded[i].ID, Name: c.Name, URL: c.URL, Mode: c.Mode, Login: c.HasLogin, Source: src, Version: expanded[i].Version, UsesAI: reqs[c.ID].model}
+		pc := PreviewCase{Profile: expanded[i].Profile, Flow: links[c.ID], ID: expanded[i].ID, Name: c.Name, URL: c.URL, Mode: c.Mode, Login: c.HasLogin, Source: src, Version: expanded[i].Version, UsesAI: reqs[c.ID].model}
 		if pc.ID != c.ID {
 			pc.BaseID = c.ID
 		}
 		if c.Mode == "yaml" && pc.BaseID == "" {
 			pc.Version = caseVersion(c)
+		}
+		if opts.Checks != nil {
+			pc.Version = digest([]string{pc.Version, checksHash})[:16]
 		}
 		target := src
 		if opts.ParentID != "" {
@@ -457,12 +511,32 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 			rows[i].URL = pc.URL
 		}
 		if c.Mode == "api" {
+			if pc.Flow != nil {
+				ref := pc.Flow.Ref
+				if scoped[ref] == nil {
+					scoped[ref] = map[string]any{}
+				}
+				if _, e := bindAPI(rows[i], "flow", scoped[ref]); e != nil {
+					return plan, fmt.Errorf("%s · %w", c.Name, e)
+				}
+				for _, x := range c.API.Extracts {
+					scoped[ref][x.Name] = flowValue{"preview", target}
+				}
+			}
 			pc.Method = c.API.Method
 			pc.Write = apiWrite(pc.Method)
 			if req, e := rows[i].prepareAPI(true); e != nil {
 				pc.Issue = e.Error()
 			} else {
 				pc.URL = req.URL.String()
+				if e := w.checkUploads(rows[i]); e != nil {
+					pc.Issue = e.Error()
+				}
+				for _, field := range c.API.Form {
+					if field.File && !field.Disabled && field.Upload != nil {
+						pc.Uploads = append(pc.Uploads, field.Upload.Name)
+					}
+				}
 			}
 		}
 		if c.Mode == "script" {

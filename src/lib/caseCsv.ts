@@ -14,6 +14,9 @@ const headers = {
   data: '测试数据',
   api: '接口配置',
   sharedSteps: '公共步骤',
+  tags: '标签',
+  owner: '负责人',
+  priority: '优先级',
 }
 const keys = Object.keys(headers) as (keyof typeof headers)[]
 

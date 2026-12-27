@@ -1,7 +1,8 @@
-import { isWindows } from '@/lib/platform'
 import { desktop, errorText, previewMessage } from '@/desktop'
+import { isWindows } from '@/lib/platform'
 import type { RuntimeState } from '@/lib/runtime'
 import { Workbench, type RuntimeComponent, type RuntimeInstall } from '@/mygo'
+import '@/styles/runtime.css'
 import {
   ArrowUpRight,
   Box,
@@ -39,12 +40,11 @@ import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Spinner } from './ui/spinner'
 import { Toggle } from './ui/toggle'
-import '@/styles/runtime.css'
 
 const groups = [
   { name: '执行组件', ids: ['node', 'npm', 'playwright', 'base', 'midscene'] },
   { name: '浏览器与录屏', ids: ['chromium', 'chromium-headless-shell', 'ffmpeg'] },
-  { name: '可选工具', ids: ['chrome', 'msedge', 'system-ffmpeg', 'ego'], optional: true },
+  { name: '可选工具', ids: ['firefox', 'webkit', 'chrome', 'msedge', 'system-ffmpeg', 'ego'], optional: true },
 ]
 const icons: Record<string, LucideIcon> = {
   node: Hexagon,
@@ -55,6 +55,8 @@ const icons: Record<string, LucideIcon> = {
   chromium: Globe,
   'chromium-headless-shell': SquareTerminal,
   ffmpeg: Video,
+  firefox: Globe,
+  webkit: Globe,
   chrome: Monitor,
   msedge: Monitor,
   'system-ffmpeg': Film,
@@ -243,7 +245,14 @@ function ComponentRow({
                 : '在 ego lite 设置中启用 CLI，确认 ego-browser 位于系统 PATH、~/.local/bin 或 Homebrew 的 bin 目录，然后重新检测。'}
             </p>
           )}
-          {id === 'system-ffmpeg' && <p>{isWindows ? '将 ffmpeg.exe 所在目录加入 Path，重启工作台后重新检测。' : '可通过 Homebrew 安装 ffmpeg，完成后重新检测。'}未安装时会保留原始 WebM 录屏。</p>}
+          {id === 'system-ffmpeg' && (
+            <p>
+              {isWindows
+                ? '将 ffmpeg.exe 所在目录加入 Path，重启工作台后重新检测。'
+                : '可通过 Homebrew 安装 ffmpeg，完成后重新检测。'}
+              未安装时会保留原始 WebM 录屏。
+            </p>
+          )}
         </div>
       )}
     </section>
@@ -387,7 +396,9 @@ export default function Runtime({ runtime, onChange }: { runtime: RuntimeState; 
                 <p>
                   本地自检会加载组件并打开临时浏览器，不使用模型或网站账号。占用空间不含 npm 缓存、系统浏览器和其他浏览器版本。
                 </p>
-                {isWindows && <p>Windows 可使用已安装的 Chrome 或 Edge。Windows 10 请先运行「本地自检」，确认当前浏览器能正常启动。</p>}
+                {isWindows && (
+                  <p>Windows 可使用已安装的 Chrome 或 Edge。Windows 10 请先运行「本地自检」，确认当前浏览器能正常启动。</p>
+                )}
               </details>
             </div>
             {groups.map((group) => {

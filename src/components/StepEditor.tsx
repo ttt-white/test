@@ -1,9 +1,8 @@
 import { appName } from '@/brand'
-import { Workbench, type LatestCase, type TestCase } from '@/mygo'
 import { useAction } from '@/lib/useAction'
+import { Workbench, type LatestCase, type TestCase } from '@/mygo'
 import { Clipboard, CodeXml, FileCode, Sparkles } from 'lucide-react'
 import { lazy, memo, Suspense, useRef, useState } from 'react'
-import examples from '../../e2e/examples.json'
 import { Confirm, Segment } from './shared'
 import { Button } from './ui/button'
 import { Field, FieldLabel } from './ui/field'
@@ -29,29 +28,40 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
   const [copied, setCopied] = useState(false)
   const numbers = useRef<HTMLDivElement>(null)
   const source = latest?.scriptRun ? latest : undefined
-  const builtIn = examples.find((c) => c.id === draft.id && c.url === draft.url)
   const scriptKey = ego ? 'egoScript' : 'script'
   const body = draft[scriptKey]
-  const sample = builtIn?.[scriptKey] ?? examples[0]![scriptKey]
   const scriptModes = ego ? modes.map((item) => (item.value === 'script' ? { ...item, label: 'ego lite 脚本' } : item)) : modes
-  const hasManual = Boolean(body.trim() && body !== builtIn?.[scriptKey])
   const script = draft.mode === 'script'
   const currentDraft = useAction(() => draft)
-  async function apply(which: 'generated' | 'sample') {
+  // Load sample scripts only on demand. Switching modes must preserve a
+  // hand-written script, even if a previous recording is available.
+  async function changeScript(action: 'generated' | 'sample' | 'switch', confirmed = false) {
     setReading(true)
     try {
-      const code =
-        which === 'generated' && source ? await Workbench.generatedScript(source.scriptRun, source.scriptIndex) : sample
-      edit({ ...currentDraft(), mode: 'script', [scriptKey]: code })
+      const { default: examples } = await import('../../e2e/examples.json')
+      const current = currentDraft()
+      if (current.id !== draft.id || current.url !== draft.url) return
+      const builtIn = examples.find((c) => c.id === current.id && c.url === current.url)
+      const value = current[scriptKey]
+      const manual = !!value.trim() && value !== builtIn?.[scriptKey]
+      if (action !== 'switch' && manual && !confirmed) {
+        setConfirm(action)
+        return
+      }
+      let code = value
+      if (source && (action === 'generated' || (action === 'switch' && !ego && !manual))) {
+        code = await Workbench.generatedScript(source.scriptRun, source.scriptIndex)
+      } else if (action === 'sample' || (action === 'switch' && builtIn && !value)) {
+        code = builtIn?.[scriptKey] ?? examples[0]![scriptKey]
+      }
+      const latest = currentDraft()
+      if (latest.id === current.id && latest.url === current.url && latest[scriptKey] === value)
+        edit({ ...latest, mode: 'script', [scriptKey]: code })
     } catch (e) {
       onError(e)
     } finally {
       setReading(false)
     }
-  }
-  function replace(which: 'generated' | 'sample') {
-    if (hasManual) setConfirm(which)
-    else void apply(which)
   }
   function mode(next: string) {
     if (next === 'yaml') {
@@ -68,8 +78,7 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
       }
       return
     }
-    if (!ego && next === 'script' && source && !hasManual) void apply('generated')
-    else if (next === 'script' && builtIn && !body) void apply('sample')
+    if (next === 'script' && (!body || (!ego && source))) void changeScript('switch')
     else edit({ ...draft, mode: next })
   }
   return (
@@ -79,13 +88,13 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
         <div className="code-actions">
           {reading && <Spinner />}
           {!ego && source && (
-            <Button size="sm" variant="ghost" disabled={reading} onClick={() => replace('generated')}>
+            <Button size="sm" variant="ghost" disabled={reading} onClick={() => void changeScript('generated')}>
               <FileCode data-icon="inline-start" />
               {script ? '载入最近生成' : '使用生成脚本'}
             </Button>
           )}
           {script && (ego || !source) && (
-            <Button size="sm" variant="ghost" disabled={reading} onClick={() => replace('sample')}>
+            <Button size="sm" variant="ghost" disabled={reading} onClick={() => void changeScript('sample')}>
               填入示例
             </Button>
           )}
@@ -178,7 +187,7 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
           description="将用所选脚本替换编辑区内容。原来的中文操作和预期会保留，保存后才会写入用例。"
           action="替换脚本"
           onClose={() => setConfirm(null)}
-          onConfirm={() => void apply(confirm)}
+          onConfirm={() => void changeScript(confirm, true)}
         />
       )}
     </>

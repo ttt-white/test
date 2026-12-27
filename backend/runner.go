@@ -23,35 +23,45 @@ type Step struct {
 	Text     string `json:"text"`
 }
 type CaseResult struct {
-	SourceDetails *SourceDetails  `json:"sourceDetails,omitempty"`
-	Capture       *APIFlowCapture `json:"capture,omitempty"`
-	Flow          *APIFlowLink    `json:"flow,omitempty"`
-	API           *APIStats       `json:"api,omitempty"`
-	BaseID        string          `json:"baseID,omitempty"`
-	Origin        string          `json:"origin,omitempty"`
-	SourceOrigin  string          `json:"sourceOrigin,omitempty"`
-	FailedStep    int             `json:"failedStep,omitempty"`
-	FailureKind   string          `json:"failureKind,omitempty"`
-	Tokens        int64           `json:"tokens,omitempty"`
-	Replans       int             `json:"replans,omitempty"`
-	ProjectID     string          `json:"projectID,omitempty"`
-	Version       string          `json:"version,omitempty"`
-	HasLogin      bool            `json:"hasLogin,omitempty"`
-	UsesAI        bool            `json:"usesAI,omitempty"`
-	UsesScript    bool            `json:"usesScript,omitempty"`
-	ID            string          `json:"id"`
-	Name          string          `json:"name"`
-	EgoSpace      int             `json:"egoSpace,omitempty"`
-	Status        string          `json:"status"`
-	Started       int64           `json:"started"`
-	Duration      int64           `json:"duration"`
-	Steps         []Step          `json:"steps"`
-	Error         string          `json:"error"`
-	Screenshot    bool            `json:"screenshot"`
-	Mode          string          `json:"mode"`
-	Generated     bool            `json:"generated"`
-	Video         string          `json:"video"`
-	VideoStarted  int64           `json:"videoStarted"`
+	Visual        *VisualResult    `json:"visual,omitempty"`
+	VisualScope   string           `json:"visualScope,omitempty"`
+	Evidence      *PageEvidence    `json:"evidence,omitempty"`
+	Tags          string           `json:"tags,omitempty"`
+	Owner         string           `json:"owner,omitempty"`
+	Priority      string           `json:"priority,omitempty"`
+	HTTPMS        *int64           `json:"httpMs,omitempty"`
+	ObservedIDs   []string         `json:"observedIDs,omitempty"`
+	Profile       *RunProfile      `json:"profile,omitempty"`
+	Snapshot      *BrowserSnapshot `json:"snapshot,omitempty"`
+	SourceDetails *SourceDetails   `json:"sourceDetails,omitempty"`
+	Capture       *APIFlowCapture  `json:"capture,omitempty"`
+	Flow          *APIFlowLink     `json:"flow,omitempty"`
+	API           *APIStats        `json:"api,omitempty"`
+	BaseID        string           `json:"baseID,omitempty"`
+	Origin        string           `json:"origin,omitempty"`
+	SourceOrigin  string           `json:"sourceOrigin,omitempty"`
+	FailedStep    int              `json:"failedStep,omitempty"`
+	FailureKind   string           `json:"failureKind,omitempty"`
+	Tokens        int64            `json:"tokens,omitempty"`
+	Replans       int              `json:"replans,omitempty"`
+	ProjectID     string           `json:"projectID,omitempty"`
+	Version       string           `json:"version,omitempty"`
+	HasLogin      bool             `json:"hasLogin,omitempty"`
+	UsesAI        bool             `json:"usesAI,omitempty"`
+	UsesScript    bool             `json:"usesScript,omitempty"`
+	ID            string           `json:"id"`
+	Name          string           `json:"name"`
+	EgoSpace      int              `json:"egoSpace,omitempty"`
+	Status        string           `json:"status"`
+	Started       int64            `json:"started"`
+	Duration      int64            `json:"duration"`
+	Steps         []Step           `json:"steps"`
+	Error         string           `json:"error"`
+	Screenshot    bool             `json:"screenshot"`
+	Mode          string           `json:"mode"`
+	Generated     bool             `json:"generated"`
+	Video         string           `json:"video"`
+	VideoStarted  int64            `json:"videoStarted"`
 }
 
 func (c CaseResult) subject() string {
@@ -62,6 +72,7 @@ func (c CaseResult) subject() string {
 }
 
 type Run struct {
+	ChecksHash      string       `json:"checksHash,omitempty"`
 	HasError        bool         `json:"hasError,omitempty"`
 	ModelKey        string       `json:"modelKey,omitempty"`
 	VideoPolicy     string       `json:"videoPolicy,omitempty"`
@@ -97,6 +108,7 @@ func (r Run) snapshot() Run {
 }
 
 type task struct {
+	checks        *PageChecks
 	runtime       runtimePaths
 	changes       uint64
 	captureFlows  bool
@@ -113,17 +125,20 @@ type task struct {
 }
 
 type event struct {
-	At           int64  `json:"at"`
-	Step         int    `json:"step"`
-	FailureKind  string `json:"failureKind"`
-	Replans      int    `json:"replans"`
-	Index        int    `json:"index"`
-	EgoSpace     int    `json:"egoSpace"`
-	Type         string `json:"type"`
-	Text         string `json:"text"`
-	Status       string `json:"status"`
-	Duration     int64  `json:"duration"`
-	VideoStarted int64  `json:"videoStarted"`
+	Evidence     *PageEvidence    `json:"evidence,omitempty"`
+	Visual       *VisualResult    `json:"-"`
+	Snapshot     *BrowserSnapshot `json:"snapshot,omitempty"`
+	At           int64            `json:"at"`
+	Step         int              `json:"step"`
+	FailureKind  string           `json:"failureKind"`
+	Replans      int              `json:"replans"`
+	Index        int              `json:"index"`
+	EgoSpace     int              `json:"egoSpace"`
+	Type         string           `json:"type"`
+	Text         string           `json:"text"`
+	Status       string           `json:"status"`
+	Duration     int64            `json:"duration"`
+	VideoStarted int64            `json:"videoStarted"`
 }
 
 func (w *Workbench) Current() *Run {
@@ -186,6 +201,9 @@ func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int)
 // Only trusted local clients can supply temporary overrides. Agent requests
 // always resolve a fresh, authorized snapshot of saved cases on the server.
 type launchOptions struct {
+	Checks                                                                        *PageChecks
+	Profiles                                                                      []RunProfile
+	RetryOrder                                                                    []string
 	FlowRefs                                                                      []APIFlowRef
 	PreviousModelKey                                                              string
 	Timed                                                                         TimedSuite
@@ -268,7 +286,31 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 			}
 		}()
 		sdk := slices.ContainsFunc(plan.cases, func(c TestCase) bool { return c.Mode == "ai" || c.Mode == "yaml" })
-		paths, err = w.runnerPaths(context.Background(), !opts.Smoke || opts.Browser == "ego", sdk, opts.Browser, state.Video != "off")
+		browser := opts.Browser
+		engines := map[string]bool{}
+		for _, p := range plan.preview.Cases {
+			if p.Profile != nil {
+				engines[p.Profile.Engine] = true
+			}
+		}
+		if len(engines) > 0 && !engines["chromium"] {
+			browser = "alternate"
+		}
+		paths, err = w.runnerPaths(context.Background(), !opts.Smoke || opts.Browser == "ego", sdk, browser, state.Video != "off")
+		if err == nil && (engines["firefox"] || engines["webkit"]) {
+			available, checkErr := w.probe(context.Background(), paths, "playwright")
+			if checkErr != nil {
+				return nil, missing("Playwright")
+			}
+			for _, id := range []string{"firefox", "webkit"} {
+				if engines[id] && !available[id].Ready {
+					return nil, missing(id)
+				}
+			}
+			if state.Video != "off" && !available["ffmpeg"].Ready {
+				return nil, missing("Playwright FFmpeg")
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -327,25 +369,38 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 		return nil, errors.New("工作台正在关闭")
 	}
 	workers = min(workers, w.slots.limit)
-	r := Run{ModelKey: identity, VideoPolicy: state.Video, SuiteID: opts.SuiteID, SuiteName: plan.preview.Suite, EnvironmentID: opts.EnvironmentID, EnvironmentName: plan.preview.Environment, Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
+	r := Run{ChecksHash: opts.Checks.hash(), ModelKey: identity, VideoPolicy: state.Video, SuiteID: opts.SuiteID, SuiteName: plan.preview.Suite, EnvironmentID: opts.EnvironmentID, EnvironmentName: plan.preview.Environment, Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
 	for i, c := range cases {
 		pc := plan.preview.Cases[i]
-		r.Cases = append(r.Cases, CaseResult{Flow: pc.Flow, Origin: loginSite(c.URL), SourceOrigin: pc.Source, ID: pc.ID, BaseID: pc.BaseID, ProjectID: c.ProjectID, Version: pc.Version, HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
+		r.Cases = append(r.Cases, CaseResult{Tags: c.Tags, Owner: c.Owner, Priority: c.Priority, Profile: pc.Profile, Flow: pc.Flow, Origin: loginSite(c.URL), SourceOrigin: pc.Source, ID: pc.ID, BaseID: pc.BaseID, ProjectID: c.ProjectID, Version: pc.Version, HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
 	}
 	dir := filepath.Join(w.home, "runs", r.ID)
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
-	captureFlows := browser != "api" && !isAgent && !smoke && opts.Files == nil && opts.Mode == ""
+	if opts.Checks != nil && opts.Checks.Visual != nil {
+		scope := opts.Checks.visualScope(r.Browser, r.EnvironmentID)
+		for i := range r.Cases {
+			r.Cases[i].VisualScope = scope
+		}
+	}
+	captureFlows := (opts.Checks == nil || len(opts.Checks.Mocks) == 0) && browser != "api" && !isAgent && !smoke && opts.Files == nil && opts.Mode == ""
 	if err = writeJSON(filepath.Join(dir, "progress.json"), r); err == nil && browser != "api" {
-		err = writeJSON(filepath.Join(dir, "input.json"), state.browserInputs(cases, captureFlows))
+		inputs := state.browserInputs(cases, captureFlows)
+		for i := range inputs {
+			inputs[i].Profile = r.Cases[i].Profile
+		}
+		err = writeJSON(filepath.Join(dir, "input.json"), inputs)
+		if err == nil && opts.Checks != nil {
+			err = writeJSON(filepath.Join(dir, "checks.json"), opts.Checks)
+		}
 	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &task{runtime: paths, captureFlows: captureFlows, run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
+	t := &task{checks: opts.Checks, runtime: paths, captureFlows: captureFlows, run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
 	limit, ok := os.LookupEnv(planningKey)
 	if opts.CLIEnv != nil {
 		limit, ok = opts.CLIEnv[planningKey]
@@ -443,6 +498,7 @@ func (w *Workbench) collectBrowserResults(ctx context.Context, t *task, state Wo
 }
 
 func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, model connection, logLine func(string)) (err error) {
+	defer os.Remove(filepath.Join(t.dir, "checks.json"))
 	defer os.Remove(filepath.Join(t.dir, "input.json"))
 	path, closeGate, err := w.gate(ctx, t)
 	if err != nil {
@@ -450,6 +506,16 @@ func (w *Workbench) runBatch(ctx context.Context, t *task, cases []TestCase, mod
 	}
 	defer closeGate()
 	extraEnv := []string{"WB_VIDEO=" + t.run.VideoPolicy}
+	if slices.ContainsFunc(t.run.Cases, func(c CaseResult) bool { return c.Profile != nil && c.Profile.Engine == "firefox" }) {
+		env, clean, e := isolatedFirefox()
+		if e != nil {
+			return e
+		}
+		defer clean()
+		if env != "" {
+			extraEnv = append(extraEnv, env)
+		}
+	}
 	if t.captureFlows {
 		extraEnv = append(extraEnv, "WB_API_FLOW=1")
 	}
@@ -544,9 +610,21 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 		}
 		e.Text = logins.redact(e.Index, e.Text)
 		w.runMu.Lock()
+		if e.Type == "end" && e.Status == "passed" && t.checks != nil && t.checks.Visual != nil && e.Index >= 0 && e.Index < len(t.run.Cases) {
+			current := t.run.Cases[e.Index]
+			current.Snapshot = e.Snapshot
+			w.runMu.Unlock()
+			e.Visual = w.compareVisual(t.dir, e.Index, current, *t.checks.Visual)
+			w.runMu.Lock()
+			if e.Visual.State != "passed" {
+				e.Status = "failed"
+				e.Text = e.Visual.Message
+				e.FailureKind = "视觉回归"
+			}
+		}
 		msg := t.apply(e)
 		if e.Type == "end" || e.Type == "error" {
-			t.checkpoint()
+			t.checkpoint(e.Index)
 		}
 		if e.Type == "end" {
 			w.release(t, e.Index)
@@ -607,6 +685,9 @@ func (t *task) apply(e event) string {
 		}
 		return ""
 	case "end":
+		r.Snapshot = e.Snapshot
+		r.Evidence = e.Evidence
+		r.Visual = e.Visual
 		r.Duration = e.Duration
 		r.VideoStarted = e.VideoStarted
 		r.Status = e.Status
@@ -688,7 +769,7 @@ func (w *Workbench) finish(t *task, err error, canceled bool) bool {
 		return false
 	} else {
 		w.indexRun(*r)
-		_ = os.Remove(filepath.Join(t.dir, "progress.json"))
+		clearProgress(t.dir)
 	}
 	return true
 }
