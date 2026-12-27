@@ -1,0 +1,50 @@
+.project-dialog[data-slot='dialog-content'] {
+  max-width: min(504px, calc(100vw - 2rem));
+  grid-template-columns: minmax(0, 1fr);
+}
+.source-settings[data-slot='field-set'] {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+}
+.source-settings legend,
+.source-directory-info,
+.source-directory-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.source-settings legend svg,
+.source-directory-info svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.source-directory {
+  padding: 9px 10px;
+  background: var(--code);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-directory-info,
+.source-directory-path {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-top: 5px;
+  line-height: 1.45;
+}
+.source-directory-info svg {
+  color: var(--primary);
+}
+.source-directory-info[data-invalid='true'],
+.source-directory-info[data-invalid='true'] svg {
+  color: var(--destructive);
+}
+.source-settings .console-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

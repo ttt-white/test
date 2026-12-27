@@ -1,0 +1,36 @@
+.rail .search-launch {
+  justify-content: flex-start;
+  color: var(--shade);
+  background: var(--code);
+  padding-inline: 9px;
+  gap: 6px;
+  font-size: 13px;
+  margin: 0 2px 4px;
+  border-radius: 7px;
+}
+.rail .search-launch:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.rail .search-launch kbd {
+  margin-left: auto;
+  font: 11px system-ui;
+  color: var(--muted-foreground);
+}
+.rail .nav-link,
+.rail .self-check,
+.rail .help-btn,
+.rail .search-launch {
+  transition-property: background-color, color, border-color;
+}
+.list-foot .worker-cap {
+  color: var(--warn);
+  display: block;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: normal;
+}
+.list-panel:has(.worker-cap) .list-foot {
+  height: auto;
+  padding-block: 6px;
+}

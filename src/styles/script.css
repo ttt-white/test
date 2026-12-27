@@ -1,0 +1,63 @@
+.code-block {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.code-block p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.code-block code {
+  color: var(--ink);
+}
+.script-editor {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--code);
+}
+.script-editor:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 18%, transparent);
+  border-color: var(--ring);
+}
+.script-editor .cm-editor {
+  height: clamp(210px, 32vh, 500px);
+  font-size: 13px;
+}
+.script-editor .cm-editor.cm-focused {
+  outline: none;
+}
+.script-editor .cm-scroller {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  line-height: 1.65;
+}
+.script-editor .cm-content {
+  padding: 6px 2px;
+  caret-color: var(--foreground);
+}
+.script-editor .cm-gutters {
+  background: var(--muted);
+  color: var(--subtle);
+  border-right: 1px solid var(--line);
+}
+.script-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 30px;
+  padding-right: 7px;
+}
+.script-editor .cm-activeLine {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.script-editor .cm-cursor {
+  border-left-color: var(--foreground);
+}
+.script-editor .cm-editor.cm-focused .cm-selectionBackground,
+.script-editor .cm-selectionBackground {
+  background: color-mix(in srgb, var(--ink) 17%, var(--card));
+}
+.script-editor .cm-placeholder {
+  color: var(--muted-foreground);
+}

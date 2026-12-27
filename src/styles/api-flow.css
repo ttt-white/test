@@ -1,0 +1,235 @@
+/* Keep the case list and sequence independently scannable at desktop widths. */
+.flow-sources {
+  padding: 0 6px 8px;
+}
+.flow-source,
+.flow-step,
+.flow-source button > span,
+.flow-meta,
+.flow-method,
+.flow-origin,
+.flow-controls,
+.flow-toolbar,
+.flow-edit-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.flow-source {
+  padding: 0 9px;
+  border-radius: 7px;
+  margin-block: 2px;
+}
+.flow-source:hover,
+.flow-step:has(.flow-edit:hover) {
+  background: var(--muted);
+}
+.flow-source[data-current='true'] {
+  background: var(--soft);
+  color: var(--ink);
+}
+.flow-source button {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 10px 1px;
+}
+.flow-source strong,
+.flow-source small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.flow-source strong {
+  font-size: 13px;
+  font-weight: 560;
+}
+.flow-source button > span {
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--muted-foreground);
+}
+.flow-source small:last-child {
+  flex-shrink: 0;
+}
+.flow-source[data-current='true'] small:last-child {
+  color: var(--ink);
+}
+.flow-detail .panel-heading {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 6px;
+}
+.flow-detail h2 {
+  flex: 1 1 175px;
+}
+.flow-detail .action-group {
+  flex-wrap: wrap;
+}
+.flow-content {
+  display: grid;
+  padding: 12px 14px 15px;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.flow-controls,
+.flow-origin,
+.flow-toolbar {
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--shade);
+}
+.flow-origin svg,
+.flow-edit-label svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.flow-origin > span:first-of-type {
+  font-family: ui-monospace, Menlo, monospace;
+}
+.flow-controls .picker[data-slot] {
+  height: 30px;
+  max-width: 100%;
+  width: auto;
+}
+.flow-toolbar {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.flow-toolbar strong {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
+.flow-toolbar strong span {
+  color: var(--muted-foreground);
+  font-weight: 450;
+  font-size: 12px;
+  margin-left: 5px;
+}
+.flow-toolbar button {
+  margin-left: auto;
+}
+.flow-empty {
+  min-height: 270px;
+}
+.flow-steps {
+  display: grid;
+  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.flow-step {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 6px 0 10px;
+  gap: 11px;
+}
+.flow-index {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.flow-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 21px;
+  top: calc(50% + 14px);
+  height: calc(100% - 23px);
+  width: 1px;
+  background: var(--border);
+}
+.flow-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 6px;
+  text-align: left;
+  align-items: center;
+  border-radius: 6px;
+}
+.flow-method code {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.flow-method b {
+  min-width: 51px;
+}
+.flow-meta {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  grid-column: 1;
+  font-variant-numeric: tabular-nums;
+}
+.flow-edit-label {
+  font-size: 12px;
+  color: var(--ink);
+  grid-column: 2;
+  grid-row: 1/3;
+  gap: 3px;
+}
+.flow-step[data-disabled='true'] .flow-method,
+.flow-step[data-disabled='true'] .flow-index {
+  opacity: 0.55;
+}
+.flow-dialog .api-editor {
+  container: editor / inline-size;
+  flex: none;
+}
+.flow-dialog .api-request-line input[readonly] {
+  background: var(--code);
+  color: var(--shade);
+}
+@container editor (max-width:520px) {
+  .flow-content {
+    padding: 10px;
+  }
+  .flow-step {
+    gap: 7px;
+    padding-inline: 6px 0;
+  }
+  .flow-step:not(:last-child)::after {
+    left: 17px;
+  }
+  .flow-method b {
+    min-width: auto;
+  }
+  .flow-meta {
+    grid-column: 1/3;
+    gap: 2px 8px;
+    font-size: 11px;
+  }
+  .flow-edit-label {
+    grid-row: 1;
+  }
+  .flow-edit {
+    column-gap: 6px;
+  }
+}
+.flow-action {
+  max-width: min(260px, 100%);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-source-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

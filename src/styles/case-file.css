@@ -1,0 +1,60 @@
+.preset-dialog.case-file-dialog[data-slot='dialog-content'] {
+  width: min(540px, calc(100vw - 24px));
+  gap: 14px;
+}
+.case-file-dialog .picker {
+  width: 100%;
+}
+.case-export-fields[data-slot='field-group'] {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 12px;
+}
+.case-export-fields [data-slot='field'] {
+  width: auto;
+  min-width: 0;
+}
+.case-export-fields .segmented {
+  width: fit-content;
+}
+.case-file-preview {
+  flex-shrink: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--shade);
+  font-size: 13px;
+  overflow: hidden;
+}
+.case-file-preview .console-heading {
+  background: var(--code);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+}
+.case-file-rows {
+  overflow-y: auto;
+  max-height: min(308px, 35dvh);
+}
+.case-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+}
+.case-file-row + .case-file-row {
+  border-top: 1px solid var(--line);
+}
+.case-file-preview label {
+  cursor: pointer;
+}
+label.case-file-row:is(:hover, :focus-within) {
+  background: var(--soft);
+}
+.case-file-row strong {
+  color: var(--foreground);
+  font-weight: 550;
+}
+.case-file-row small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}

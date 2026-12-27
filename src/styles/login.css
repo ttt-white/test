@@ -1,0 +1,58 @@
+.login-actions,
+.login-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.login-warning {
+  color: var(--warn);
+}
+.login-dialog [data-slot='dialog-title'] span {
+  margin-left: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+}
+.login-dialog [data-slot='dialog-description'],
+.login-dialog [data-slot='input'] {
+  font-size: 13px;
+}
+.login-dialog form,
+.login-dialog [data-slot='field-group'] {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+}
+.login-target {
+  padding: 7px 9px;
+  background: var(--soft);
+  color: var(--ink);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.login-target svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.login-note,
+.login-warning {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.login-note {
+  color: var(--muted-foreground);
+}
+.login-password {
+  position: relative;
+}
+.login-password input {
+  padding-right: 34px;
+}
+.login-password button {
+  position: absolute;
+  right: 1px;
+  top: 0;
+  color: var(--muted-foreground);
+}

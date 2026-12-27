@@ -1,0 +1,15 @@
+/* The four Agent views share the workbench's compact typography and colors. */
+.rail .nav-count {
+  margin-left: auto;
+  min-width: 19px;
+  padding: 0 4px;
+  line-height: 18px;
+  background: var(--soft);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.rail [aria-current] .nav-count {
+  background: var(--card);
+}

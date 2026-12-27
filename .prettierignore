@@ -1,0 +1,11 @@
+/dist/*
+/node_modules/**
+**/*.svg
+**/*.sh
+/public/*
+/src/assets/*
+/.agents/**
+/pnpm-lock.yaml
+/src/mygo.ts
+/.mygo/**
+/build/**

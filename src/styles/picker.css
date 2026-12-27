@@ -1,0 +1,13 @@
+.picker-menu[data-slot='select-content'] {
+  min-width: 228px;
+  max-width: min(380px, 87vw);
+  overflow-wrap: anywhere;
+}
+.picker-menu [data-slot='select-item'] {
+  font-size: 13px;
+  padding-block: 8px;
+}
+.picker-menu [data-slot='select-item'] > span:first-child {
+  white-space: normal;
+  word-break: break-word;
+}
