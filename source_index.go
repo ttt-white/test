@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 )
@@ -43,7 +42,7 @@ func sourceIgnored(name string) bool {
 }
 
 func allowedSource(path string) bool {
-	if len(path) > 480 || !filepath.IsLocal(path) || filepath.Clean(path) != path || strings.ContainsAny(path, "\\:") || !slices.Contains(sourceExtensions, strings.ToLower(filepath.Ext(path))) {
+	if len(path) > 480 || !validSourcePath(path) || !slices.Contains(sourceExtensions, strings.ToLower(filepath.Ext(path))) {
 		return false
 	}
 	for part := range strings.SplitSeq(path, "/") {
@@ -142,11 +141,20 @@ func sourceIndexFolder(ctx context.Context, folder SourceFolder, prev *sourceInd
 			idx.partial = true
 			return nil
 		}
-		d, e := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+		d, e := root.OpenFile(dir, sourceDirFlags, 0)
 		if e != nil {
 			return errSourceFolder
 		}
 		defer d.Close()
+		if dir != "." {
+			expected, err := sourceStat(root, dir)
+			if err != nil || !expected.IsDir() {
+				return errSourceFolder
+			}
+			if opened, err := d.Stat(); err != nil || sourceLink(opened) || !os.SameFile(expected, opened) {
+				return errSourceFolder
+			}
+		}
 		for {
 			list, readErr := d.ReadDir(128)
 			for _, ent := range list {
@@ -158,7 +166,7 @@ func sourceIndexFolder(ctx context.Context, folder SourceFolder, prev *sourceInd
 				if ent.Type()&fs.ModeSymlink != 0 || sourceIgnored(ent.Name()) {
 					continue
 				}
-				path := filepath.Join(dir, ent.Name())
+				path := filepath.ToSlash(filepath.Join(dir, ent.Name()))
 				if ent.IsDir() {
 					if visit(path, depth+1) != nil {
 						idx.partial = true

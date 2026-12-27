@@ -24,9 +24,10 @@ for (const [url, names] of [
 registerHooks({
   resolve(specifier, context, next) {
     const name = specifier === '@playwright/test' ? 'playwright/test' : specifier
+    // require() supplies a Set on Node 24.2 and an array on Node 26.
     if (
-      context.conditions.has?.('require') &&
       cjs.has(name) &&
+      Array.from(context.conditions).includes('require') &&
       (name.startsWith('playwright') || context.parentURL?.startsWith(runner))
     )
       return next(cjs.get(name), context)

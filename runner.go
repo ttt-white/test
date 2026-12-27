@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -521,42 +520,24 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 	}
 	// The reporter has its own pipe. Do not forward SDK diagnostics or arbitrary
 	// browser output to persisted history, the WebView or the CLI.
-	reader, writer, err := os.Pipe()
-	if err != nil {
+	reader, wait, err := startReporter(deadline, cmd)
+	if errors.Is(err, errReporterDisconnected) {
 		return err
 	}
-	defer reader.Close()
-	cmd.ExtraFiles = []*os.File{writer}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	// Give Playwright a chance to close its contexts and finish recordings.
-	// Interrupting the worker and browser simultaneously can tear down the
-	// transport before Chromium finishes exiting.
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	if err := cmd.Start(); err != nil {
-		writer.Close()
-		return errors.New("无法启动 Node.js，请检查本机安装与项目路径")
+	if err != nil {
+		return errors.New("无法启动测试进程，请检查 Node.js、Playwright 和项目路径")
 	}
-	writer.Close()
-	exited := make(chan struct{})
-	go func() {
-		select {
-		case <-deadline.Done():
-		case <-exited:
-			return
-		}
-		select {
-		case <-exited:
-			return
-		case <-time.After(8 * time.Second):
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-	}()
+	defer reader.Close()
 	lines := bufio.NewScanner(reader)
 	lines.Buffer(make([]byte, 4096), 1<<20)
 	for lines.Scan() {
 		var e event
 		if json.Unmarshal(lines.Bytes(), &e) != nil {
 			continue
+		}
+		if e.Type == "finish" {
+			reader.Close()
+			break
 		}
 		if model.Key != "" {
 			e.Text = strings.ReplaceAll(e.Text, model.Key, "[已隐藏]")
@@ -578,8 +559,7 @@ func (w *Workbench) execute(ctx context.Context, t *task, model connection, extr
 	if lines.Err() != nil {
 		cancel(lines.Err())
 	}
-	err = cmd.Wait()
-	close(exited)
+	err = wait()
 	if errors.Is(context.Cause(deadline), context.DeadlineExceeded) {
 		return errors.New("测试进程超时，已终止")
 	}

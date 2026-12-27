@@ -1,6 +1,8 @@
 import type { Reporter, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter'
 import { readFileSync, renameSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
+import { connect } from 'node:net'
+import { createInterface } from 'node:readline'
 import { stripVTControlCharacters } from 'node:util'
 import { explainFailure, failureKind, type Phase } from './failures'
 
@@ -27,9 +29,23 @@ function describeFailure(error?: TestError, phase: Phase = 'unknown') {
   )
 }
 
+// Windows GUI processes have no fd 3 or console signals. Keep ordinary
+// stdout/stderr isolated, and let Go acknowledge consumption of the final
+// event by closing this pipe before Playwright exits.
+const report = process.env.WB_REPORT_PIPE ? connect(process.env.WB_REPORT_PIPE) : undefined
+if (report) {
+  const control = createInterface({ input: report })
+  const stop = () => { process.emit('SIGINT', 'SIGINT') }
+  control.on('line', (line) => { if (line === 'stop') stop() })
+  control.on('error', stop)
+  report.on('error', () => report.destroy())
+}
+
 function send(type: string, test?: TestCase, extra: Record<string, unknown> = {}) {
   const index = Number(test?.title.split(' · ')[0] ?? 1) - 1
-  writeSync(3, JSON.stringify({ type, index, ...extra }) + '\n')
+  const line = JSON.stringify({ type, index, ...extra }) + '\n'
+  if (report) report.write(line)
+  else writeSync(3, line)
 }
 
 function operation(title: string) {
@@ -100,13 +116,24 @@ export default class WorkbenchReporter implements Reporter {
   // retry a case whose last action may already have reached the site.
   onBegin() {
     const owner = Number(process.env.WB_OWNER_PID)
-    if (!owner) return
+    if (!owner || report) return
     const timer = setInterval(() => {
       if (process.ppid === owner) return
       clearInterval(timer)
       process.kill(process.pid, 'SIGINT')
     }, 800)
     timer.unref()
+  }
+  async onExit() {
+    if (!report || report.destroyed) return
+    await new Promise<void>((resolve) => {
+      const timeout = setTimeout(() => report.destroy(), 5000)
+      report.once('close', () => {
+        clearTimeout(timeout)
+        resolve()
+      })
+      send('finish')
+    })
   }
   onTestBegin(test: TestCase, result: TestResult) {
     const egoSpace = process.env.WB_BROWSER === 'ego' ? result.parallelIndex + 1 : undefined
@@ -119,7 +146,9 @@ export default class WorkbenchReporter implements Reporter {
           ? 'ego lite · 空间 ' + egoSpace
           : process.env.WB_BROWSER === 'chrome'
             ? '可视化 · Chrome 稳定版 · 临时配置'
-            : '可视化 · Chromium · 临时配置',
+            : process.env.WB_BROWSER === 'msedge'
+              ? '可视化 · Microsoft Edge · 临时配置'
+              : '可视化 · Chromium · 临时配置',
       )
   }
   onStepBegin(test: TestCase, result: TestResult, step: TestStep) {

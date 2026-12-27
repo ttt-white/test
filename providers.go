@@ -93,7 +93,7 @@ func (w *Workbench) credential(p Provider, typed string) (string, error) {
 	}
 	value, err := w.store.Get(saved.account())
 	if err != nil || len(value) == 0 {
-		return "", errors.New("无法从钥匙串读取密钥，请授权访问或重新输入")
+		return "", errors.New("无法从" + credentialStore + "读取密钥，请授权访问或重新输入")
 	}
 	return string(value), nil
 }
@@ -147,7 +147,7 @@ func (w *Workbench) SaveProvider(p Provider, key string) (Provider, error) {
 	next.ensureSelection()
 	if key != "" {
 		if err = w.store.Set(p.account(), []byte(key)); err != nil {
-			return Provider{}, errors.New("密钥保存失败，请检查系统钥匙串权限与密钥长度")
+			return Provider{}, errors.New("密钥保存失败，请检查系统" + credentialStore + "权限与密钥长度")
 		}
 	}
 	if err = w.save(next); err != nil {
@@ -158,7 +158,7 @@ func (w *Workbench) SaveProvider(p Provider, key string) (Provider, error) {
 	}
 	if existing && prev.BaseURL != p.BaseURL {
 		if err := w.store.Delete(prev.account()); err != nil {
-			return p, errors.New("已保存新地址，请在钥匙串中清理旧地址的密钥")
+			return p, errors.New("已保存新地址，请在" + credentialStore + "中清理旧地址的密钥")
 		}
 	}
 	return p, nil
@@ -179,7 +179,7 @@ func (w *Workbench) DeleteProvider(id string) error {
 	}
 	if err := w.store.Delete(p.account()); err != nil {
 		_ = w.save(prev)
-		return errors.New("无法删除钥匙串中的密钥，请授权后重试")
+		return errors.New("无法删除" + credentialStore + "中的密钥，请授权后重试")
 	}
 	return nil
 }
@@ -253,7 +253,7 @@ func (w *Workbench) connect(p Provider, key string, m Model) (connection, error)
 // debug logger cannot win over the chosen model.
 func (c connection) env() []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		k, _, _ := strings.Cut(kv, "=")
+		k := envKey(kv)
 		return strings.HasPrefix(k, "MIDSCENE_") || strings.HasPrefix(k, "OPENAI_") || k == "DEBUG" || k == "PWDEBUG" || strings.HasPrefix(k, "WB_")
 	})
 	if c.Name == "" {

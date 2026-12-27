@@ -2,121 +2,360 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: clamp(12px, 2vw, 28px);
-  font-size: 13px;
+  container-type: inline-size;
   color: var(--shade);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
-.runtime-page h2 {
-  font-size: 18px;
-  font-weight: 650;
-  color: var(--foreground);
-  margin-bottom: 6px;
+.runtime-content {
+  max-width: 1216px;
+  margin-inline: auto;
+  padding: clamp(12px, 2.2cqw, 28px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 .runtime-head,
 .runtime-actions,
-.runtime-item,
-.runtime-summary span,
-.install-progress > div,
-.runtime-item span {
+.runtime-summary,
+.runtime-summary p,
+.runtime-tools,
+.runtime-tools summary,
+.runtime-items h3,
+.runtime-description h4,
+.runtime-detail:not([hidden]),
+.runtime-meter {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .runtime-head,
-.install-progress > div {
+.runtime-tools {
   justify-content: space-between;
+  gap: 12px;
 }
-.runtime-page svg {
-  width: 15px;
-  height: 15px;
+.runtime-summary {
+  flex-wrap: nowrap;
+  gap: 13px;
 }
-.runtime-summary,
-.install-progress {
-  margin: 16px 0;
-  padding: 12px 15px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--card);
-  line-height: 1.7;
-}
-.runtime-summary p,
-.runtime-detail code {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-.install-progress progress {
-  accent-color: var(--primary);
-  min-width: 0;
-  flex: 1;
-}
-.install-progress > div + div {
-  font-variant-numeric: tabular-nums;
-}
-.runtime-items {
-  background: var(--card);
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  margin-top: 12px;
-}
-.runtime-items section {
-  padding: 15px;
+.runtime-ring {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
+  place-items: center;
+  color: var(--primary);
+  flex: none;
 }
-.runtime-items section + section {
-  border-top: 1px solid var(--border);
-}
-.runtime-item h3 {
-  font-weight: 620;
-  font-size: 14px;
-  color: var(--foreground);
-}
-.runtime-items code {
-  font:
-    12px ui-monospace,
-    monospace;
-  overflow-wrap: anywhere;
-  color: var(--muted-foreground);
-}
-.runtime-item span {
-  font-size: 12px;
-  gap: 4px;
-}
-.runtime-item small {
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.runtime-ok {
+.runtime-summary[data-ready='true'] .runtime-ring {
   color: var(--pass);
 }
-.runtime-warning {
-  color: var(--warn);
+.runtime-ring svg {
+  width: 21px;
+  height: 21px;
+  grid-area: 1/1;
 }
-.runtime-items .runtime-actions {
-  grid-area: 1/2/3/3;
-  justify-content: flex-end;
+.runtime-ring > svg:first-child {
+  width: 50px;
+  height: 50px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 3.5;
+  stroke: var(--border);
 }
-.runtime-items details {
-  grid-column: 1/-1;
+.runtime-ring circle + circle {
+  stroke: currentColor;
+  stroke-linecap: round;
 }
-.runtime-items summary {
+.runtime-summary h2 {
+  color: var(--foreground);
+  font-size: 18px;
+  font-weight: 650;
+}
+.runtime-summary p {
+  font-size: 12px;
+  margin-top: 3px;
+  gap: 4px;
+  color: var(--muted-foreground);
+}
+.runtime-summary p svg,
+.runtime-tools svg {
+  width: 14px;
+  height: 14px;
+  margin-left: 8px;
+}
+.runtime-head .runtime-actions {
+  gap: 6px;
+}
+.runtime-actions [data-variant='outline'],
+.runtime-tools [data-slot='toggle'] {
+  background: var(--card);
+}
+.runtime-actions [data-variant='outline']:hover {
+  background: var(--accent);
+}
+.runtime-tools {
+  margin-bottom: -5px;
+  align-items: flex-start;
+}
+.runtime-tools [aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--soft);
+  border-color: var(--ink);
+}
+.runtime-tools details {
+  flex: 1;
+  font-size: 12px;
+}
+.runtime-tools summary {
+  list-style: none;
+  width: fit-content;
+  margin-left: auto;
+  min-height: 28px;
+  gap: 5px;
+}
+.runtime-tools summary::-webkit-details-marker {
+  display: none;
+}
+.runtime-tools summary:hover,
+.runtime-tools details[open] summary {
   color: var(--ink);
 }
-@media (max-width: 900px) {
-  .runtime-items section {
-    display: flex;
-    align-items: flex-start;
-    flex-direction: column;
+.runtime-tools details p {
+  margin-block: 4px;
+  line-height: 1.7;
+}
+.runtime-items,
+.install-progress {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+}
+.runtime-items h3 {
+  font-weight: 600;
+  color: var(--shade);
+  padding: 9px 17px;
+  background: color-mix(in srgb, var(--card) 40%, var(--muted));
+  border-radius: 11px 11px 0 0;
+}
+.runtime-items h3 span {
+  color: var(--muted-foreground);
+  font-weight: 450;
+  font-size: 12px;
+}
+.runtime-row {
+  padding: 10px 16px;
+  display: grid;
+  align-items: center;
+  gap: 8px 12px;
+  grid-template-columns: 32px minmax(0, 1fr) 88px 110px 110px 24px;
+  border-top: 1px solid var(--line);
+}
+.runtime-row:last-child {
+  border-radius: 0 0 11px 11px;
+}
+.runtime-row:hover {
+  background: var(--code);
+}
+.runtime-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--ink);
+}
+.runtime-icon svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
+}
+.runtime-items[aria-label='浏览器与录屏'] .runtime-icon {
+  background: var(--pass-bg);
+  color: var(--pass);
+}
+.runtime-items[aria-label='可选工具'] .runtime-icon {
+  background: var(--muted);
+  color: var(--shade);
+}
+.runtime-description h4 {
+  font-size: 14px;
+  font-weight: 610;
+  color: var(--foreground);
+  gap: 2px 8px;
+  line-height: 20px;
+}
+.runtime-description code {
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 450;
+  color: var(--muted-foreground);
+}
+.runtime-description p,
+.runtime-size {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+.runtime-description p {
+  margin-top: 2px;
+}
+.runtime-size {
+  text-align: right;
+}
+.runtime-state[data-slot='badge'] {
+  justify-self: center;
+  color: var(--muted-foreground);
+  height: 22px;
+  font-weight: 500;
+}
+.runtime-row[data-state='ready'] .runtime-state {
+  color: var(--pass);
+  background: var(--pass-bg);
+}
+.runtime-row:is([data-state='failed'], [data-state='incompatible']) .runtime-state {
+  color: var(--fail);
+  background: var(--fail-bg);
+}
+.runtime-row[data-state='incompatible'] p {
+  color: var(--fail);
+}
+.runtime-row[data-state='running'] .runtime-state {
+  color: var(--ink);
+  background: var(--soft);
+}
+.runtime-items:not([aria-label='可选工具']) .runtime-row:is([data-state='missing'], [data-state='update']) .runtime-state {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.runtime-row .runtime-actions {
+  justify-content: flex-end;
+  gap: 5px;
+}
+.runtime-row:not([data-state='ready']) .runtime-actions {
+  color: var(--ink);
+}
+.runtime-row .runtime-actions button {
+  min-width: 68px;
+}
+.runtime-expand {
+  color: var(--muted-foreground);
+  grid-column: -2;
+}
+.runtime-expand[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.runtime-detail {
+  grid-column: 2/-1;
+  font-size: 12px;
+  padding: 9px 11px;
+  background: var(--muted);
+  border-radius: 7px;
+}
+.runtime-detail code {
+  user-select: text;
+  overflow-wrap: anywhere;
+  flex: 1 1 230px;
+  min-width: 0;
+}
+.runtime-detail p {
+  flex-basis: 100%;
+}
+.runtime-mobile-size {
+  display: none;
+}
+.install-progress[data-slot='alert'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  padding: 12px 16px;
+  color: var(--ink);
+  font-size: 13px;
+  background: var(--soft);
+}
+.install-progress[data-state='failed'] {
+  background: var(--fail-bg);
+  color: var(--fail);
+}
+.install-progress[data-state='done'] {
+  background: var(--pass-bg);
+  color: var(--pass);
+}
+.install-progress[data-state='canceled'] {
+  background: var(--card);
+  color: var(--shade);
+}
+.install-progress [data-slot='alert-description'] {
+  color: var(--shade);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.install-progress .runtime-actions {
+  align-self: center;
+  color: var(--foreground);
+}
+.runtime-meter {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.runtime-meter progress {
+  accent-color: var(--primary);
+  min-width: 0;
+  height: 9px;
+  flex: 1;
+}
+@container (max-width: 760px) {
+  .runtime-row {
+    grid-template-columns: 32px minmax(0, 1fr) 85px 95px 24px;
     gap: 8px;
+    padding-inline: 11px;
   }
-  .runtime-items .runtime-actions {
+  .runtime-size {
+    display: none;
+  }
+  .runtime-mobile-size {
+    display: inline;
+  }
+}
+@container (max-width: 570px) {
+  .runtime-row {
+    grid-template-columns: minmax(0, 1fr) auto 24px;
+    gap: 6px;
+  }
+  .runtime-icon {
+    display: none;
+  }
+  .runtime-row .runtime-actions {
+    grid-column: 1/-1;
     justify-content: flex-start;
   }
-  .runtime-item h3 {
-    width: 100%;
+  .runtime-row .runtime-actions:empty {
+    display: none;
+  }
+  .runtime-description h4 {
+    font-size: 13px;
+  }
+  .runtime-expand {
+    grid-row: 1;
+  }
+  .runtime-detail {
+    grid-column: 1/-1;
+  }
+  .install-progress[data-slot='alert'] {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .install-progress .runtime-actions {
+    grid-column: 2;
+  }
+  .runtime-summary {
+    gap: 9px;
+  }
+  .runtime-summary h2 {
+    font-size: 16px;
+  }
+  .runtime-head .runtime-actions {
+    gap: 6px;
+  }
+  .runtime-tools details[open] {
+    flex-basis: 100%;
   }
 }

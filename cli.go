@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,13 +36,20 @@ func cliOverrides() cliEnvironment {
 	return values
 }
 
+func envKey(entry string) string {
+	key, _, _ := strings.Cut(entry, "=")
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(key)
+	}
+	return key
+}
+
 func (env cliEnvironment) apply(base []string) []string {
 	if env == nil {
 		return base
 	}
 	values := slices.DeleteFunc(base, func(entry string) bool {
-		key, _, _ := strings.Cut(entry, "=")
-		return slices.Contains(modelKeys, key)
+		return slices.Contains(modelKeys, envKey(entry))
 	})
 	for _, key := range modelKeys {
 		if v, ok := env[key]; ok {

@@ -82,7 +82,7 @@ func (w *Workbench) apiSecret(ref APISecretRef, action, value string) (bool, err
 			return false, nil
 		}
 		if e != nil {
-			return false, errors.New("无法读取本机钥匙串")
+			return false, errors.New("无法读取本机" + credentialStore)
 		}
 		return len(data) > 0, nil
 	case "save":
@@ -91,7 +91,7 @@ func (w *Workbench) apiSecret(ref APISecretRef, action, value string) (bool, err
 			return false, fmt.Errorf("请填写有效的单行密钥，最多 %d 字节", mygo.MaxSecretSize)
 		}
 		if err = w.store.Set(key, []byte(value)); err != nil {
-			return false, errors.New("无法保存接口密钥，请检查钥匙串权限")
+			return false, errors.New("无法保存接口密钥，请检查" + credentialStore + "权限")
 		}
 		return true, nil
 	case "delete":
@@ -199,7 +199,7 @@ func (w *Workbench) requestAPI(parent context.Context, c TestCase, debug bool) A
 		}
 		val, e := w.store.Get(key)
 		if e != nil || len(val) == 0 || !headerValueOK(string(val)) {
-			return fail("接口认证", "未读到当前项目和目标站点的接口密钥，请在「认证」中设置并检查钥匙串权限")
+			return fail("接口认证", "未读到当前项目和目标站点的接口密钥，请在「认证」中设置并检查"+credentialStore+"权限")
 		}
 		secret = string(val)
 		if c.API.Auth == "bearer" {

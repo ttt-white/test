@@ -1,3 +1,4 @@
+import { credentialStore } from '@/lib/platform'
 import { useRef,useState } from 'react'
 import { Box, Check,CloudDownload, Eye,EyeOff,ImagePlus,Play,Plus,Trash2,Waves,X } from 'lucide-react'
 import { Workbench,type Provider,type Model,type Check as ModelCheck,type Workspace } from '@/mygo'
@@ -135,7 +136,7 @@ export function ProviderForm({initial,refresh,switchTo,notify,select,selected,lo
   </fieldset>
   {error&&<div className="form-notice"><Message onClose={()=>setError('')}>{error}</Message></div>}
   <div className="form-foot">{busy&&<span><Spinner/>{pending}</span>}<Button variant="outline" disabled={busy} onClick={()=>switchTo('env')}>取消</Button><Button disabled={busy||!desktop} onClick={()=>void perform('保存',save)}><Check data-icon="inline-start"/>保存供应商</Button></div>
-  {remove&&<Confirm title="删除此供应商？" description="此供应商的全部模型及本机钥匙串中的密钥将被删除。" onClose={()=>setRemove(false)} onConfirm={()=>void perform('删除',deleteProvider)}/>}
+  {remove&&<Confirm title="删除此供应商？" description={`此供应商的全部模型及本机${credentialStore}中的密钥将被删除。`} onClose={()=>setRemove(false)} onConfirm={()=>void perform('删除',deleteProvider)}/>}
   <Dialog open={catalog.length>0} onOpenChange={open=>{if(!open)setCatalog([])}}><DialogContent><DialogHeader><DialogTitle>选择模型</DialogTitle><DialogDescription>共获取 {catalog.length} 个模型。添加后可调整模型类型。</DialogDescription></DialogHeader>
    <Input aria-label="搜索模型" value={filter} placeholder="搜索模型 ID" onChange={e=>setFilter(e.target.value)}/>
    <div className="catalog">{catalog.filter(id=>id.toLowerCase().includes(filter.toLowerCase())).map(id=>{const exists=models.some(m=>m.id===id);return <label key={id}><Checkbox checked={exists||picked.includes(id)} disabled={exists} onCheckedChange={on=>setPicked(prev=>on?[...prev,id]:prev.filter(v=>v!==id))}/>{id}</label>})}</div>

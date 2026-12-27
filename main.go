@@ -5,20 +5,25 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
+	"example.com/test/locales"
 	"github.com/egoist/mygo"
-	_ "github.com/egoist/mygo/locales/zh-Hans"
 )
 
 const appName = "Test"
 
-// A portable build keeps its signed runner scripts next to the app resources. A
+// A portable build keeps its runner scripts next to the app resources. A
 // source checkout remains the fallback for development and standard builds.
 func packagedRuntime(exe string) string {
-	if filepath.Base(filepath.Dir(exe)) != "MacOS" {
+	var dir string
+	if runtime.GOOS == "windows" {
+		dir = filepath.Join(filepath.Dir(exe), "runner")
+	} else if filepath.Base(filepath.Dir(exe)) == "MacOS" {
+		dir = filepath.Join(filepath.Dir(exe), "..", "Resources", "runner")
+	} else {
 		return ""
 	}
-	dir := filepath.Join(filepath.Dir(exe), "..", "Resources", "runner")
 	if fileExists(filepath.Join(dir, "runtime", "manifest.json")) && fileExists(filepath.Join(dir, "e2e", "playwright.config.ts")) {
 		return dir
 	}
@@ -111,6 +116,14 @@ func main() {
 	}
 	prepareDesktop(app)
 	mygo.App.WhenReady(func() {
+		if runtime.GOOS == "windows" && !mygo.WebViewAvailable() {
+			result, err := mygo.Dialog.Message(mygo.MessageOptions{Title: appName, Message: locales.WebviewRequired(), Detail: "安装 Evergreen 运行时后，请重新打开 Test。", Buttons: []string{"前往微软下载", "退出"}})
+			if err == nil && result.Button == 0 {
+				_ = mygo.Shell.OpenExternal("https://developer.microsoft.com/microsoft-edge/webview2/")
+			}
+			mygo.App.Quit()
+			return
+		}
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title: appName, Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
 			StateKey: "workbench", URL: "/",

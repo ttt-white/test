@@ -33,6 +33,11 @@ async function testWindow(fresh) {
   }
   find('.runtime-indicator').click()
   await waitFor(() => button('官方下载') && button('安装缺失组件')?.disabled, 'Node download entry')
+  if (/Windows NT/i.test(navigator.userAgent)) {
+    if (!find('.search-launch')?.title.includes('Ctrl K') || !find('[aria-label="Microsoft Edge"]')) throw Error('Windows components')
+    find('[aria-label="Node.js 详情"]').click()
+    await waitFor(() => find('#runtime-node')?.textContent.includes('node.exe'), 'Windows Node picker')
+  }
   if (fresh) {
     find('[aria-label="使用帮助"]').click()
     await waitFor(() => find('.guide-dialog iframe')?.contentDocument?.querySelector('#setup'), 'offline Chinese manual')

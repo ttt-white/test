@@ -1,19 +1,17 @@
 // Optional local macOS distribution. Build a second app from the signed MyGo
 // output. Never walk the project root or copy workspace, .env or user profiles.
-import assert from 'node:assert/strict'
+import { prepareRunner } from './package-runner.mjs'
 import { execFileSync } from 'node:child_process'
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   statSync,
   realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -28,7 +26,6 @@ const stage = mkdtempSync(join(realpathSync(tmpdir()), 'midscene-portable-'))
 const contents = join(stage, 'distribution')
 const app = join(contents, appName + '.app')
 const root = join(app, 'Contents', 'Resources', 'runner')
-const json = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' })
 function copy(src, dest) {
   mkdirSync(dirname(dest), { recursive: true })
@@ -40,45 +37,7 @@ function copy(src, dest) {
 }
 try {
   copy(source, app)
-  // Copy just the runner source, excluding manual or user-created test files.
-  const files =
-    'agent.ts api-flow.ts capture.mjs cases.spec.ts ego-runtime.mjs ego-video.ts ego.spec.ts ego.ts environment.mjs failures.ts families.json login.ts manual-recorder.mjs native-select.ts playwright.config.ts record.ts replay.mjs reporter.ts runtime-check.mjs runtime-loader.mjs scheduled.ts settings.ts smoke.spec.ts todo.ts verify.mjs yaml-check.mjs yaml.ts'.split(
-      ' ',
-    )
-  for (const name of files) copy(join(repo, 'e2e', name), join(root, 'e2e', name))
-  const manifest = json(join(repo, 'runtime', 'manifest.json'))
-  const project = json(join(repo, 'package.json'))
-  assert.equal(manifest.schema, 1)
-  assert.equal(project.engines.node, '>=' + manifest.node + '.0.0')
-  for (const dep of ['playwright', '@playwright/test'])
-    assert.equal(project.devDependencies[dep], manifest.playwright, dep + ' 与发布清单不一致')
-  copy(join(repo, 'runtime', 'manifest.json'), join(root, 'runtime', 'manifest.json'))
-  for (const component of ['base', 'midscene']) {
-    const source = join(repo, 'runtime', component)
-    const { dependencies } = json(join(source, 'package.json'))
-    const lock = json(join(source, 'package-lock.json'))
-    assert.equal(lock.lockfileVersion, 3)
-    assert.deepEqual(lock.packages[''].dependencies, dependencies, component + ' 的锁文件未同步')
-    if (component === 'base') assert.equal(dependencies['js-yaml'] + '-' + dependencies.dotenv, manifest.base)
-    for (const [path, entry] of Object.entries(lock.packages)) {
-      if (!path) continue
-      assert(
-        !/(?:^|\/)node_modules\/(?:@playwright\/test|playwright|playwright-core)$/.test(path),
-        '执行组件不能引入另一套 Playwright',
-      )
-      assert(
-        entry.integrity && entry.resolved?.startsWith('https://registry.npmjs.org/'),
-        '组件需要带完整性校验的 npm 锁定来源 ' + path,
-      )
-    }
-    for (const [name, version] of Object.entries(dependencies)) {
-      assert.equal(lock.packages['node_modules/' + name].version, version)
-      if (component === 'midscene') assert.equal(version, manifest.midscene)
-      if ((project.devDependencies[name] ?? project.dependencies[name]) !== version) throw Error(name + ' 版本清单与项目不一致')
-    }
-    for (const name of ['package.json', 'package-lock.json']) copy(join(source, name), join(root, 'runtime', component, name))
-  }
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'test-local-runner', private: true, type: 'module' }))
+  prepareRunner(root)
   run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', app])
   run('/usr/bin/codesign', ['--verify', '--strict', app])
   copy(join(repo, 'public', 'user-guide.html'), join(contents, guideTitle + '.html'))

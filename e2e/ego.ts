@@ -1,5 +1,6 @@
 import type { InputPrimitives, PointerPoint, Size } from '@midscene/core/device'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer, type Socket } from 'node:net'
@@ -7,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { recordEgoVideo } from './ego-video'
 import { planningLimit } from './settings'
 
-// One private Unix socket per running case. A single native CLI round keeps
+// One private IPC endpoint per running case. A single native CLI round keeps
 // the Page reference and recorder alive until the case finishes. The asset
 // paths, including the script, are passed via stdin, never command arguments.
 export async function connectEgo(slot: number, base: string) {
@@ -15,9 +16,9 @@ export async function connectEgo(slot: number, base: string) {
   const spaces: { id: number; name: string }[] = JSON.parse(process.env.WB_EGO_SPACES ?? '[]')
   const space = spaces[slot]
   if (!space) throw Error('没有为本用例分配 ego lite 测试空间，请重启工作台后重试')
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:MIDSCENE_|OPENAI_|WB_)/.test(key)))
-  const folder = mkdtempSync('/tmp/midscene-ego-')
-  const path = folder + '/page.sock'
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:MIDSCENE_|OPENAI_|WB_)/i.test(key)))
+  const folder = process.platform === 'win32' ? undefined : mkdtempSync('/tmp/midscene-ego-')
+  const path = folder ? folder + '/page.sock' : String.raw`\\.\pipe\midscene-ego-` + randomUUID()
   const server = createServer()
   const accepted = new Promise<Socket>((resolve, reject) => {
     server.once('error', reject)
@@ -25,7 +26,7 @@ export async function connectEgo(slot: number, base: string) {
   })
   server.listen(path)
   const runtime = new URL('./ego-runtime.mjs', import.meta.url).href
-  const child = spawn(cli, ['nodejs'], { env, stdio: ['pipe', 'ignore', 'ignore'] })
+  const child = spawn(cli, ['nodejs'], { env, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
   const done = new Promise<void>((resolve) => {
     child.once('error', () => resolve())
     child.once('close', () => resolve())
@@ -50,7 +51,7 @@ export async function connectEgo(slot: number, base: string) {
   } finally {
     clearTimeout(timeout)
     server.close()
-    rmSync(folder, { recursive: true, force: true })
+    if (folder) rmSync(folder, { recursive: true, force: true })
   }
   const recording = process.env.WB_VIDEO === 'off' ? null : recordEgoVideo(base + '.mp4', env)
   let id = 0

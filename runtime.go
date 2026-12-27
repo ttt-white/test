@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -11,10 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -39,11 +40,7 @@ func (w *Workbench) runtimeLease(exclusive bool) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	mode := syscall.LOCK_SH
-	if exclusive {
-		mode = syscall.LOCK_EX
-	}
-	if err = syscall.Flock(int(f.Fd()), mode|syscall.LOCK_NB); err != nil {
+	if err = lockHandle(f, exclusive, true); err != nil {
 		f.Close()
 		return nil, errRuntimeBusy
 	}
@@ -69,47 +66,45 @@ func compareVersions(left, right string) int {
 	a, b := parse(left), parse(right)
 	return slices.Compare(a[:], b[:])
 }
-func nodeCandidates() []string {
-	var paths []string
-	if bin, err := exec.LookPath("node"); err == nil {
-		paths = append(paths, bin)
-	}
-	paths = append(paths, "/opt/homebrew/bin/node", "/usr/local/bin/node", "/opt/homebrew/opt/node@24/bin/node", "/usr/local/opt/node@24/bin/node")
-	home, _ := os.UserHomeDir()
-	for _, root := range []string{os.Getenv("NVM_DIR"), filepath.Join(home, ".nvm")} {
-		if !filepath.IsAbs(root) {
-			continue
-		}
-		dir := filepath.Join(root, "versions", "node")
-		names, _ := os.ReadDir(dir)
-		slices.SortFunc(names, func(a, b os.DirEntry) int { return compareVersions(b.Name(), a.Name()) })
-		for _, name := range names {
-			if name.IsDir() {
-				paths = append(paths, filepath.Join(dir, name.Name(), "bin", "node"))
-			}
-		}
-	}
-	return append(paths, "/usr/bin/node")
-}
 func nodeBinary() string {
 	for _, bin := range nodeCandidates() {
 		if _, err := exec.LookPath(bin); err == nil {
 			return bin
 		}
 	}
-	return "node"
+	return nodeName
 }
 func toolsEnv(node string) []string {
 	env := slices.DeleteFunc(connection{}.env(), func(item string) bool {
-		key, _, _ := strings.Cut(item, "=")
+		key := envKey(item)
 		return key == "NODE_OPTIONS" || key == "NODE_PATH" || key == "PATH"
 	})
 	return append(env, "PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"), "NO_COLOR=1", "PLAYWRIGHT_SKIP_BROWSER_GC=1")
 }
-func toolOutput(ctx context.Context, dir, node, program string, args ...string) string {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+
+const nodePickerTitle = "请选择 Node.js 24+ 的 " + nodeName + " 可执行文件"
+
+func toolCommand(ctx context.Context, node, program string, args ...string) *exec.Cmd {
+	// Windows npm.cmd cannot be launched directly. Run npm's JS entry point
+	// with the selected node.exe, keeping arguments out of cmd.exe entirely.
+	if filepath.Base(program) == "npm-cli.js" {
+		args = append([]string{program}, args...)
+		program = node
+	}
 	cmd := exec.CommandContext(ctx, program, args...)
+	hideConsole(cmd)
+	return cmd
+}
+func toolOutput(ctx context.Context, dir, node, program string, args ...string) string {
+	timeout := 5 * time.Second
+	// A cold npm CLI on Windows can take longer than a simple Node version
+	// probe. Do not mistake a slow global-prefix lookup for a missing npm.
+	if runtime.GOOS == "windows" && filepath.Base(program) == "npm-cli.js" {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := toolCommand(ctx, node, program, args...)
 	cmd.Dir = dir
 	cmd.Env = toolsEnv(node)
 	cmd.WaitDelay = time.Second
@@ -127,7 +122,7 @@ func (w *Workbench) selectNode(ctx context.Context) (path, version string, manua
 		paths = []string{path}
 	}
 	for _, candidate := range paths {
-		if !filepath.IsAbs(candidate) || filepath.Base(candidate) != "node" || !executable(candidate) {
+		if !filepath.IsAbs(candidate) || !strings.EqualFold(filepath.Base(candidate), nodeName) || !executable(candidate) {
 			continue
 		}
 		v := strings.TrimPrefix(toolOutput(ctx, w.home, candidate, candidate, "--version"), "v")
@@ -157,8 +152,8 @@ func (w *Workbench) setNode(path string) error {
 		}
 		return err
 	}
-	if !filepath.IsAbs(path) || filepath.Base(path) != "node" || compareVersions(toolOutput(context.Background(), w.home, path, path, "--version"), strconv.Itoa(verified.Node)) < 0 {
-		return errors.New("请选择 Node.js 24+ 的 node 可执行文件")
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Base(path), nodeName) || compareVersions(toolOutput(context.Background(), w.home, path, path, "--version"), strconv.Itoa(verified.Node)) < 0 {
+		return errors.New(nodePickerTitle)
 	}
 	return writeAtomic(file, []byte(path))
 }
@@ -244,23 +239,37 @@ type RuntimeInfo struct {
 	Manual     bool               `json:"manual"`
 	Install    RuntimeInstall     `json:"install"`
 }
-type runtimePaths struct{ node, npm, playwright, base, sdk, loader string }
+type runtimePaths struct{ node, npm, playwright, base, sdk, loader, channel string }
 
 func (p runtimePaths) cli() string { return filepath.Join(p.playwright, "cli.js") }
+func loaderURL(path string) string {
+	path = filepath.ToSlash(path)
+	u := url.URL{Scheme: "file", Path: path}
+	if strings.HasPrefix(path, "//") {
+		host, rest, _ := strings.Cut(path[2:], "/")
+		u.Host, u.Path = host, "/"+rest
+	} else if !strings.HasPrefix(path, "/") {
+		u.Path = "/" + path
+	}
+	return u.String()
+}
 func (p runtimePaths) command(ctx context.Context, env []string, args ...string) *exec.Cmd {
 	// Match child tools to the explicitly selected Node installation, even
-	// when the app was started by Finder with only the system PATH.
+	// when the app was launched from the desktop with only the system PATH.
 	env = slices.DeleteFunc(env, func(kv string) bool {
-		k, _, _ := strings.Cut(kv, "=")
+		k := envKey(kv)
 		return k == "PATH" || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "WB_BASE_ROOT" || k == "WB_PLAYWRIGHT_ROOT" || k == "WB_SDK_ROOT"
 	})
 	env = append(env, "PATH="+filepath.Dir(p.node)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if p.loader != "" {
-		u := url.URL{Scheme: "file", Path: p.loader}
-		args = append([]string{"--import=" + u.String()}, args...)
+		args = append([]string{"--import=" + loaderURL(p.loader)}, args...)
 		env = append(env, "WB_BASE_ROOT="+p.base, "WB_PLAYWRIGHT_ROOT="+p.playwright, "WB_SDK_ROOT="+p.sdk)
 	}
+	if p.channel != "" {
+		env = append(env, "WB_BROWSER_CHANNEL="+p.channel)
+	}
 	cmd := exec.CommandContext(ctx, p.node, args...)
+	hideConsole(cmd)
 	cmd.Env = env
 	return cmd
 }
@@ -274,10 +283,7 @@ func (w *Workbench) paths(node string) runtimePaths {
 	return p
 }
 func (p *runtimePaths) locateNPM(ctx context.Context, home string) {
-	p.npm = filepath.Join(filepath.Dir(p.node), "npm")
-	if !executable(p.npm) {
-		p.npm, _ = exec.LookPath("npm")
-	}
+	p.npm = npmPath(p.node)
 	if p.loader != "" {
 		p.playwright = ""
 	}
@@ -288,21 +294,79 @@ func (p *runtimePaths) locateNPM(ctx context.Context, home string) {
 	}
 }
 
+var errNPMRoot = fmt.Errorf("%w 无法读取 npm 全局目录，请重试。若仍失败，请检查 npm root -g 和 npm 配置", errRuntime)
+
 type runtimeBrowser struct {
 	Path, Directory, Version string
 	Ready, Failed            bool
 }
 
+// Only an explicit local check launches browsers. Keep its negative results
+// across the service and the separate desktop recorder so a fast path check
+// cannot select a known broken executable. A replaced browser, a different
+// runtime, or a successful recheck invalidates the result. Never retry a test
+// after it might have interacted with the target site.
+func (w *Workbench) browserChecks(p runtimePaths, browsers map[string]runtimeBrowser, checked bool) {
+	path := filepath.Join(w.home, "browser-checks.json")
+	failed := map[string]string{}
+	if !checked {
+		data, err := os.ReadFile(path)
+		if err != nil || json.Unmarshal(data, &failed) != nil || len(failed) == 0 {
+			return
+		}
+	}
+	version := packageVersion(p.playwright)
+	for name, b := range browsers {
+		if checked && !b.Failed || !checked && (!b.Ready || failed[name] == "") {
+			continue
+		}
+		info, err := os.Stat(b.Path)
+		if err != nil {
+			continue
+		}
+		id := digest([]any{p.node, p.playwright, version, b.Path, info.Size(), info.ModTime().UnixNano()})
+		if checked {
+			failed[name] = id
+		} else if failed[name] == id {
+			b.Ready, b.Failed = false, true
+			browsers[name] = b
+		}
+	}
+	if checked {
+		if len(failed) == 0 {
+			_ = os.Remove(path)
+		} else {
+			_ = writeJSON(path, failed)
+		}
+	}
+}
+
 func (w *Workbench) probe(ctx context.Context, p runtimePaths, feature string) (map[string]runtimeBrowser, error) {
-	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
 	cmd := p.command(ctx, toolsEnv(p.node), filepath.Join(w.root, "e2e", "runtime-check.mjs"), feature)
 	cmd.Dir = w.home
 	cmd.WaitDelay = time.Second
-	data, err := cmd.Output()
+	var data []byte
+	var err error
+	if feature == "check" {
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		wait, e := startManaged(ctx, cmd, false)
+		if e != nil {
+			return nil, e
+		}
+		err = wait()
+		data = out.Bytes()
+	} else {
+		data, err = cmd.Output()
+	}
 	var browsers map[string]runtimeBrowser
 	if err == nil && (feature == "playwright" || feature == "check") {
 		err = json.Unmarshal(data, &browsers)
+		if err == nil && runtime.GOOS == "windows" {
+			w.browserChecks(p, browsers, feature == "check")
+		}
 	}
 	return browsers, err
 }
@@ -315,26 +379,38 @@ func (w *Workbench) runnerPaths(ctx context.Context, base, sdk bool, browser str
 	if compareVersions(v, strconv.Itoa(verified.Node)) < 0 {
 		return p, missing("Node.js 24+ 和 npm")
 	}
-	if !w.external() {
-		// The selected Node binary also drives development builds. Package
-		// resolution still uses the project's local pnpm installation.
+	if p.loader != "" {
+		if !base {
+			p.base = ""
+		} else if !componentMatches(p.base, "base") {
+			return p, missing("YAML 基础组件")
+		}
+		if !sdk {
+			p.sdk = ""
+		} else if !componentMatches(p.sdk, "midscene") {
+			return p, missing("Midscene " + verified.Midscene)
+		}
+		if browser == "" {
+			return p, nil
+		}
+		p.locateNPM(ctx, w.home)
+		if p.npm != "" && p.playwright == "" {
+			return p, errNPMRoot
+		}
+	} else if browser == "" || browser == "ego" {
+		return p, nil
+	} else if runtime.GOOS != "windows" {
+		// On macOS the development checkout prefers stable Chrome for headed
+		// tests. Windows uses the same browser selection in both builds.
+		if browser != "headless" && executable(systemBrowserPath("chrome")) {
+			p.channel = "chrome"
+		}
 		return p, nil
 	}
-	if !base {
-		p.base = ""
-	} else if !componentMatches(p.base, "base") {
-		return p, missing("YAML 基础组件")
-	}
-	if !sdk {
-		p.sdk = ""
-	} else if !componentMatches(p.sdk, "midscene") {
-		return p, missing("Midscene " + verified.Midscene)
-	}
-	if browser == "" {
-		return p, nil
-	}
-	p.locateNPM(ctx, w.home)
 	if p.playwright == "" || !fileExists(p.cli()) || compareVersions(packageVersion(p.playwright), verified.Playwright) < 0 {
+		if p.loader == "" {
+			return p, missing("项目 Playwright，请运行 pnpm install --frozen-lockfile")
+		}
 		return p, missing("全局 Playwright " + verified.Playwright)
 	}
 	check := p
@@ -342,6 +418,9 @@ func (w *Workbench) runnerPaths(ctx context.Context, base, sdk bool, browser str
 	check.sdk = ""
 	browsers, err := w.probe(ctx, check, "playwright")
 	if err != nil {
+		if p.loader == "" {
+			return p, missing("项目 Playwright，请运行 pnpm install --frozen-lockfile")
+		}
 		return p, missing("兼容的全局 Playwright（不自动降级）")
 	}
 	if browser == "ego" {
@@ -349,9 +428,27 @@ func (w *Workbench) runnerPaths(ctx context.Context, base, sdk bool, browser str
 	}
 	if browser == "headless" {
 		if !browsers["chromium-headless-shell"].Ready {
-			return p, missing("Chromium Headless Shell")
+			if runtime.GOOS != "windows" {
+				return p, missing("Chromium Headless Shell")
+			}
+			for _, name := range []string{"chromium", "chrome", "msedge"} {
+				if browsers[name].Ready {
+					p.channel = name
+					break
+				}
+			}
+			if p.channel == "" {
+				return p, missing("Chromium Headless Shell 或本机 Chrome / Edge")
+			}
 		}
-	} else if !browsers["chrome"].Ready && !browsers["chromium"].Ready {
+	} else if browsers["chrome"].Ready {
+		p.channel = "chrome"
+	} else if browsers["msedge"].Ready {
+		p.channel = "msedge"
+	} else if !browsers["chromium"].Ready {
+		if runtime.GOOS == "windows" {
+			return p, missing("Chromium 或本机 Chrome / Edge")
+		}
 		return p, missing("Chromium 或本机 Chrome")
 	}
 	if video && !browsers["ffmpeg"].Ready {
@@ -376,7 +473,11 @@ func (w *Workbench) runtimeInfo(ctx context.Context, check bool) RuntimeInfo {
 		return "missing"
 	}
 	nodeOK := compareVersions(version, strconv.Itoa(verified.Node)) >= 0
-	add("node", "Node.js", node, version, state(nodeOK), "需要 24 或以上版本，安装后重新检测", false, sizeOf(node))
+	nodeMessage := "脚本运行环境 · 需要 Node.js 24 或更高版本"
+	if !nodeOK {
+		nodeMessage = "请选择或安装 Node.js 24 及以上版本，然后重新检测"
+	}
+	add("node", "Node.js", node, version, state(nodeOK), nodeMessage, false, sizeOf(node))
 	npmVersion := ""
 	if nodeOK {
 		p.locateNPM(ctx, w.home)
@@ -384,12 +485,19 @@ func (w *Workbench) runtimeInfo(ctx context.Context, check bool) RuntimeInfo {
 			npmVersion = toolOutput(ctx, w.home, node, p.npm, "--version")
 		}
 	}
-	add("npm", "npm", p.npm, npmVersion, state(npmVersion != ""), "随 Node.js 安装，用于管理执行依赖", false, 0)
+	npmState, npmMessage := state(npmVersion != ""), "随 Node.js 安装，用于管理执行依赖"
+	if p.npm != "" && npmVersion == "" {
+		npmState, npmMessage = "incompatible", "未能读取 npm 版本，请重新检测或检查 Node.js 安装"
+	}
+	add("npm", "npm", p.npm, npmVersion, npmState, npmMessage, false, 0)
 	pwVersion := packageVersion(p.playwright)
 	pwState := "missing"
 	pwMessage := "npm 全局安装 · 验证版本 " + verified.Playwright
 	if !external {
 		pwMessage = "开发环境 · 使用项目 pnpm 依赖"
+	} else if p.npm != "" && p.playwright == "" {
+		pwState = "unknown"
+		pwMessage = "无法读取 npm 全局目录，请重新检测或检查 npm root -g"
 	}
 	var browsers map[string]runtimeBrowser
 	if pwVersion != "" && nodeOK {
@@ -414,7 +522,10 @@ func (w *Workbench) runtimeInfo(ctx context.Context, check bool) RuntimeInfo {
 				}
 			} else {
 				pwState = "incompatible"
-				pwMessage = "自检失败，请检查全局安装。不会自动降级"
+				pwMessage = "Node.js 加载 Playwright 失败，请检查组件版本和所选 Node.js"
+				if compareVersions(pwVersion, verified.Playwright) > 0 {
+					pwMessage = errNewerPlaywright.Error()
+				}
 			}
 		}
 	}
@@ -457,21 +568,26 @@ func (w *Workbench) runtimeInfo(ctx context.Context, check bool) RuntimeInfo {
 		{"chromium-headless-shell", "Chromium Headless Shell", "仅无头执行需要"},
 		{"ffmpeg", "Playwright FFmpeg", "仅 Playwright 录屏需要"},
 		{"chrome", "Google Chrome", "优先用于可视化执行和录制，使用临时配置"},
+		{"msedge", "Microsoft Edge", "未安装 Chrome 时用于可视化执行和录制，使用临时配置"},
 	} {
+		if row.id == "msedge" && runtime.GOOS != "windows" {
+			continue
+		}
+		system := row.id == "chrome" || row.id == "msedge"
 		b := browsers[row.id]
-		if row.id == "chrome" && b.Path == "" {
-			b.Path = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-			b.Ready = executable(b.Path)
+		if system && b.Path == "" && pwState != "ready" {
+			b.Path = systemBrowserPath(row.id)
+			b.Ready = b.Path != "" && executable(b.Path)
 		}
 		status := state(b.Ready)
 		if b.Failed {
 			status = "incompatible"
-			row.message = "启动验证失败，请检查本机浏览器和系统权限"
-		} else if pwState != "ready" && row.id != "chrome" {
+			row.message = "启动失败，请检查浏览器与系统权限后重新运行「本地自检」"
+		} else if pwState != "ready" && !system {
 			status = "unknown"
-			row.message = "先检测到兼容的 Playwright 才能确定缓存版本"
+			row.message = "Playwright 就绪后自动检测"
 		}
-		add(row.id, row.name, b.Path, b.Version, status, row.message, row.id != "chrome" && pwState == "ready", sizeOf(b.Directory))
+		add(row.id, row.name, b.Path, b.Version, status, row.message, !system && pwState == "ready", sizeOf(b.Directory))
 	}
 	ffmpeg, ego := ffmpegBinary(), egoBinary()
 	add("system-ffmpeg", "系统 FFmpeg", ffmpeg, "", state(ffmpeg != ""), "可选 · MP4 转码与 ego lite 录屏", false, sizeOf(ffmpeg))

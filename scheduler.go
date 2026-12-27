@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,14 +86,8 @@ func (w *Workbench) enqueue(t *task, q *ticket) bool {
 // A separate, private per-batch endpoint means workers cannot take slots on
 // behalf of another batch. The reporter remains the sole source of completion.
 func (w *Workbench) gate(ctx context.Context, t *task) (string, func(), error) {
-	dir, err := os.MkdirTemp("/tmp", "midscene-slots-")
+	l, err := listenLocal("slots", "gate")
 	if err != nil {
-		return "", nil, err
-	}
-	path := filepath.Join(dir, "gate.sock")
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		os.RemoveAll(dir)
 		return "", nil, errors.New("无法创建并行调度通道")
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -127,11 +120,10 @@ func (w *Workbench) gate(ctx context.Context, t *task) (string, func(), error) {
 			})
 		}
 	})
-	return path, func() {
+	return l.Addr().String(), func() {
 		cancel()
 		l.Close()
 		workers.Wait()
-		os.RemoveAll(dir)
 		w.runMu.Lock()
 		t.queue = nil
 		w.boardVersion++

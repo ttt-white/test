@@ -1,3 +1,4 @@
+import { shortcutKey, credentialStore } from '@/lib/platform'
 import { deleteCase, errorText } from '@/desktop'
 import { newAPI } from '@/lib/api'
 import { workerLimit } from '@/lib/concurrency'
@@ -351,7 +352,7 @@ export function Cases({
   function deletionNotice() {
     if (!draft?.id) return '尚未保存的内容将被丢弃。'
     const names = suites.filter((suite) => suite.caseIDs.includes(draft.id)).map((suite) => suite.name)
-    const effects = draft.hasLogin ? '同时移除钥匙串中的网站账号和密码。' : ''
+    const effects = draft.hasLogin ? `同时移除${credentialStore}中的网站账号和密码。` : ''
     const history = effects + '已有的运行记录仍会保留。'
     if (!names.length) return history
     const list = names
@@ -504,7 +505,7 @@ export function Cases({
               setFoldedMatches([])
             }}
           />
-          {!query && <kbd>⌘ F</kbd>}
+          {!query && <kbd>{shortcutKey} F</kbd>}
         </div>
         {!apiOnly && (
           <div className="tree-filters">
@@ -678,7 +679,7 @@ export function Cases({
                   size="sm"
                   disabled={saving || busy}
                   onClick={() => void persist(draft)}
-                  title="保存用例 ⌘ S"
+                  title={`保存用例 ${shortcutKey} S`}
                 >
                   <Save data-icon="inline-start" />
                   保存

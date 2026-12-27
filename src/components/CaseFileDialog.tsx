@@ -1,3 +1,4 @@
+import { credentialStore } from '@/lib/platform'
 import '@/styles/case-file.css'
 import '@/styles/regression.css'
 import '@/styles/agent.css'
@@ -268,7 +269,7 @@ export default function CaseFileDialog({
               ? '选择 UTF-8 编码的 JSON 或 CSV 文件，最大 32 MB。' +
                 (apiOnly ? '导入会创建副本，保留现有用例。' : '仅导入端到端用例，保留现有用例。')
               : apiOnly
-                ? '导出当前列表中已保存的接口用例、项目层级、请求配置和断言。不会导出钥匙串密钥。'
+                ? `导出当前列表中已保存的接口用例、项目层级、请求配置和断言。不会导出${credentialStore}中的密钥。`
                 : '导出当前列表中已保存的网页用例、项目层级、测试数据和引用的公共步骤。不会导出网站账号绑定。'}
           </DialogDescription>
         </DialogHeader>

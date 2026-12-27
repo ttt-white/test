@@ -15,6 +15,8 @@
     "build": "node scripts/mygo.mjs build",
     "build:portable": "pnpm build && node scripts/package-desktop.mjs",
     "verify:portable": "node scripts/verify-portable.mjs",
+    "build:windows": "node scripts/mygo.mjs build -platform windows/amd64",
+    "verify:windows": "go test -tags=workbench_native_test,mygo_noinspector -count=1 -timeout=20m -v -run TestWindows . -args -windows-ui -windows-app=build/windows-amd64/Test.exe",
     "build:desktop": "node scripts/mygo.mjs build",
     "build:web": "pnpm typecheck && vite build && node scripts/check-web-budget.mjs",
     "check:workspace": "node scripts/check-e2e-workspace.mjs",

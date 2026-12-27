@@ -10,7 +10,9 @@ import (
 	"net/rpc"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -63,6 +65,29 @@ func TestRuntimePolicy(t *testing.T) {
 		}
 	}
 }
+func copyNodeFixture(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(nodeBinary())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, nodeName), data, 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+func writeNPMFixture(t *testing.T, dir, script string) {
+	t.Helper()
+	npm := filepath.Join(dir, "node_modules", "npm", "bin", "npm-cli.js")
+	if err := os.MkdirAll(filepath.Dir(npm), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(npm, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
 func TestInstallCancelRetryAndRollback(t *testing.T) {
 	w := newTestApp(t)
 	path := filepath.Join(t.TempDir(), "runner")
@@ -71,16 +96,21 @@ func TestInstallCancelRetryAndRollback(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"manifest.json", "base/package.json", "base/package-lock.json"} {
+	if err := os.MkdirAll(filepath.Join(path, "runtime", "midscene"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"manifest.json", "base/package.json", "base/package-lock.json", "midscene/package.json", "midscene/package-lock.json"} {
 		if err := os.WriteFile(filepath.Join(path, "runtime", name), []byte("{}"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	bin := t.TempDir()
-	if err := os.Symlink(nodeBinary(), filepath.Join(bin, "node")); err != nil {
+	if runtime.GOOS == "windows" {
+		copyNodeFixture(t, bin)
+	} else if err := os.Symlink(nodeBinary(), filepath.Join(bin, "node")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	active := filepath.Join(w.runtimeDir("base"), "install-previous")
 	os.MkdirAll(active, 0700)
 	writeAtomic(filepath.Join(w.runtimeDir("base"), "active"), []byte("install-previous"))
@@ -89,7 +119,13 @@ func TestInstallCancelRetryAndRollback(t *testing.T) {
 		if action == "cancel" {
 			code = "sleep 60"
 		}
-		if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nif [ \"$1\" = root ]; then echo /tmp/global; exit 0; fi\n"+code+"\n"), 0700); err != nil {
+		if runtime.GOOS == "windows" {
+			body := `console.error(` + fmt.Sprintf("%q", action) + `);process.exit(1)`
+			if action == "cancel" {
+				body = `setTimeout(()=>{},60000)`
+			}
+			writeNPMFixture(t, bin, `if(process.argv[2]==='root'){console.log(process.cwd());process.exit(0)};`+body)
+		} else if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nif [ \"$1\" = root ]; then echo /tmp/global; exit 0; fi\n"+code+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		job, err := w.installRuntime("base")
@@ -121,11 +157,29 @@ func TestInstallCancelRetryAndRollback(t *testing.T) {
 		if err != nil || action == "cancel" && job.Status != "canceled" || action != "cancel" && job.Status != "failed" {
 			t.Fatal(job, err)
 		}
+		if job.Current != "base" || job.Status == "failed" && !strings.Contains(job.Stage, "YAML 基础组件") {
+			t.Fatal("lost component on failure", job)
+		}
 		if w.activeDir("base") != active {
 			t.Fatal("failed install changed active version")
 		}
 		if all, _ := os.ReadDir(w.runtimeDir("base")); len(all) != 2 {
 			t.Fatal("staging folder leaked", all)
+		}
+	}
+	// A bad prefix must block global mutations, but independent installs
+	// should still reach npm ci. The fake ci exits with a distinct error.
+	if runtime.GOOS == "windows" {
+		writeNPMFixture(t, bin, `if(process.argv[2]==='ci') console.error('ENOSPC'); process.exit(1)`)
+	} else if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nif [ \"$1\" = ci ]; then echo ENOSPC >&2; fi\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runInstall(t.Context(), "playwright"); !errors.Is(err, errNPMRoot) {
+		t.Fatal("npm lookup failure reported as a missing executable", err)
+	}
+	for _, component := range []string{"base", "midscene"} {
+		if err := w.runInstall(t.Context(), component); !errors.Is(err, syscall.ENOSPC) {
+			t.Fatal("local package installation was blocked by a global lookup", component, err)
 		}
 	}
 }
@@ -381,19 +435,31 @@ func TestGlobalRuntimeVersionsAndPaths(t *testing.T) {
 	}
 	w.root = filepath.Join(dir, "runner")
 	file(filepath.Join(w.root, "runtime", "manifest.json"), string(runtimeManifest))
-	node := filepath.Join(dir, "tools with space", "node")
-	file(node, `#!/bin/sh
+	node := filepath.Join(dir, "tools with space", nodeName)
+	if runtime.GOOS == "windows" {
+		copyNodeFixture(t, filepath.Dir(node))
+		file(filepath.Join(w.root, "e2e", "runtime-loader.mjs"), "")
+		file(filepath.Join(w.root, "e2e", "runtime-check.mjs"), `import {existsSync} from 'node:fs';if(existsSync(process.env.FIXTURE+'/incompatible'))process.exit(1); console.log('{"chrome":{"Ready":true}}')`)
+		writeNPMFixture(t, filepath.Dir(node), `const fs=require('node:fs'), path=require('node:path');const args=process.argv.slice(2);const dir=process.env.FIXTURE
+ if(args[0]==='root') console.log(path.join(dir,'global'))
+ else if(args[0]==='--version') console.log('11.3.0')
+ else if(args.slice(0,3).join(' ')==='install -g playwright@1.66.1'){
+ fs.appendFileSync(path.join(dir,'changes'),args.join(' '));fs.writeFileSync(path.join(dir,'global/playwright/package.json'),'{"version":"1.66.1"}')
+ } else process.exit(1)`)
+	} else {
+		file(node, `#!/bin/sh
 if [ "$1" = "--version" ]; then echo v24.2.0; exit; fi
 if [ -f "$FIXTURE/incompatible" ]; then exit 1; fi
 echo '{"chrome":{"Ready":true}}'
 `)
-	file(filepath.Join(filepath.Dir(node), "npm"), `#!/bin/sh
+		file(filepath.Join(filepath.Dir(node), "npm"), `#!/bin/sh
 if [ "$1" = "root" ]; then echo "$FIXTURE/global"; exit; fi
 if [ "$1" = "--version" ]; then echo 11.3.0; exit; fi
 echo "$*" >> "$FIXTURE/changes"
 if [ "$1 $2 $3" = "install -g playwright@1.66.1" ]; then echo '{"version":"1.66.1"}' > "$FIXTURE/global/playwright/package.json"; exit; fi
 exit 1
 `)
+	}
 	t.Setenv("FIXTURE", dir)
 	if err := w.setNode(node); err != nil {
 		t.Fatal(err)
@@ -431,7 +497,11 @@ exit 1
 	if p, err := w.runnerPaths(t.Context(), false, false, "headed", false); err != nil || p.node != node {
 		t.Fatal(p, err)
 	}
-	if _, err := w.runnerPaths(t.Context(), false, false, "headless", false); !errors.Is(err, errRuntime) {
+	if p, err := w.runnerPaths(t.Context(), false, false, "headless", false); runtime.GOOS == "windows" {
+		if err != nil || p.channel != "chrome" {
+			t.Fatal("headless system fallback", p, err)
+		}
+	} else if !errors.Is(err, errRuntime) {
 		t.Fatal(err)
 	}
 	if _, err := w.runnerPaths(t.Context(), false, false, "headed", true); !errors.Is(err, errRuntime) {
@@ -457,13 +527,26 @@ exit 1
 	if strings.Count(string(changes), "install -g") != 1 || packageVersion(path) != "1.68.0" {
 		t.Fatal("downgraded or reinstalled", string(changes))
 	}
+	version(verified.Playwright)
+	job, err := w.installRuntime("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-w.installer.done
+	job, err = w.installStatus(job.ID)
+	if err != nil || job.Status != "failed" || job.Component != "all" || job.Current != "playwright" ||
+		!strings.Contains(job.Stage, "Playwright") || job.Error != errModuleLoad.Error() {
+		t.Fatal("loading failure reported as a download failure", job, err)
+	}
 	if err := os.Rename(node, node+".moved"); err != nil {
 		t.Fatal(err)
 	}
 	if c := get("node"); c.Status != "missing" || c.Path != node {
 		t.Fatal(c)
 	}
-	file(node, "#!/bin/sh\necho v22.12.0\n")
+	if runtime.GOOS != "windows" {
+		file(node, "#!/bin/sh\necho v22.12.0\n")
+	}
 	if err := w.setNode(node); err == nil {
 		t.Fatal("accepted Node 22")
 	}

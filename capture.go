@@ -41,14 +41,15 @@ func (d *Desktop) CaptureActions(ctx context.Context, id, rawURL string) (string
 	defer d.captures.Delete(id)
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	if err = cmd.Start(); err != nil {
+	wait, err := startManaged(ctx, cmd, false)
+	if err != nil {
 		return "", errors.New("无法打开录制浏览器，请检查本机 Node.js 和 Playwright 安装")
 	}
 	err = json.NewEncoder(in).Encode(map[string]string{"url": rawURL})
 	if err != nil {
 		cancel()
 	}
-	if e := cmd.Wait(); e != nil || err != nil {
+	if e := wait(); e != nil || err != nil {
 		return "", errors.New("录制已中止，请检查入口网址与 Chromium 安装后重试")
 	}
 	var captured struct{ Script string }

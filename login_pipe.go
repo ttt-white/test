@@ -5,16 +5,14 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Playwright creates separate worker processes. A run-local socket in a 0700
-// directory avoids putting site secrets in argv, inherited env or input.json.
+// Playwright creates separate worker processes. A run-local private
+// endpoint avoids putting site secrets in argv, inherited env or input.json.
 // Only the selected case's exact address can claim its login, once per run.
 type loginPipe struct {
 	path   string
@@ -29,16 +27,11 @@ func (w *Workbench) openLoginPipe(cases []TestCase) (*loginPipe, error) {
 	if !slices.ContainsFunc(cases, func(c TestCase) bool { return c.HasLogin }) {
 		return nil, nil
 	}
-	dir, err := os.MkdirTemp("/tmp", "midscene-login-")
+	listener, err := listenLocal("login", "login")
 	if err != nil {
-		return nil, errors.New("无法创建网站登录通道")
-	}
-	p := &loginPipe{path: filepath.Join(dir, "login.sock"), done: make(chan struct{}), closed: make(chan struct{}), issued: make(map[int]siteLogin)}
-	p.socket, err = net.Listen("unix", p.path)
-	if err != nil {
-		os.RemoveAll(dir)
 		return nil, errors.New("无法打开网站登录通道")
 	}
+	p := &loginPipe{path: listener.Addr().String(), socket: listener, done: make(chan struct{}), closed: make(chan struct{}), issued: make(map[int]siteLogin)}
 	go func() {
 		defer close(p.done)
 		var workers sync.WaitGroup
@@ -61,7 +54,6 @@ func (p *loginPipe) close() {
 	close(p.closed)
 	p.socket.Close()
 	<-p.done
-	os.RemoveAll(filepath.Dir(p.path))
 }
 
 func (p *loginPipe) send(w *Workbench, conn net.Conn, cases []TestCase) {
@@ -86,7 +78,7 @@ func (p *loginPipe) send(w *Workbench, conn net.Conn, cases []TestCase) {
 	if claimed {
 		return
 	}
-	// The system keychain may await macOS authorization. Never hold the
+	// The system credential store may await authorization. Never hold the
 	// workspace lock or block another worker or Stop on that system prompt.
 	result := make(chan siteLogin, 1)
 	go func() {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -171,6 +172,9 @@ func (d *Desktop) Setup() (Setup, error) {
 	if err != nil {
 		return Setup{}, err
 	}
+	if runtime.GOOS == "windows" {
+		return windowsSetup(exe, d.client.home, prefix != "", string(data)), nil
+	}
 	command := quoteShell(exe) + " mcp"
 	if prefix != "" {
 		command = "/usr/bin/env " + prefix + command
@@ -180,6 +184,19 @@ func (d *Desktop) Setup() (Setup, error) {
 		cli = prefix + quoteShell(exe) + " agent doctor --json"
 	}
 	return Setup{Codex: "codex mcp add midscene -- " + command, Claude: "claude mcp add --transport stdio midscene -- " + command, MCP: string(data), CLI: cli}, nil
+}
+
+// PowerShell single-quoted strings double embedded apostrophes. A pipeline
+// also makes PowerShell wait for the GUI-subsystem executable to exit.
+func windowsSetup(exe, home string, custom bool, config string) Setup {
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	args, prefix := "", ""
+	if custom {
+		args = " --env " + quote("MIDSCENE_WORKBENCH_HOME="+home)
+		prefix = "$env:MIDSCENE_WORKBENCH_HOME = " + quote(home) + "; "
+	}
+	command := " -- " + quote(exe) + " mcp"
+	return Setup{Codex: "codex mcp add midscene" + args + command, Claude: "claude mcp add --transport stdio" + args + " midscene" + command, MCP: config, CLI: prefix + "& " + quote(exe) + " agent doctor --json | Out-Host"}
 }
 func (d *Desktop) SaveSuite(row Suite) (Suite, error) {
 	return localCall[Suite](d.client, "saveSuite", desktopArgs{Suite: row})
@@ -291,7 +308,7 @@ func (d *Desktop) CancelRuntimeInstall(id string) error {
 func (d *Desktop) ChooseNode(automatic bool) error {
 	path := ""
 	if !automatic {
-		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "选择 Node.js 24+ 的 node 可执行文件", ShowHiddenFiles: true})
+		files, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: nodePickerTitle, ShowHiddenFiles: true})
 		if err != nil || len(files) == 0 {
 			return err
 		}

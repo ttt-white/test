@@ -24,7 +24,9 @@ if (feature === 'base') {
   )
   const { registry } = pw('playwright-core/lib/coreBundle').registry
   const result = {}
-  for (const name of ['chromium', 'chromium-headless-shell', 'ffmpeg', 'chrome']) {
+  const names = ['chromium', 'chromium-headless-shell', 'ffmpeg', 'chrome']
+  if (process.platform === 'win32') names.push('msedge')
+  for (const name of names) {
     const entry = registry.findExecutable(name)
     const path = entry?.executablePath()
     let ready = false
@@ -43,8 +45,9 @@ if (feature === 'base') {
       ['chromium-headless-shell', undefined],
       ['chromium', 'chromium'],
       ['chrome', 'chrome'],
+      ['msedge', 'msedge'],
     ]) {
-      if (!result[name].ready) continue
+      if (!result[name]?.ready) continue
       try {
         const browser = await chromium.launch({ headless: true, channel, timeout: 8000 })
         try {

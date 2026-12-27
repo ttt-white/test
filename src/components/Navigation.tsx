@@ -1,3 +1,4 @@
+import { shortcutKey } from '@/lib/platform'
 import { appName } from '@/brand'
 import { desktop } from '@/desktop'
 import { sections, type Tab } from '@/lib/navigation'
@@ -57,13 +58,13 @@ export const Navigation = memo(function Navigation({
         className="search-launch"
         aria-keyshortcuts="Meta+K Control+K"
         aria-label="全局搜索"
-        title="全局搜索 (⌘ K)"
+        title={`全局搜索 (${shortcutKey} K)`}
         disabled={!loaded}
         onClick={search}
       >
         <Search data-icon="inline-start" />
         <span>全局搜索</span>
-        <kbd>⌘ K</kbd>
+        <kbd>{shortcutKey} K</kbd>
       </Button>
       <nav aria-label="工作空间">
         {sections.map(({ name, items }) => (

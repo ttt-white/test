@@ -1,3 +1,4 @@
+import { credentialStore } from '@/lib/platform'
 import '@/styles/login.css'
 import type { LoginChange } from '@/mygo'
 import { Eye, EyeOff, KeyRound } from 'lucide-react'
@@ -79,7 +80,7 @@ export default function LoginFields({ target, origin, saved, changed, pending, c
         </Field>
       </FieldGroup>
       <p className="login-note">
-        保存用例时写入本机钥匙串，仅此用例使用。登录过程不录屏。登录后的页面可能出现在报告和模型截图中。
+        保存用例时写入本机{credentialStore}，仅此用例使用。登录过程不录屏。登录后的页面可能出现在报告和模型截图中。
       </p>
       <div className="login-actions">
         {pending?.remove || (changed && pending && !saved) ? (

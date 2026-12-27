@@ -26,15 +26,6 @@ func videoName(index int, extension string) string {
 	return fmt.Sprintf("case-%d.%s", index, extension)
 }
 
-func ffmpegBinary() string {
-	for _, path := range []string{"ffmpeg", "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {
-		if bin, err := exec.LookPath(path); err == nil {
-			return bin
-		}
-	}
-	return ""
-}
-
 // Probe once per parallel batch. A synthetic black frame also detects builds
 // that list VideoToolbox but cannot start a hardware session on this Mac.
 func egoRecordingEnv(ctx context.Context, workers int) []string {
@@ -49,6 +40,7 @@ func egoRecordingEnv(ctx context.Context, workers int) []string {
 	limit, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(limit, enc, "-nostdin", "-v", "error", "-filter_threads", "1", "-f", "lavfi", "-i", "color=c=black:size=1920x1080:rate=30", "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", "h264_videotoolbox", "-realtime", "1", "-b:v", "6M", "-f", "null", "-")
+	hideConsole(cmd)
 	cmd.Env = connection{}.env()
 	if cmd.Run() == nil {
 		env = append(env, "WB_EGO_VIDEOTOOLBOX=1")
@@ -77,6 +69,7 @@ func prepareVideos(ctx context.Context, dir string, count int) []string {
 		tmp := dst + ".tmp.mp4"
 		limit, cancel := context.WithTimeout(ctx, 50*time.Second)
 		cmd := exec.CommandContext(limit, enc, "-nostdin", "-v", "error", "-i", src, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-g", "50", "-threads", "4", tmp)
+		hideConsole(cmd)
 		cmd.Env = connection{}.env()
 		err := cmd.Run()
 		cancel()

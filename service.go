@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// The private socket belongs to a single local macOS user. CLI/MCP have
+// The private endpoint belongs to one local user. CLI/MCP have
 // separate, typed client facades. No network or WebView route accepts RPCs.
 const serviceVersion = "midscene-workbench-v1"
 const idleTimeout = 60 * time.Second
@@ -49,15 +49,13 @@ type workspaceService struct{ w *Workbench }
 
 func servicePath(home string) string { return filepath.Join(home, "service.sock") }
 
-// macOS limits Unix socket paths to 104 bytes. Bind in a short private
-// directory and store only the path, never a port or secret, in the workspace.
 func socketAddress(home string) (string, error) {
 	b, err := os.ReadFile(servicePath(home))
 	if err != nil {
 		return "", err
 	}
 	path := string(b)
-	if !strings.HasPrefix(path, "/tmp/midscene-service-") || filepath.Base(path) != "workbench.sock" || filepath.Clean(path) != path {
+	if !validServiceAddress(path) {
 		return "", errors.New("后台地址无效")
 	}
 	return path, nil
@@ -67,11 +65,7 @@ func lockFile(home, name string, nonblocking bool) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	flags := syscall.LOCK_EX
-	if nonblocking {
-		flags |= syscall.LOCK_NB
-	}
-	if err = syscall.Flock(int(f.Fd()), flags); err != nil {
+	if err = lockHandle(f, true, nonblocking); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
@@ -88,20 +82,12 @@ func runService(root, home string, store keyStore) error {
 		return err
 	}
 	defer app.shutdown()
-	dir, err := os.MkdirTemp("/tmp", "midscene-service-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	address := filepath.Join(dir, "workbench.sock")
-	listener, err := net.Listen("unix", address)
+	listener, err := listenLocal("service", "workbench")
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	if err = os.Chmod(address, 0600); err != nil {
-		return err
-	}
+	address := listener.Addr().String()
 	if err = app.recoverRuns(); err != nil {
 		return err
 	}
@@ -115,18 +101,44 @@ func runService(root, home string, store keyStore) error {
 	defer os.Remove(servicePath(home))
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
-	go func() { <-ctx.Done(); _ = listener.Close() }()
+	// Named pipes have no listener deadline. Serialize accepts and idle checks
+	// here, so a connected client always keeps the service alive.
+	type accepted struct {
+		conn net.Conn
+		err  error
+	}
+	incoming := make(chan accepted)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			select {
+			case incoming <- accepted{conn, err}:
+			case <-ctx.Done():
+				if conn != nil {
+					conn.Close()
+				}
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
 	last := time.Now()
 	for {
-		_ = listener.(*net.UnixListener).SetDeadline(time.Now().Add(time.Second))
-		conn, e := listener.Accept()
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
-		}
-		if e != nil {
-			if !os.IsTimeout(e) {
-				return e
+		case result := <-incoming:
+			if result.err != nil {
+				return result.err
 			}
+			last = time.Now()
+			app.clients.Add(1)
+			go func() { defer app.clients.Add(-1); server.ServeConn(result.conn) }()
+		case <-ticker.C:
 			app.runMu.Lock()
 			busy := len(app.tasks) > 0
 			app.runMu.Unlock()
@@ -136,11 +148,7 @@ func runService(root, home string, store keyStore) error {
 			} else if time.Since(last) >= idleTimeout {
 				return nil
 			}
-			continue
 		}
-		last = time.Now()
-		app.clients.Add(1)
-		go func() { defer app.clients.Add(-1); server.ServeConn(conn) }()
 	}
 }
 
@@ -172,7 +180,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	conn, err := net.DialTimeout("unix", path, time.Second)
+	conn, err := dialLocal(path, time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +227,7 @@ func (c *localClient) connect() (*rpc.Client, error) {
 		if c.e2e {
 			cmd.Env = cliEnvironment{}.apply(cmd.Env)
 		}
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		detachService(cmd)
 		if err = cmd.Start(); err != nil {
 			return nil, errors.New("后台服务启动失败")
 		}

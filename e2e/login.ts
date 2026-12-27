@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 import { connect } from 'node:net'
 
+export const credentialStore = process.platform === 'win32' ? '凭据管理器' : '钥匙串'
+
 interface Login {
   username: string
   password: string
@@ -139,7 +141,7 @@ export async function loginToSite(page: Pick<Page, 'evaluate' | 'waitForFunction
   })
   if (check !== 'ready') throw Error(check === 'site' || check === 'missing' ? errors[check] : errors.form)
   const login = await claimLogin(request).catch(() => {
-    throw Error('无法从钥匙串读取网站账号，请授权访问或重新填写')
+    throw Error('无法从' + credentialStore + '读取网站账号，请授权访问或重新填写')
   })
   const result = await page.evaluate(submitLogin, { origin, login }).catch(() => {
     throw Error(failure)

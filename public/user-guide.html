@@ -94,7 +94,7 @@
         size: A4;
         margin: 20mm 18mm 19mm;
         @top-left { content: 'Test   /   使用手册'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
-        @top-right { content: 'macOS    ·    0.1.0'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
+        @top-right { content: 'Windows / macOS    ·    0.1.0'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
         @bottom-left { content: '自动化测试工作台'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
         @bottom-right { content: counter(page) '   /   ' counter(pages); font: 9pt sans-serif; color: #125bc7 }
       }
@@ -155,7 +155,7 @@
   </g>
   <use xlink:href="#t" fill="url(#letter)"/>
   <use xlink:href="#tick" stroke="url(#mint)"/>
-</svg> Test　/　macOS 桌面版</div>
+</svg> Test　/　Windows / macOS 桌面版</div>
       <h1>自动化测试工作台使用手册</h1>
       <p class="lead">第一次使用，可以从本地自检开始。自检通过后，运行一条网页脚本，或用自己的测试接口验证返回值。两条路线都可以先跳过模型配置。</p>
       <p><a href="#setup">安装与自检</a><a href="#first">跑通网页用例</a><a href="#api">调试接口</a><a href="#faq">排查问题</a></p>
@@ -183,20 +183,21 @@
         <p class="lead">先决定要测什么。只做 HTTP 接口测试，可以装好应用后直接到<a href="#api">第 7 章</a>。执行网页测试时，再安装浏览器和脚本组件。</p>
         <h3>第一次打开</h3>
         <ol>
-        <li>双击磁盘映像，将 <strong>Test.app</strong> 拖入「应用程序」。从「应用程序」打开 Test，确认菜单栏和窗口标题均显示「Test」。</li>
+        <li>Windows 10 / 11 x64 运行安装程序，或解压整个 ZIP 后启动 <strong>Test.exe</strong>。缺少 WebView2 时按提示安装。macOS 打开磁盘映像，将 <strong>Test.app</strong> 拖入「应用程序」。</li>
         <li>确认左下角显示「桌面端已连接」。如果显示「浏览器预览」，可以先编辑、导入和导出用例。预览数据保存在当前浏览器中，切换到桌面端前请先导出。</li>
         <li>打开「配置管理 → 运行环境」。若 Node.js 版本低于 24 或未安装，点「官方下载」，安装带 npm 的 Node.js 24 或更高版本，返回点「重新检测」。</li>
-        <li>已安装但未识别时点「选择 Node」，进入安装目录并选中名为 <code>node</code> 的可执行文件。若通过终端安装，可用 <code>command -v node</code> 查看位置。路径失效后重新选择或点「恢复自动查找」。</li>
+        <li>已安装但未识别时点「选择 Node」，Windows 选 <code>node.exe</code>，可用 <code>where.exe node</code> 查找。macOS 选 <code>node</code>，用 <code>command -v node</code> 查找。可点「恢复自动查找」。</li>
         </ol>
         <h3>按用途安装组件</h3>
         <table><thead><tr><th>要做的事</th><th>独立版需要准备什么</th></tr></thead><tbody>
         <tr><td>编辑普通用例、调试接口</td><td>桌面版自带本机服务，可直接使用。</td></tr>
-        <tr><td>网页脚本</td><td>Node.js、基础组件、全局 Playwright。可视化模式使用系统 Chrome 或 Chromium，无头模式使用 Headless Shell。</td></tr>
+        <tr><td>网页脚本</td><td>Node.js、基础组件、全局 Playwright。可视化用 Chrome、Windows 自带的 Edge 或 Chromium。无头优先用 Headless Shell。</td></tr>
         <tr><td>AI 操作或 YAML</td><td>执行时再装 Midscene。只在有 AI 操作或断言时配置模型。保存 YAML 也需要 Node.js 和基础组件。</td></tr>
-        <tr><td>录屏</td><td>Chrome 和 Chromium 使用 Playwright FFmpeg。转成 MP4 或使用 ego lite 录屏需要系统 FFmpeg。</td></tr>
+        <tr><td>录屏</td><td>Chrome、Edge 和 Chromium 使用 Playwright FFmpeg。转成 MP4 或使用 ego lite 录屏需要系统 FFmpeg。</td></tr>
         </tbody></table>
-        <p>独立版可点「安装缺失组件」一次补齐标准组件，也可逐项安装。下载需要网络，安装中可以离开页面，失败后可重试。源码版使用项目依赖，页面上没有一键安装按钮。</p>
-        <aside><strong>确认安装成功</strong>　点「本地自检」检查各组件状态。再回到「端到端测试」，选「可视化」并点左下角「浏览器自检」。应看到本地页面添加 Test、断言通过并生成截图。这一步无需模型密钥。</aside>
+        <p>点「安装缺失组件」补齐标准组件，也可点「仅看待处理」逐项安装。下载需联网，安装中可以离开页面。点组件右侧箭头查看路径或修复已安装的组件。</p>
+        <p>Playwright 官方支持 Windows 11 及以上版本。Windows 10 建议使用 22H2，先做本地自检。无头组件缺失时，工作台可改用完整 Chromium、Chrome 或 Edge。</p>
+        <aside><strong>确认安装成功</strong>　点「本地自检」检查组件。回到「端到端测试」，选「可视化」并点左下角「浏览器自检」。确认添加 Test、断言和截图成功，无需模型密钥。</aside>
         <a href="#top">返回目录 ↑</a>
       </section>
       <section id="first">
@@ -235,13 +236,13 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         <h3>整理和查找</h3>
         <ul>
         <li>点「项目组」建顶层组，组名旁的加号建子组。「…」可改名、调整层级或删除空组。单条用例改「所属项目组」后保存，批量调整时勾选后点「移动」。</li>
-        <li>按 <strong>⌘ F</strong> 筛选当前列表。筛选后勾选项目组只会选中该组及其子组中匹配的用例。先前勾选的隐藏项仍会执行，运行前可查看全部已选或点「清空」。</li>
-        <li>按 <strong>⌘ K</strong> 全局搜索，输入「表单 失败」等多个词会同时匹配。用上下键选择，回车定位，Esc 关闭。按 <strong>⌘ S</strong> 保存用例。切换用例前先处理未保存修改。</li>
+        <li>Windows 按 <strong>Ctrl F</strong>，macOS 按 <strong>⌘ F</strong> 筛选当前列表。筛选后勾选项目组只会选中该组及其子组中匹配的用例。先前勾选的隐藏项仍会执行，运行前可查看全部已选或点「清空」。</li>
+        <li>按 <strong>Ctrl K / ⌘ K</strong> 全局搜索，输入「表单 失败」等多个词会同时匹配。用上下键选择，回车定位，Esc 关闭。按 <strong>Ctrl S / ⌘ S</strong> 保存用例。切换用例前先处理未保存修改。</li>
         </ul>
         <h3>关联项目源码</h3>
         <p>在桌面端点组名旁的「…」，选「独立配置 → 添加源码文件夹」，给前端和后端分别命名。子组默认继承最近的上级配置，也可独立设置或停用。取消自动排查后可手动补查。解除关联保留本机文件。</p>
         <h3>在中文文件面板中定位目录</h3>
-        <p>从「导入用例 → 选择文件」进入「打开」面板。点左侧「桌面」或「下载」，双击文件夹进入下一层，选中文件后点「打开」。也可按 <strong>⇧ ⌘ G</strong> 输入目录路径。文件变灰时，先核对要求的扩展名。</p>
+        <p>从「导入用例 → 选择文件」进入「打开」面板。点左侧「桌面」或「下载」，双击文件夹进入下一层，选中文件后点「打开」。Windows 可在地址栏输入路径，macOS 可按 <strong>⇧ ⌘ G</strong>。文件变灰时，先核对要求的扩展名。</p>
         <aside>导出时在保存面板中选择位置，按需新建文件夹，核对文件名和扩展名后点「保存」。点「取消」可退出本次选择。已有文件夹和文件保留原名。</aside>
         <a href="#top">返回目录 ↑</a>
       </section>
@@ -253,7 +254,7 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         <li>进入「模型配置 → 添加供应商」。填写供应商名称、接口根地址和 API 密钥。若使用预设，仍需核对地址、模型和密钥。</li>
         <li>输入准确的模型 ID 或从列表获取，确认模型类型和协议。检测协议、获取模型列表和测试都可能向对应服务发起请求。</li>
         <li>勾选目标模型，点「测试模型」。依次看接口连通、视觉理解、元素定位的结果。仅能返回文字的模型可能无法识别页面控件。</li>
-        <li>点「保存供应商」。回到「端到端测试」，选「AI 操作」，在顶部「运行模型」中选刚才的模型。供应商密钥存于本机钥匙串，更换接口地址时要重新填写。</li>
+        <li>点「保存供应商」。回到「端到端测试」，选「AI 操作」，在顶部「运行模型」中选刚才的模型。供应商密钥存于 Windows 凭据管理器或 macOS 钥匙串，更换接口地址时要重新填写。</li>
         </ol>
         <h3>把第 2 章的表单改为中文操作</h3>
         <p>复制「表单填写」用例，切到「AI 操作」。每行只写一个动作，控件名称沿用页面上的原文，方便模型区分相似输入框。</p>
@@ -271,7 +272,7 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         <p class="lead">用「录制操作」保留人工点击的顺序，用脚本编写精确断言。需要把操作、等待和检查分成多个任务时，选 YAML。</p>
         <h3>从一次手动操作生成 Playwright 脚本</h3>
         <ol>
-        <li>在未绑定网站账号的网页用例中填好目标网址。顶部选择「可视化」，点「录制操作 → 开始录制」。在打开的 Chrome 或 Chromium 窗口操作测试页面。</li>
+        <li>在未绑定网站账号的网页用例中填好目标网址。顶部选择「可视化」，点「录制操作 → 开始录制」。在打开的 Chrome、Edge 或 Chromium 窗口操作测试页面。</li>
         <li>回工作台点「结束录制」，或关闭录制窗口。录制最长 30 分钟，实际点击会提交到网站。只采集入口站点主页面的常见点击、勾选、选项、回车和输入框定位。</li>
         <li>检查「录制脚本」，点「应用到编辑区」。补全留空的输入值和断言，检查跨站跳转、弹窗和内嵌页面中遗漏的动作。保存后点「运行脚本」，确认无人工干预也能通过。</li>
         </ol>
@@ -386,7 +387,7 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
         <p class="lead">一个批次是一次提交的任务。用例有多行数据时，每一行独立占用一个执行名额。比如两条用例分别带 2 行和 3 行数据，运行前应看到 5 次执行。</p>
         <h3>选择浏览器和并行数</h3>
         <table><thead><tr><th>模式</th><th>适用场景和注意事项</th></tr></thead><tbody>
-        <tr><td>可视化</td><td>第一次编写或排查用例。优先使用系统 Chrome，其次为 Chromium。独立窗口方便观察，视口随窗口变化。</td></tr>
+        <tr><td>可视化</td><td>第一次编写或排查用例。依次查找 Chrome、Windows 的 Edge 和 Chromium。独立窗口方便观察，视口随窗口变化。</td></tr>
         <tr><td>无头</td><td>重复回归或对照截图。使用 Chromium Headless Shell，视口为 1920 × 1080，像素比为 1。</td></tr>
         <tr><td>ego lite</td><td>在 ego lite 设置中启用 CLI，回「运行环境」重新检测。每条并行用例使用独立空间，同站点仍可能共享登录状态和本地数据。</td></tr>
         </tbody></table>
@@ -442,7 +443,7 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
         <h3>换机或大批量修改前备份</h3>
         <p>在「运行设置 → 测试资产备份」点「导出备份」，保存 JSON 并确认文件存在。备份含项目、用例、套件、环境、公共步骤、全局并行数和录屏策略。请把文件放在有访问控制的位置。</p>
         <p>在目标电脑点「从备份恢复」。核对数量及失效引用，确认来源可信。默认保留本机运行设置，勾选替换选项才会更新并行数和录屏策略。点「恢复副本」，在新项目组检查用例和套件，补齐认证，重新生成调用动线，先试跑一条。</p>
-        <aside><strong>备份范围</strong>　备份不含账号、密钥、模型配置、Agent 授权、定时计划、历史版本、草稿、动线输入和运行证据。默认数据目录为 <code>~/Library/Application Support/Midscene Workbench</code>。原始记录在 <code>runs</code> 下。换机前请另行保管需要留存的证据。</aside>
+        <aside><strong>备份范围</strong>　备份不含账号、密钥、模型配置、Agent 授权、定时计划、历史版本、草稿、动线输入和运行证据。Windows 默认数据目录为 <code>%APPDATA%\Midscene Workbench</code>，macOS 为 <code>~/Library/Application Support/Midscene Workbench</code>。原始记录在 <code>runs</code> 下。换机前请另行保管需要留存的证据。</aside>
         <a href="#top">返回目录 ↑</a>
       </section>
       <section id="access">
@@ -473,7 +474,7 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
         <tr><td>菜单或文件面板仍是英文</td><td>保存编辑内容，完全退出旧版，再打开新版。确认菜单栏显示「Test」。从「导入用例 → 选择文件」验证「打开」「取消」。独立的访达窗口与浏览器预览由各自程序控制。</td></tr>
         <tr><td>找不到要导入的文件</td><td>核对目录和文件类型。用例用 JSON 或 CSV，YAML 脚本到编辑器的「YAML → 导入」，接口规范用「导入接口」，整份资产备份用「从备份恢复」。</td></tr>
         <tr><td>运行按钮不可用</td><td>确认处于桌面端，检查名称、网址、步骤和预期，查看是否还在安装组件。接口检查必填参数和认证。套件检查失效项和未映射站点。</td></tr>
-        <tr><td>自检失败或找不到浏览器</td><td>到「运行环境」重新检测 Node 和 npm，再检查 Playwright 和对应浏览器。可视化成功而无头失败时检查 Headless Shell。安装失败请核对网络和安装目录写入权限。</td></tr>
+        <tr><td>自检失败或找不到浏览器</td><td>到「运行环境」重新检测 Node 和 npm，再检查 Playwright 和对应浏览器。可视化成功而无头失败时检查 Headless Shell。安装失败请核对网络和写入权限，点「重试」。</td></tr>
         <tr><td>提示先连接模型</td><td>核对顶部选定的模型和待运行清单中的 AI 步骤。只想免模型试跑时清空勾选，打开「表单填写」并切到 Playwright 脚本。</td></tr>
         <tr><td>AI 反复操作同一位置</td><td>查看回放，检查遮挡、加载和控件重名。把长指令拆成单步，明确输入框、选项及可见结果。频繁重复的固定动作可改用脚本。</td></tr>
         <tr><td>换了环境后认证失效</td><td>先看实际协议、主机和端口。接口密钥还与项目组、认证方式和请求头名相关。网站账号只在绑定的用例和原站点生效。</td></tr>

@@ -86,8 +86,11 @@ export function missingComponents(info: RuntimeInfo | undefined, browser: string
   if (sdk) required.push('midscene')
   if (browser === 'ego') required.push('ego')
   else {
-    if (browser === 'headless') required.push('chromium-headless-shell')
-    else if (!ready.has('chrome')) required.push('chromium')
+    const systemBrowser = ready.has('chrome') || ready.has('msedge')
+    if (browser === 'headless') {
+      const fallback = info.components.some((c) => c.id === 'msedge') && (systemBrowser || ready.has('chromium'))
+      if (!fallback) required.push('chromium-headless-shell')
+    } else if (!systemBrowser) required.push('chromium')
     if (video) required.push('ffmpeg')
   }
   return info.components.filter((item) => required.includes(item.id) && !ready.has(item.id))

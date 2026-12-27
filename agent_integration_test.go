@@ -11,9 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +28,9 @@ func TestAgentServiceIntegration(t *testing.T) {
 	}
 	w := newTestApp(t)
 	exe := filepath.Join(t.TempDir(), "workbench 测试")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
 	if data, err := exec.CommandContext(t.Context(), "go", "build", "-o", exe, ".").CombinedOutput(); err != nil {
 		t.Fatal(err, string(data))
 	}
@@ -109,6 +112,12 @@ func TestAgentServiceIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if runtime.GOOS == "windows" {
+			if !validServiceAddress(p) {
+				t.Fatal("not a local service pipe")
+			}
+			return
+		}
 		for path, mode := range map[string]os.FileMode{p: 0600, filepath.Dir(p): 0700, servicePath(w.home): 0600} {
 			if f, e := os.Stat(path); e != nil || f.Mode().Perm() != mode {
 				t.Fatal("unexpected local permissions", mode, e)
@@ -116,7 +125,7 @@ func TestAgentServiceIntegration(t *testing.T) {
 		}
 	}
 	start()
-	defer func() { _ = service.Process.Signal(syscall.SIGTERM); _ = service.Wait() }()
+	defer func() { _ = service.Process.Kill(); _ = service.Wait() }()
 	cli := func(args ...string) agentReply {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, exe, append([]string{"agent"}, append(args, "--json")...)...)
@@ -261,8 +270,10 @@ func TestAgentServiceIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = service.Wait()
-	defer os.Remove(filepath.Dir(path))
-	defer os.Remove(path)
+	if runtime.GOOS != "windows" {
+		defer os.Remove(filepath.Dir(path))
+		defer os.Remove(path)
+	}
 	waitFor(t, func() bool { return running.Load() == 0 })
 	start()
 	if _, err := desktop.Board(); err == nil {

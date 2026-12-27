@@ -1,3 +1,4 @@
+import { isWindows } from '@/lib/platform'
 import '@/styles/regression.css'
 import '@/styles/agent.css'
 import { desktop, dateText, deleteShared, errorText, saveShared, versionList } from '@/desktop'
@@ -62,7 +63,7 @@ function Recorder({ draft, edit, close, loginPending }: ToolProps) {
       <DialogHeader>
         <DialogTitle>录制网页操作</DialogTitle>
         <DialogDescription>
-          在独立的 Chrome 或 Chromium 窗口手动操作，关闭录制窗口或点击「结束录制」后生成可编辑的 Playwright 脚本。
+          在独立的 {isWindows ? 'Chrome、Edge 或 Chromium' : 'Chrome 或 Chromium'} 窗口手动操作，关闭录制窗口或点击「结束录制」后生成可编辑的 Playwright 脚本。
         </DialogDescription>
       </DialogHeader>
       <p className="console-hint">

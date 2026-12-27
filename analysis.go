@@ -172,7 +172,7 @@ func classify(c CaseResult, batchError string) (string, string) {
 		return "", ""
 	}
 	if c.Mode == "api" {
-		advice := map[string]string{"接口认证": "检查目标环境、项目和钥匙串中的认证配置。", "网络异常": "检查实际站点、网络和 TLS 证书。", "超时": "检查服务响应时间与请求超时设置。", "HTTP 状态": "核对接口地址、请求方法和预期状态码。", "接口断言": "逐项核对响应 JSON 的字段、类型与耗时。", "响应过大": "缩小请求范围，或使用分页获取响应。", "请求配置": "检查接口参数和 JSON 请求体。"}
+		advice := map[string]string{"接口认证": "检查目标环境、项目和" + credentialStore + "中的认证配置。", "网络异常": "检查实际站点、网络和 TLS 证书。", "超时": "检查服务响应时间与请求超时设置。", "HTTP 状态": "核对接口地址、请求方法和预期状态码。", "接口断言": "逐项核对响应 JSON 的字段、类型与耗时。", "响应过大": "缩小请求范围，或使用分页获取响应。", "请求配置": "检查接口参数和 JSON 请求体。"}
 		if tip := advice[c.FailureKind]; tip != "" {
 			return c.FailureKind, tip
 		}
@@ -197,7 +197,7 @@ func classify(c CaseResult, batchError string) (string, string) {
 	switch {
 	case matches("planning cycle limit", "规划上限", "replanningcyclelimit"):
 		return "规划上限", "把当前步骤拆成独立动作，检查页面是否反复回到同一状态。"
-	case matches("登录", "钥匙串", "login"):
+	case matches("登录", "钥匙串", "凭据管理器", "login"):
 		return "登录", "检查登录页、账号配置和同源跳转，避免重复提交。"
 	case matches("页面加载", "页面返回 http", "net::err_", "page.goto", "navigation failed"):
 		return "页面加载", "检查目标地址、网络和响应状态。"

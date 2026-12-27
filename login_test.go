@@ -156,12 +156,11 @@ func TestLoginPipeCancellation(t *testing.T) {
 		case <-closed:
 		default:
 			_ = pipe.socket.Close()
-			_ = os.RemoveAll(filepath.Dir(pipe.path))
 		}
 	}()
 	request := func(i int, url string) net.Conn {
 		t.Helper()
-		conn, err := net.DialTimeout("unix", pipe.path, time.Second)
+		conn, err := dialLocal(pipe.path, time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +200,7 @@ func TestLoginPipeCancellation(t *testing.T) {
 		t.Fatal("stop blocked by keychain authorization")
 	}
 	denied(pending)
-	if _, err := os.Stat(filepath.Dir(pipe.path)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Dir(pipe.path)); pipe.socket.Addr().Network() == "unix" && !os.IsNotExist(err) {
 		t.Fatal("login socket directory not removed")
 	}
 }
@@ -366,7 +365,7 @@ await page.evaluate(()=>fetch('/after-form').then(r=>r.status))`}
 	}
 	waitTask(t, task.done)
 	cases := w.Current().Cases
-	for i, want := range []string{"敏感内容", "钥匙串"} {
+	for i, want := range []string{"敏感内容", credentialStore} {
 		if cases[i].Status != "failed" || cases[i].Screenshot || cases[i].Video != "" || !strings.Contains(cases[i].Error, want) {
 			t.Fatalf("case %d failed to protect login", i)
 		}

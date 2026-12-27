@@ -1,3 +1,4 @@
+import { credentialStore } from '@/lib/platform'
 import { desktop, errorText } from '@/desktop'
 import { Workbench, type BackupPreview, type RunSettings } from '@/mygo'
 import { Archive, Download, FileInput } from 'lucide-react'
@@ -89,7 +90,7 @@ export function AssetBackup({ onRestored, onNotice }: Props) {
         </div>
       </div>
       <p className="console-hint">
-        备份项目、用例、套件、环境、公共步骤和运行设置。排除账号、钥匙串密钥、模型配置、Agent
+        备份项目、用例、套件、环境、公共步骤和运行设置。排除账号、{credentialStore}中的密钥、模型配置、Agent
         授权、版本、草稿与报告。用例、脚本和数据以明文保存，请妥善保管。
       </p>
       {!backup && pending && <Spinner />}

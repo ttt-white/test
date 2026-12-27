@@ -163,7 +163,7 @@ func sourceEvidence(c CaseResult, batchError string) sourceQuery {
 		q.fact += fmt.Sprintf(" · 第 %d 步", c.FailedStep)
 	}
 	skipCategory := slices.Contains([]string{"模型", "规划上限", "请求配置", "网络异常", "登录", "响应过大"}, kind)
-	missingCredential := kind == "接口认证" && (c.API == nil || c.API.Status == 0) || strings.Contains(c.Error, "钥匙串")
+	missingCredential := kind == "接口认证" && (c.API == nil || c.API.Status == 0) || strings.Contains(c.Error, "钥匙串") || strings.Contains(c.Error, "凭据管理器")
 	runtimeError := strings.Contains(c.Error+batchError, "[RUNTIME_") || strings.Contains(c.Error, "net::ERR_") || c.Error == "测试未正常完成"
 	switch {
 	case skipCategory || missingCredential || runtimeError:

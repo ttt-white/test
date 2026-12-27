@@ -77,16 +77,16 @@ func (w *Workbench) commitLogin(next Workspace, prev, c TestCase, change *LoginC
 		}
 		data, err := json.Marshal(login)
 		if err != nil || len(data) > mygo.MaxSecretSize {
-			return errors.New("网站账号和密码过长，无法保存到钥匙串")
+			return errors.New("网站账号和密码过长，无法保存到" + credentialStore)
 		}
 		if prev.HasLogin && oldKey == key {
 			backup, err = w.store.Get(key)
 			if err != nil && !errors.Is(err, mygo.ErrSecretNotFound) {
-				return errors.New("无法读取原网站账号，请检查钥匙串权限后重试")
+				return errors.New("无法读取原网站账号，请检查" + credentialStore + "权限后重试")
 			}
 		}
 		if err = w.store.Set(key, data); err != nil {
-			return errors.New("网站账号保存失败，请检查钥匙串权限后重试")
+			return errors.New("网站账号保存失败，请检查" + credentialStore + "权限后重试")
 		}
 	}
 	original := w.state
@@ -99,7 +99,7 @@ func (w *Workbench) commitLogin(next Workspace, prev, c TestCase, change *LoginC
 				rollback = w.store.Delete(key)
 			}
 			if rollback != nil {
-				return errors.New("保存失败，钥匙串恢复失败，请重新设置网站账号")
+				return errors.New("保存失败，" + credentialStore + "恢复失败，请重新设置网站账号")
 			}
 		}
 		return err
@@ -107,12 +107,12 @@ func (w *Workbench) commitLogin(next Workspace, prev, c TestCase, change *LoginC
 	if prev.HasLogin && (change.Remove || oldKey != key) {
 		if err := w.store.Delete(oldKey); err != nil && !errors.Is(err, mygo.ErrSecretNotFound) {
 			if w.save(original) != nil {
-				return errors.New("原网站账号清理失败，请刷新工作台并检查钥匙串")
+				return errors.New("原网站账号清理失败，请刷新工作台并检查" + credentialStore)
 			}
 			if !change.Remove && w.store.Delete(key) != nil {
-				return errors.New("新旧网站账号清理失败，请检查钥匙串")
+				return errors.New("新旧网站账号清理失败，请检查" + credentialStore)
 			}
-			return errors.New("无法移除原网站账号，请检查钥匙串权限后重试")
+			return errors.New("无法移除原网站账号，请检查" + credentialStore + "权限后重试")
 		}
 	}
 	return nil

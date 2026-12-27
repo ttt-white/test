@@ -152,7 +152,7 @@ func newWorkbench(root, home string, store keyStore) (*Workbench, error) {
 func (w *Workbench) path() string { return filepath.Join(w.home, "workspace.json") }
 
 func writeAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".save-*")
+	f, err := privateTempFile(filepath.Dir(path))
 	if err != nil {
 		return err
 	}

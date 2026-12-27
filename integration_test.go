@@ -15,14 +15,10 @@ import (
 	"time"
 )
 
-// Run the real SDK and Chromium against a local model double. We never
-// read credentials from the user's keychain or contact a remote provider.
-func TestRunnerIntegration(t *testing.T) {
-	if os.Getenv("WORKBENCH_INTEGRATION") != "1" {
-		t.Skip("set WORKBENCH_INTEGRATION=1 to run Chromium")
-	}
-	w := newTestApp(t)
-	var clicks, plans atomic.Int32
+// A local page and model only. Shared with the packaged Windows check.
+func localModelFixture(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.Int32) {
+	t.Helper()
+	clicks, plans := new(atomic.Int32), new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/broken":
@@ -91,6 +87,17 @@ func TestRunnerIntegration(t *testing.T) {
 		rw.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(rw).Encode(map[string]any{"id": "mock", "model": "deepseek-flash", "object": "chat.completion", "choices": []any{map[string]any{"index": 0, "finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": content}}}, "usage": map[string]int{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
 	}))
+	return server, clicks, plans
+}
+
+// Run the real SDK and Chromium against a local model double. We never
+// read credentials from the user's keychain or contact a remote provider.
+func TestRunnerIntegration(t *testing.T) {
+	if os.Getenv("WORKBENCH_INTEGRATION") != "1" {
+		t.Skip("set WORKBENCH_INTEGRATION=1 to run Chromium")
+	}
+	w := newTestApp(t)
+	server, clicks, plans := localModelFixture(t)
 	defer server.Close()
 	p, err := w.SaveProvider(mockProvider(server.URL+"/v1"), demoKey)
 	if err != nil {

@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -70,12 +70,22 @@ var errSourceChanged = errors.New("关联目录或源码已变化，请按当前
 
 const maxSourceFolders = 16
 
-func fileIdentity(info os.FileInfo) string {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
+// The identity is taken from the opened root, never by reopening its name.
+func sourceIdentity(root *os.Root, expected os.FileInfo) string {
+	dir, err := root.Open(".")
+	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
+	defer dir.Close()
+	st, err := dir.Stat()
+	if err != nil || !st.IsDir() || sourceLink(st) || !os.SameFile(expected, st) {
+		return ""
+	}
+	return directoryIdentity(dir, st)
+}
+
+func validSourcePath(path string) bool {
+	return path != "." && fs.ValidPath(path) && filepath.IsLocal(path) && !strings.ContainsAny(path, `\:`)
 }
 
 // Pin the directory chosen in the native dialog, even across application
@@ -85,14 +95,14 @@ func (folder SourceFolder) open() (*os.Root, error) {
 		return nil, errSourceFolder
 	}
 	info, err := os.Lstat(folder.Path)
-	if err != nil || !info.IsDir() || fileIdentity(info) != folder.Identity {
+	if err != nil || !info.IsDir() || sourceLink(info) {
 		return nil, errSourceFolder
 	}
 	root, err := os.OpenRoot(folder.Path)
 	if err != nil {
 		return nil, errSourceFolder
 	}
-	if info, err = root.Stat("."); err != nil || fileIdentity(info) != folder.Identity {
+	if sourceIdentity(root, info) != folder.Identity {
 		root.Close()
 		return nil, errSourceFolder
 	}
@@ -102,15 +112,15 @@ func (folder SourceFolder) open() (*os.Root, error) {
 // Check every component before opening. Root additionally enforces containment
 // if a concurrent rename happens between the metadata check and the read.
 func sourceStat(root *os.Root, path string) (os.FileInfo, error) {
-	if !filepath.IsLocal(path) || filepath.Clean(path) != path || path == "." {
+	if !validSourcePath(path) {
 		return nil, errSourceFolder
 	}
 	for i := 0; i <= len(path); i++ {
-		if i < len(path) && path[i] != filepath.Separator {
+		if i < len(path) && path[i] != '/' {
 			continue
 		}
 		st, e := root.Lstat(path[:i])
-		if e != nil || st.Mode()&os.ModeSymlink != 0 {
+		if e != nil || sourceLink(st) {
 			return nil, errSourceFolder
 		}
 		if i == len(path) {
@@ -128,12 +138,12 @@ func sourceBytes(root *os.Root, path string, maxSize int64) ([]byte, error) {
 	if e != nil || !st.Mode().IsRegular() || st.Size() > maxSize {
 		return nil, errSourceFolder
 	}
-	file, e := root.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, e := root.OpenFile(path, sourceFileFlags, 0)
 	if e != nil {
 		return nil, errSourceFolder
 	}
 	defer file.Close()
-	if current, e := file.Stat(); e != nil || !current.Mode().IsRegular() || !os.SameFile(st, current) {
+	if current, e := file.Stat(); e != nil || !current.Mode().IsRegular() || sourceLink(current) || !os.SameFile(st, current) {
 		return nil, errSourceFolder
 	}
 	b, e := io.ReadAll(io.LimitReader(file, maxSize+1))
@@ -144,7 +154,7 @@ func sourceBytes(root *os.Root, path string, maxSize int64) ([]byte, error) {
 }
 
 func newSourceFolder(path string) (SourceFolder, error) {
-	if info, err := os.Lstat(filepath.Clean(path)); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(filepath.Clean(path)); err != nil || !info.IsDir() || sourceLink(info) {
 		return SourceFolder{}, errSourceFolder
 	}
 	path, err := filepath.EvalSymlinks(path)
@@ -152,7 +162,7 @@ func newSourceFolder(path string) (SourceFolder, error) {
 		return SourceFolder{}, errSourceFolder
 	}
 	st, e := os.Lstat(path)
-	if e != nil || !st.IsDir() || sourceIgnored(filepath.Base(path)) {
+	if e != nil || !st.IsDir() || sourceLink(st) || sourceIgnored(filepath.Base(path)) {
 		return SourceFolder{}, errSourceFolder
 	}
 	if home, err := os.UserHomeDir(); err == nil {
@@ -160,7 +170,16 @@ func newSourceFolder(path string) (SourceFolder, error) {
 			return SourceFolder{}, errors.New("请选择具体项目目录，不能关联整个用户目录")
 		}
 	}
-	folder := SourceFolder{ID: rand.Text(), Path: path, Alias: filepath.Base(path), Identity: fileIdentity(st)}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return SourceFolder{}, errSourceFolder
+	}
+	defer root.Close()
+	identity := sourceIdentity(root, st)
+	if identity == "" {
+		return SourceFolder{}, errSourceFolder
+	}
+	folder := SourceFolder{ID: rand.Text(), Path: path, Alias: filepath.Base(path), Identity: identity}
 	return folder, nil
 }
 

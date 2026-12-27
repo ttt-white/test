@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { chromium } from 'playwright'
 import { recordActions } from './manual-recorder.mjs'
@@ -7,8 +6,8 @@ const input = createInterface({ input: process.stdin })
 const read = input[Symbol.asyncIterator]()
 const { url } = JSON.parse((await read.next()).value)
 const finish = read.next()
-const stable = process.platform === 'darwin' && existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-const browser = await chromium.launch({ headless: false, ...(stable ? { channel: 'chrome' } : {}) })
+const channel = process.env.WB_BROWSER_CHANNEL
+const browser = await chromium.launch({ headless: false, ...(channel ? { channel } : {}) })
 try {
   const context = await browser.newContext({ acceptDownloads: false, viewport: null })
   const page = await context.newPage()

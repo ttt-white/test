@@ -542,9 +542,7 @@ func TestAPIFlowBackupAndCleanup(t *testing.T) {
 	if err != nil || len(configs) != 1 {
 		t.Fatal(configs, err)
 	}
-	if info, err := configs[0].Info(); err != nil || info.Mode().Perm()&0077 != 0 {
-		t.Fatal("unexpected permissions on flow configuration", err)
-	}
+	checkPrivateFile(t, filepath.Join(dir, configs[0].Name()))
 	scope := APIFlowSites{CaseID: row.ID, ProjectID: row.ProjectID, Origin: row.URL, Sites: []string{"https://warehouse.example.invalid"}}
 	if err = d.SaveAPIFlowSites(scope); err != nil {
 		t.Fatal(err)

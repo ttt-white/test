@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -44,12 +45,26 @@ new run('createTaskSpace', 'listTaskSpaces', 'useTaskSpace', fs.readFileSync(0, 
 	for _, scenario := range []string{"partial", "cancel", "cleanup"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "ego-browser"), []byte(cli), 0700); err != nil {
+			w := newTestApp(t)
+			script := "ego-browser"
+			if runtime.GOOS == "windows" {
+				// The CLI is invoked with "nodejs" as its first argument. A copy of
+				// node.exe will run that file in our isolated working directory.
+				binary, err := os.ReadFile(nodeBinary())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(filepath.Join(dir, "ego-browser.exe"), binary, 0700); err != nil {
+					t.Fatal(err)
+				}
+				script = "nodejs"
+				t.Chdir(dir)
+			}
+			if err := os.WriteFile(filepath.Join(dir, script), []byte(cli), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			t.Setenv("TEST_EGO_SCENARIO", scenario)
-			w := newTestApp(t)
 			var ids []string
 			for _, c := range w.state.Cases[:4] {
 				ids = append(ids, c.ID)

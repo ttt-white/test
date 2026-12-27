@@ -1,4 +1,4 @@
-//go:build workbench_native_test
+//go:build workbench_native_test && (darwin || windows)
 
 package main
 
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,9 @@ func TestMain(m *testing.M) {
 		panic("expected an isolated portable service")
 	}
 	root := filepath.Join(tmp, appName+".app", "Contents", "Resources", "runner")
+	if runtime.GOOS == "windows" {
+		root = filepath.Join(tmp, "测试 程序", "runner")
+	}
 	c := &localClient{home: home, root: root}
 	var err error
 	c.client, err = c.dial()
@@ -73,12 +77,18 @@ func TestMain(m *testing.M) {
 	}
 	mygo.SetFrontend(os.DirFS("dist"))
 	prepareDesktop(app)
-	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	if runtime.GOOS == "darwin" {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
 	result := make(chan error, 1)
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 	mygo.App.WhenReady(func() {
-		checkChineseMenu()
+		if runtime.GOOS == "darwin" {
+			checkChineseMenu()
+		} else if !mygo.WebViewAvailable() {
+			panic("WebView2 Runtime unavailable")
+		}
 		options := mygo.PageOptions{Session: mygo.NewEphemeralSession()}
 		if metrics {
 			// Keep requestAnimationFrame active without stealing the user's focus.

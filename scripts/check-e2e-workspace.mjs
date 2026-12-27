@@ -55,6 +55,7 @@ function bridge() {
       { step: 2, method: 'POST', at: stamp + 8100, path: '/orders/{param1}', query: ['page'], status: 403, elapsed: 121 },
     ],
   }
+  const windows = /Windows NT/i.test(navigator.userAgent)
   const components = [
     ['node', 'Node.js', '24.2.0', 'ready', false],
     ['npm', 'npm', '11.2.0', 'ready', false],
@@ -65,6 +66,7 @@ function bridge() {
     ['chromium-headless-shell', 'Chromium Headless Shell', '161', 'ready', true],
     ['ffmpeg', 'Playwright FFmpeg', '', 'ready', true],
     ['chrome', 'Google Chrome', '', 'missing', false],
+    ...(windows ? [['msedge', 'Microsoft Edge', '159', 'ready', false]] : []),
     ['system-ffmpeg', '系统 FFmpeg', '', 'missing', false],
     ['ego', 'ego lite', '', 'missing', false],
   ].map(([id, name, version, status, installable]) => ({
@@ -75,7 +77,9 @@ function bridge() {
     installable,
     size: status === 'ready' ? 5242880 : 0,
     message: id === 'chromium' ? '可视化执行与录制' : '',
-    path: status === 'ready' ? '/tmp/fixture/Library/Application Support/Midscene Workbench/runtime/' + id : '',
+    path: status !== 'ready' ? '' : windows
+      ? 'C:\\Users\\测试 用户\\AppData\\Roaming\\Midscene Workbench\\runtime\\' + id
+      : '/tmp/fixture/Library/Application Support/Midscene Workbench/runtime/' + id,
   }))
   window.progress = {}
   window.testRun = result
@@ -143,6 +147,12 @@ function bridge() {
             return structuredClone(item)
           }
           throw Error('[RUNTIME_MISSING] 请前往「运行环境」安装或修复 Node.js 24+ 和 npm')
+        case 'Audit':
+          return []
+        case 'Setup':
+          return { cli: "& 'C:\\测试 程序\\Test.exe' agent doctor --json | Out-Host", codex: 'codex mcp add midscene' }
+        case 'Search':
+          return { hits: [], total: 0, offset: 0, limit: 30 }
         case 'OpenNodeDownload':
           window.openedNodePage = true
           return
@@ -401,6 +411,23 @@ try {
   await tab('运行环境')
   await expect(btn('安装 Chromium')).toBeEnabled()
   await shot('runtime-light')
+  await expect(page.locator('.runtime-summary')).toContainText('标准组件 7 / 8 就绪')
+  const details = btn('Playwright 详情')
+  await expect(btn('修复 Playwright')).toHaveCount(0)
+  await details.focus()
+  await page.keyboard.press('Enter')
+  await expect(details).toHaveAttribute('aria-expanded', 'true')
+  await expect(btn('修复 Playwright')).toBeEnabled()
+  await expect(page.locator('#runtime-playwright')).toContainText(/Midscene Workbench[\\/]runtime[\\/]playwright/)
+  await btn('切换到深色').click()
+  await page.setViewportSize({ width: 360, height: 480 })
+  await shot('runtime-details-dark')
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await btn('切换到浅色').click()
+  await btn('仅看待处理').click()
+  await expect(page.locator('.runtime-row')).toHaveCount(1)
+  await expect(page.locator('.runtime-row')).toContainText('Chromium')
+  await btn('仅看待处理').click()
   await btn('安装 Chromium').click()
   await expect(page.getByLabel('组件安装进度')).toHaveAttribute('value', '34')
   await expect(btn('安装缺失组件')).toBeDisabled()
@@ -417,9 +444,12 @@ try {
   await expect(btn('取消安装')).toBeVisible()
   await page.evaluate(() => {
     window.progress.status = 'failed'
+    window.progress.stage = 'Chromium 安装失败'
     window.progress.error = '网络中断'
   })
   await expect(page.locator('.install-progress')).toContainText('网络中断')
+  await expect(page.locator('.runtime-row[data-state=failed]')).toContainText('Chromium')
+  await shot('runtime-failed')
   await btn('重试').click()
   await expect(btn('取消安装')).toBeVisible()
   await page.setViewportSize({ width: 360, height: 480 })
@@ -432,6 +462,9 @@ try {
   await expect(page.locator('.runtime-indicator')).toContainText('环境就绪')
   await tab('运行环境')
   await expect(page.locator('.install-progress')).toContainText('已安装并验证')
+  await expect(page.locator('.runtime-summary')).toContainText('标准组件已就绪')
+  await btn('关闭安装提示').click()
+  await expect(page.locator('.install-progress')).toHaveCount(0)
   await expect(btn('安装 Chromium')).toHaveCount(0)
   await expect(btn('本地自检')).toBeEnabled()
   await btn('本地自检').click()
@@ -596,6 +629,52 @@ try {
   await expect(name).toBeFocused()
   assert.deepEqual(errors, [])
   console.log('PASS typing through first save and case switching before a delayed save completes')
+  const win = await browser.newPage({
+    viewport: { width: 1280, height: 820 },
+    reducedMotion: 'reduce',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0',
+  })
+  win.setDefaultTimeout(5000)
+  win.on('pageerror', (e) => errors.push(e.message))
+  await win.route('**/*', (route) => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort())
+  await win.addInitScript({
+    content: '(' + mockDesktop.toString() + ')(' + JSON.stringify(seed) + ');(' + bridge.toString() + ')()',
+  })
+  await win.goto(url)
+  const winTab = (name) => btn(name, win.getByRole('navigation', { name: '工作空间' })).click()
+  await expect(btn('全局搜索', win)).toHaveAttribute('title', '全局搜索 (Ctrl K)')
+  await expect(win.locator('.search-box kbd')).toHaveText('Ctrl F')
+  await win.keyboard.press('Control+f')
+  await expect(win.getByLabel('搜索用例')).toBeFocused()
+  await win.keyboard.press('Control+k')
+  await expect(win.getByRole('dialog')).toBeVisible()
+  await win.keyboard.press('Escape')
+  assert(await win.evaluate(() => ['F5', 'r'].every((key) => !window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, ctrlKey: key === 'r' })))))
+  await winTab('模型配置')
+  await expect(win.locator('.config-hint')).toContainText('凭据管理器')
+  await winTab('Agent 接入')
+  await expect(win.locator('.console-hint').filter({ hasText: 'PowerShell' })).toBeVisible()
+  await winTab('运行环境')
+  await expect(win.locator('.runtime-summary')).toContainText('标准组件 7 / 8 就绪')
+  await expect(win.getByRole('region', { name: 'Microsoft Edge' })).toContainText('验证可用性')
+  await win.locator('.runtime-tools summary').click()
+  await expect(win.locator('.runtime-tools')).toContainText('Windows 10')
+  await btn('Node.js 详情', win).click()
+  await expect(win.locator('#runtime-node')).toContainText('node.exe')
+  await btn('Midscene 详情', win).click()
+  await expect(win.locator('#runtime-midscene')).toContainText('C:\\Users\\测试 用户\\AppData\\Roaming\\Midscene Workbench\\runtime\\midscene')
+  await expect(btn('修复 Midscene', win)).toBeEnabled()
+  if (process.env.WB_UI_SHOTS) await win.screenshot({ path: join(process.env.WB_UI_SHOTS, 'runtime-windows.png') })
+  await win.setViewportSize({ width: 360, height: 480 })
+  await btn('切换到深色', win).click()
+  await btn('修复 Midscene', win).scrollIntoViewIfNeeded()
+  for (const el of await win.locator('.runtime-page, .runtime-items, .runtime-detail:visible').all()) {
+    assert(await el.evaluate((item) => item.scrollWidth <= item.clientWidth + 2), 'Windows path should wrap on narrow displays')
+  }
+  if (process.env.WB_UI_SHOTS) await win.screenshot({ path: join(process.env.WB_UI_SHOTS, 'runtime-windows-dark.png') })
+  assert.deepEqual(errors, [])
+  await win.close()
+  console.log('PASS Windows keyboard, credential and PowerShell labels, Edge detection and long paths at 360 px')
 } finally {
   await browser.close()
   await server.close()

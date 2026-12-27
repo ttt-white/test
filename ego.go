@@ -5,26 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
-
-func egoBinary() string {
-	if bin, err := exec.LookPath("ego-browser"); err == nil {
-		return bin
-	}
-	home, _ := os.UserHomeDir()
-	for _, path := range []string{filepath.Join(home, ".local/bin/ego-browser"), "/opt/homebrew/bin/ego-browser", "/usr/local/bin/ego-browser"} {
-		if bin, err := exec.LookPath(path); err == nil {
-			return bin
-		}
-	}
-	return ""
-}
 
 // Each Playwright parallelIndex owns a TaskSpace for the entire batch, even
 // if its worker process is replaced. Put the number first on ego lite cards.
@@ -56,7 +40,7 @@ func (p *egoPool) round(ctx context.Context, body string) (string, error) {
 	cmd := exec.CommandContext(ctx, p.binary, "nodejs")
 	// The parent handles terminal interrupts. An interrupted management
 	// round could otherwise lose IDs before the parent can release them.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	separateProcess(cmd)
 	cmd.Env = connection{}.env()
 	cmd.Stdin = strings.NewReader("const spaces = " + string(spaces) + ";\n" + body)
 	data, err := cmd.Output()

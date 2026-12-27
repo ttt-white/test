@@ -1,3 +1,4 @@
+import { shortcutKey } from '@/lib/platform'
 import '@/styles/api-flow.css'
 import '@/styles/api.css'
 import '@/styles/regression.css'
@@ -246,7 +247,7 @@ export default function APIFlows(props: Props) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          {!query && <kbd>⌘ F</kbd>}
+          {!query && <kbd>{shortcutKey} F</kbd>}
         </div>
         <div className="all-row">
           <Checkbox

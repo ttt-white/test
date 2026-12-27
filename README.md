@@ -6,9 +6,29 @@
 
 第一次使用可从第 1 章的本地自检和第 2 章的免模型表单练习开始。只测接口可从第 7 章开始。第 12 章说明如何导入用例、备份和恢复，第 14 章提供常见问题速查。
 
-在 Mac 上用中文步骤、浏览器脚本或 Midscene YAML 测试网页，也可以直接调试 HTTP 接口、导入 OpenAPI / Swagger JSON 并运行接口回归。桌面端、CLI 和 MCP 共用本机 Go 服务、用例库、模型选择和运行记录。前端采用 MyGo、React、Tailwind CSS 和 shadcn/ui，Node 进程负责 Playwright Test 调度、Midscene 操作及回放。
+在 Windows 10 / 11 x64 或 macOS 上用中文步骤、浏览器脚本或 Midscene YAML 测试网页，也可以直接调试 HTTP 接口、导入 OpenAPI / Swagger JSON 并运行接口回归。桌面端、CLI 和 MCP 共用本机 Go 服务、用例库、模型选择和运行记录。前端采用 MyGo、React、Tailwind CSS 和 shadcn/ui，Node 进程负责 Playwright Test 调度、Midscene 操作及回放。
 
 ## 第一次运行
+
+### 使用 Windows 独立版
+
+同一份 x64 安装包用于 Windows 10 和 Windows 11。建议在 Windows 10 22H2 或 Windows 11 上使用当前的 [WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。如果打开时提示缺少 WebView2，请按提示从微软安装，然后重新打开 Test。
+
+1. 双击 `test-setup-0.1.0-amd64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\Test`。免安装时，先完整解压 `Test-windows-x64.zip`，保留 `Test.exe` 旁的 `runner` 文件夹和使用手册。两个版本使用同一用户的工作区。升级前请保存编辑、结束任务并退出旧版。
+2. 在「配置管理 → 运行环境」安装或选择带 npm 的 Node.js 24+。若刚安装后仍找不到，点击「选择 Node」，选择 `C:\Program Files\nodejs\node.exe`，也可在 PowerShell 用 `where.exe node` 查找。纯 HTTP 调试、编辑和历史浏览无需 Node.js。
+3. 点击「安装缺失组件」，等待进度完成。执行「本地自检」后，再点侧栏的「浏览器自检」。安装失败时可展开对应组件核对路径，检查网络、npm 源和用户写入权限后点「重试」。
+
+[Playwright 的系统要求](https://playwright.dev/docs/intro#system-requirements)列出 Windows 11 及以上版本。工作台保留 Windows 10 兼容路径，浏览器执行以本机自检为准。可视化模式和录制依次查找 Chrome、Edge、Chromium。无头模式优先使用 Headless Shell，缺少时依次查找完整 Chromium、Chrome 和 Edge。Windows 会跳过本地自检启动失败的浏览器。修复后请再次点击「本地自检」。切换浏览器只发生在执行前，工作台不会自动重跑已开始的操作。录屏需要 Playwright FFmpeg，也可以在「运行设置」关闭录屏。
+
+工作区默认位于 `%APPDATA%\Midscene Workbench`，包括用例、历史记录和按需安装的组件。模型密钥、网站登录信息和接口密钥由 Windows 凭据管理器保存。下文中的「钥匙串」在 Windows 上对应「凭据管理器」，⌘ 对应 Ctrl。全局搜索按 `Ctrl+K`，筛选用例按 `Ctrl+F`，保存按 `Ctrl+S`。
+
+默认安装目录的 PowerShell 示例，使用 ZIP 时请把第一行换成实际解压路径。
+
+```powershell
+$App = Join-Path $env:LOCALAPPDATA 'Programs\Test\Test.exe'
+& $App agent doctor --json | Out-Host
+& $App e2e --smoke --headless | Out-Host
+```
 
 ### 使用 macOS 独立版
 
@@ -16,22 +36,26 @@
 
 macOS 菜单栏和窗口标题均显示「Test」，文件、编辑、显示、窗口菜单及打开和保存面板均使用简体中文。原有工作区和用例保持不变。若配置过命令行或 MCP 启动路径，请更新为 `Test.app/Contents/MacOS/Test`。若仍显示旧菜单，请保存编辑内容并退出旧版，再打开新版。
 
-1. 没有 Node.js 或版本低于 24 时，点「官方下载」打开 [Node.js 安装页](https://nodejs.org/zh-cn/download)。安装 Node.js 24+ 及 npm 后点「重新检测」。支持 Homebrew、NVM、系统路径和「选择 Node」。手选路径优先，文件移动后可重新选择或恢复自动查找。
-2. 点「安装缺失组件」可补齐全部标准执行组件，也可按下面的功能表逐项安装。进度显示当前阶段和百分比。可以回到编辑页，随后再查看进度、取消或重试。首次安装需联网，启动、自检、CLI、MCP 和定时任务均不会触发安装。
+### 安装与检查运行组件
+
+1. 没有 Node.js 或版本低于 24 时，点「官方下载」打开 [Node.js 安装页](https://nodejs.org/zh-cn/download)。安装 Node.js 24+ 及 npm 后点「重新检测」。支持系统路径、NVM、macOS Homebrew 和「选择 Node」。手选路径优先，文件移动后可重新选择或恢复自动查找。
+2. 点「仅看待处理」可筛出尚未就绪的标准组件。按下表逐项安装，或点「安装缺失组件」一次补齐。可选工具单独列出。安装时可以回到编辑页，随后再查看进度、取消或重试。首次安装需联网，启动、自检、CLI、MCP 和定时任务均不会触发安装。
 3. 点「本地自检」核对组件加载与浏览器启动。需要验证完整执行链时，在侧栏点「浏览器自检」。如使用模型，在「模型配置」选择供应商和模型。用于项目开发的 `.env.local` 不会随应用分发。
 
 | 要做的事                                          | 独立版需要的组件                                                                      |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | 普通编辑、历史浏览、HTTP 调试与回归、OpenAPI 导入 | 内置 Go 服务即可                                                                      |
 | YAML 保存与导入校验                               | Node.js 和 YAML 基础组件                                                              |
-| 可视化录制                                        | Node.js、全局 Playwright、系统 Chrome 或匹配的 Chromium                               |
-| 网页脚本                                          | Node.js、基础组件、全局 Playwright 和可用浏览器。无头模式使用 Headless Shell          |
+| 可视化录制                                        | Node.js、全局 Playwright、系统 Chrome、Windows Edge 或匹配的 Chromium                               |
+| 网页脚本                                          | Node.js、基础组件、全局 Playwright 和可用浏览器。无头模式优先使用 Headless Shell          |
 | AI 或 YAML 执行                                   | 在对应脚本环境上加 Midscene。根据步骤判断是否调用模型                                 |
 | ego lite                                          | Node.js、基础组件、全局 Playwright 和已启用 CLI 的 ego lite。AI 与 YAML 另需 Midscene |
-| 录屏                                              | Chromium 或 Chrome 需要 Playwright FFmpeg。MP4 转码和 ego lite 录屏需系统 FFmpeg      |
+| 录屏                                              | Chromium、Edge 或 Chrome 需要 Playwright FFmpeg。MP4 转码和 ego lite 录屏需系统 FFmpeg      |
 | 回放                                              | 已生成索引可直接读取，旧版报告首次解析需要 Node.js 和 Midscene                        |
 
-本次 Test macOS arm64 构建的 DMG 为 9.53 MiB，安装后应用约 20.41 MiB。按需下载的组件另占磁盘空间。详见[安装、版本策略与验收记录](docs/e2e-workbench-refactor.md)。
+展开组件右侧的箭头可查看安装路径，以及已就绪组件的修复入口。如果旧版在 Node.js 26 下显示 Playwright 已有版本但校验失败，或 Midscene 下载后仍显示未安装，请更新 Test，退出旧版及其后台后重新检测。新版兼容 Node.js 24 和 26 的模块加载方式，已就绪的 Playwright 可直接复用。
+
+本次 Test Windows x64 安装程序为 6.64 MiB，ZIP 为 8.95 MiB。macOS arm64 的 DMG 为 9.66 MiB，安装后应用约 20.59 MiB。按需下载的组件另占磁盘空间。详见[安装、版本策略与验收记录](docs/e2e-workbench-refactor.md)。
 
 ### 从源码开发
 
@@ -71,7 +95,7 @@ pnpm dev
 
 | 模式     | 执行方式                                                                                                                                                                               |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 可视化   | 默认打开独立窗口，视口随实际窗口变化。macOS 优先使用已安装的稳定版 Chrome，缺少时使用 Playwright Chromium。使用临时配置，逐条创建独立上下文。                                          |
+| 可视化   | 默认打开独立窗口，视口随实际窗口变化。优先使用稳定版 Chrome，Windows 还可使用 Edge，最后使用 Playwright Chromium。使用临时配置，逐条创建独立上下文。                                          |
 | 无头     | Playwright Chromium，视口与屏幕均为 1920 × 1080，DPR 为 1，原始截图同尺寸。                                                                                                            |
 | ego lite | 需安装 ego lite 并启用 ego-browser。每条并行用例独占一个任务空间（TaskSpace），使用该空间的初始页 p1。批次结束或停止后自动关闭本批测试空间，用户已接管的空间会保留。视口跟随实际窗口。 |
 
@@ -160,7 +184,7 @@ pnpm dev
 
 桌面端、`pnpm e2e`、Agent CLI 和 MCP 可同时提交多个批次。工作台在「运行设置」配置共享的**全局并行数**，即使接入开关关闭也生效。首次使用桌面端时沿用已有两种浏览器设置中的较大值，未设置时默认 4。批次提交时锁定本批上限，空出的名额在有等待用例的批次间轮转。调低全局上限时让正在执行的用例正常结束，调高时按各批已有的并行上限补位。等待调度不占用单条用例的 180 秒预算。
 
-「任务中心」列出来源、进度、并行占用和历史批次。停止只影响指定批次。关闭桌面窗口、退出 Agent CLI 或断开 MCP 后，已提交的任务继续。工作区通过私有 Unix Socket 和文件锁共用一个后台进程。没有客户端连接和活动任务约 60 秒后退出。异常退出后，下次启动保留已完成结果，未完成项标记为「已中断」，不会自动重放操作。升级后台代码后请等已有任务结束并关闭旧客户端，待旧服务退出后重新打开。
+「任务中心」列出来源、进度、并行占用和历史批次。停止只影响指定批次。关闭桌面窗口、退出 Agent CLI 或断开 MCP 后，已提交的任务继续。同一工作区通过文件锁共用一个后台进程。Windows 使用仅限本机当前用户的命名管道，macOS 使用私有 Unix Socket。没有客户端连接和活动任务约 60 秒后退出。异常退出后，下次启动保留已完成结果，未完成项标记为「已中断」，不会自动重放操作。升级后台代码后请等已有任务结束并关闭旧客户端，待旧服务退出后重新打开。
 
 运行历史、任务中心的已结束批次、诊断基准和统计结果按每页 30 条加载。活动任务实时显示，历史详情在选中后读取。`summary.json` 是按批次生成的摘要缓存，损坏或与原始结果不同步时会从 `result.json` 重新生成。旧报告没有的步骤状态、录屏或站点不会被推测补齐。
 
@@ -347,7 +371,7 @@ pnpm agent smoke --headless --async --request-id "smoke-$(uuidgen)" --json
 
 ### 注册 stdio MCP
 
-先运行 `pnpm build`。在项目根目录按使用的客户端选择一条命令，或从桌面「Agent 接入」复制。自定义工作区建议用桌面生成的命令，确保 `MIDSCENE_WORKBENCH_HOME` 一致。不要在 MCP 参数里写模型密钥。
+Windows 安装版和 ZIP 版可从桌面「Agent 接入」复制 PowerShell 命令或通用 MCP 配置。macOS 开发版先运行 `pnpm build`，在项目根目录按使用的客户端选择一条命令。自定义工作区建议用桌面生成的命令，确保 `MIDSCENE_WORKBENCH_HOME` 一致。不要在 MCP 参数里写模型密钥。
 
 ```sh
 APP="$PWD/build/darwin-arm64/Test.app/Contents/MacOS/Test"
@@ -355,7 +379,7 @@ codex mcp add midscene -- "$APP" mcp
 claude mcp add --transport stdio midscene -- "$APP" mcp
 ```
 
-通用客户端将以下配置合并到现有 MCP 设置，把路径换成本机绝对路径。可执行文件以 `mcp` 子命令启动，标准输出只传输协议消息。连接后应能列出上表的 17 个工具。普通构建需要从应用所在项目找到 `e2e`、`node_modules` 和本机 Node.js。独立版可将命令改为已安装应用的 `Contents/MacOS/Test` 绝对路径。
+通用客户端将以下配置合并到现有 MCP 设置，把路径换成本机绝对路径。可执行文件以 `mcp` 子命令启动，标准输出只传输协议消息。连接后应能列出上表的 17 个工具。普通构建需要从应用所在项目找到 `e2e`、`node_modules` 和本机 Node.js。独立版请指定已安装的 `Test.exe` 或 `Test.app/Contents/MacOS/Test` 绝对路径。
 
 ```json
 {
@@ -390,7 +414,7 @@ claude mcp add --transport stdio midscene -- "$APP" mcp
 
 「执行结果」和「运行历史」可以打开应用内报告、截图、生成脚本、Midscene 原版回放和连续录屏。回放保留原版时间轴、步骤详情与播放控制，并将常用界面文字译为中文。网页原文、模型输出和部分技术字段保持原样。连续录屏支持拖动进度、跳转步骤、切换用例与倍速。旧记录只会显示当时实际生成的内容。
 
-Test 沿用原数据目录 `~/Library/Application Support/Midscene Workbench`，升级后可以继续使用已有用例和历史记录。可用 `MIDSCENE_WORKBENCH_HOME` 指定独立目录。workspace.json 保存项目组、用例与非敏感配置，runs 下按批次保存 result.json、index.html、截图、录屏及可用的 midscene.html。回放在隔离页面中打开，原文件不改写。截图、脚本、模型回复和视频可能包含页面业务数据，分享或归档前请检查内容。Playwright 录屏在本机转为 MP4，缺少 FFmpeg 时保留 WebM。ego lite 的连续录屏需要 FFmpeg，录制从打开目标页面后开始。
+Windows 使用 `%APPDATA%\Midscene Workbench`，macOS 沿用原数据目录 `~/Library/Application Support/Midscene Workbench`，升级后可以继续使用已有用例和历史记录。可用 `MIDSCENE_WORKBENCH_HOME` 指定独立目录。workspace.json 保存项目组、用例与非敏感配置，runs 下按批次保存 result.json、index.html、截图、录屏及可用的 midscene.html。回放在隔离页面中打开，原文件不改写。截图、脚本、模型回复和视频可能包含页面业务数据，分享或归档前请检查内容。Playwright 录屏在本机转为 MP4，缺少 FFmpeg 时保留 WebM。ego lite 的连续录屏需要 FFmpeg，录制从打开目标页面后开始。
 
 在「运行设置」选择保留全部录屏（默认）、仅保留失败录屏或关闭录屏，对新批次生效。可按开始时间与通过状态预览可释放的空间，确认清单后永久删除对应录屏，保留截图、日志和 Midscene 回放。录屏清单变动时需要重新确认。
 
@@ -403,6 +427,12 @@ Test 沿用原数据目录 `~/Library/Application Support/Midscene Workbench`，
 「运行设置 → 导出备份」把项目、用例、套件、环境、公共步骤、并行数和录屏策略保存为本地 JSON。用例正文、接口配置、脚本和测试数据以明文保存，应妥善保管。备份会排除钥匙串凭据、网站账号绑定、模型配置、Agent 授权、定时计划、历史版本、草稿与运行证据。
 
 「从备份恢复」首先显示数量和失效引用。确认来源可信后，在新项目组中创建独立副本，重建成员与公共步骤引用，同名套件和环境自动编号。原有项目和用例保留。勾选替换设置才会同步全局并行数与录屏策略。恢复后先核对脚本和站点，重新配置所需账号、接口凭据和权限。恢复本身不会执行用例。
+
+## Windows x64 独立安装包
+
+运行 `pnpm build:windows`，产物位于 `build/windows-amd64/`。Windows 上 MyGo 可自动准备 NSIS，跨平台生成安装程序时请将 NSIS 3 的 `makensis` 加入 PATH。只生成便携版可运行 `pnpm build:windows --skip-installer`。打包脚本会核对 x64 程序、执行脚本、版本清单与锁文件，再生成 ZIP 和 `SHA256SUMS.txt`。本地构建默认没有 Windows 代码签名，校验 SHA-256 可核对文件完整性。
+
+在装有 Node.js 24+、npm、pnpm、Go 和 WebView2 的 Windows x64 机器上，从源码目录运行 `pnpm verify:windows`。验收会使用含中文和空格的临时目录、独立 npm 前缀与浏览器缓存，需联网下载组件。测试覆盖缺少 Node 时的桌面启动、依赖安装、CLI 和 MCP、浏览器自检、并行 YAML、取消、截图、录屏与本地模拟模型。安装了 Chrome 或 Edge 时，还会模拟 Headless Shell 损坏并验证备用浏览器。不会使用真实模型账号或修改日常工作区。
 
 ## macOS 独立安装包
 
@@ -450,6 +480,8 @@ WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -run TestEgoParallelIntegration -v 
 WORKBENCH_INTEGRATION=1 WORKBENCH_EGO_INTEGRATION=1 go test -count=1 -race ./...
 pnpm build
 pnpm build:portable
+pnpm build:windows
+pnpm verify:windows
 pnpm benchmark:desktop
 pnpm verify:portable
 WORKBENCH_VERIFY_DOWNLOAD=1 pnpm verify:portable
@@ -465,4 +497,4 @@ WORKBENCH_VERIFY_DOWNLOAD=1 pnpm verify:portable
 
 接口 UI 集成测试通过临时 Chromium、私有管道和本地模拟服务验证三种导入方式、调试、认证、批量执行和报告，使用临时工作区与内存密钥。`TestAPIFlowWorkbenchUI` 还会运行本地订单页面，检查调用顺序、参数补充、断言、套件和重新生成后的配置保留。
 
-`pnpm dev:web` 仅提供浏览器预览和本地编辑。Go 绑定变化后运行 `pnpm generate`。集成测试使用本地页面和模拟模型，需安装 Chromium，启用 `WORKBENCH_EGO_INTEGRATION` 后还会打开 ego lite 测试空间。`pnpm build` 保留普通开发构建，脱离项目运行请使用 `pnpm build:portable` 的产物。
+`pnpm dev:web` 仅提供浏览器预览和本地编辑。Go 绑定变化后运行 `pnpm generate`。集成测试使用本地页面和模拟模型，需安装 Chromium，启用 `WORKBENCH_EGO_INTEGRATION` 后还会打开 ego lite 测试空间。脱离源码运行时，macOS 使用 `pnpm build:portable`，Windows x64 使用 `pnpm build:windows`。

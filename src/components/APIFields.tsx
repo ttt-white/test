@@ -1,3 +1,4 @@
+import { credentialStore } from '@/lib/platform'
 import { desktop, errorText } from '@/desktop'
 import { formatJSON, jsonError } from '@/lib/api'
 import { Workbench, type APIAssertion, type APIParam, type APIRequest, type APISecretRef } from '@/mygo'
@@ -222,7 +223,7 @@ export function APIAuth({ request, update, origin, projectID }: Fields & { origi
       )}
       {(auth === 'bearer' || auth === 'apiKey') &&
         (origin ? <SecretField key={JSON.stringify(ref)} scope={ref} /> : <p>请填写完整请求地址并确认当前环境的站点映射。</p>)}
-      <p>同一工作区、项目组和目标站点下的相同认证配置共用本机钥匙串密钥。切换站点或移动用例后会重新匹配。</p>
+      <p>同一工作区、项目组和目标站点下的相同认证配置共用本机{credentialStore}中的密钥。切换站点或移动用例后会重新匹配。</p>
     </div>
   )
 }
@@ -269,7 +270,7 @@ function SecretField({ scope }: { scope: APISecretRef }) {
       <div className="api-caption">
         <code>{origin}</code>
         <span role="status">
-          {!desktop ? '请在桌面端管理密钥' : saved === undefined ? '' : saved ? '钥匙串中已保存' : '尚未配置密钥'}
+          {!desktop ? '请在桌面端管理密钥' : saved === undefined ? '' : saved ? `${credentialStore}中已保存` : '尚未配置密钥'}
         </span>
       </div>
       <div className="api-secret">

@@ -1,3 +1,4 @@
+import { isWindows } from '@/lib/platform'
 import '@/styles/regression.css'
 import '@/styles/agent.css'
 import { dateText, desktop, previewMessage } from '@/desktop'
@@ -102,10 +103,10 @@ function SetupPanel({ onError }: { onError: (e: unknown) => void }) {
       </pre>
       <p className="console-hint">
         {platform === 'cli'
-          ? '在终端运行环境检查。查询和执行前，请开启接入并保存项目授权。'
+          ? `在${isWindows ? ' PowerShell ' : '终端'}运行环境检查。查询和执行前，请开启接入并保存项目授权。`
           : platform === 'mcp'
             ? '将配置合并到客户端的 MCP 设置，保留已有服务。'
-            : '复制后在终端运行，再到客户端确认工具列表。工作台不会改写客户端配置。'}{' '}
+            : `复制后在${isWindows ? ' PowerShell ' : '终端'}运行，再到客户端确认工具列表。工作台不会改写客户端配置。`}{' '}
         检测仅执行握手、列出工具和查询环境。
       </p>
       {message && <Message error={false}>{message}</Message>}

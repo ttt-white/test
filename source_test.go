@@ -201,6 +201,8 @@ func TestSourceReadBoundaryAndIndex(t *testing.T) {
 	if e != nil || !partial.partial || len(partial.files) > 0 {
 		t.Fatal("limits", e)
 	}
+	// Windows keeps an opened directory in use until its root handle closes.
+	root.Close()
 	if err := os.Rename(dir, dir+"-old"); err != nil {
 		t.Fatal(err)
 	}
@@ -214,10 +216,14 @@ func TestSourceReadBoundaryAndIndex(t *testing.T) {
 
 func TestSourceGitDoesNotRunProjectCommands(t *testing.T) {
 	dir := t.TempDir()
+	gitExe, env := sourceGitTool()
+	if gitExe == "" {
+		t.Skip("Git is not installed")
+	}
 	git := func(args ...string) {
-		cmd := exec.Command("/usr/bin/git", args...)
+		cmd := exec.Command(gitExe, args...)
 		cmd.Dir = dir
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "HOME=" + t.TempDir()}
+		cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "HOME="+t.TempDir())
 		if b, e := cmd.CombinedOutput(); e != nil {
 			t.Fatal(e, string(b))
 		}

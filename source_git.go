@@ -24,7 +24,7 @@ func sourceHEAD(root *os.Root) string {
 		return head
 	}
 	ref, ok := strings.CutPrefix(head, "ref: ")
-	if !ok || !strings.HasPrefix(ref, "refs/") || filepath.Clean(ref) != ref {
+	if !ok || !strings.HasPrefix(ref, "refs/") || !validSourcePath(ref) {
 		return ""
 	}
 	if b, e := sourceBytes(root, ".git/"+ref, 4096); e == nil {
@@ -82,9 +82,14 @@ func sourceGit(ctx context.Context, root *os.Root) (string, string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	command := exec.CommandContext(ctx, "/usr/bin/git", "--no-optional-locks", "--no-replace-objects", "--git-dir="+dir, "--work-tree="+root.Name(), "status", "--porcelain=v1", "--ignore-submodules=all", "--untracked-files=normal", "-z")
+	git, paths := sourceGitTool()
+	if git == "" {
+		return head, unknown
+	}
+	command := exec.CommandContext(ctx, git, "--no-optional-locks", "--no-replace-objects", "--git-dir="+dir, "--work-tree="+root.Name(), "status", "--porcelain=v1", "--ignore-submodules=all", "--untracked-files=normal", "-z")
 	command.Dir = dir
-	command.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_OBJECT_DIRECTORY=" + filepath.Join(root.Name(), ".git", "objects")}
+	hideConsole(command)
+	command.Env = append(paths, "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ATTR_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_OBJECT_DIRECTORY="+filepath.Join(root.Name(), ".git", "objects"))
 	var changed gitChanges
 	command.Stdout = &changed
 	if command.Run() != nil {

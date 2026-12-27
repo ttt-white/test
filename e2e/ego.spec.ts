@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { saveTraffic, type Traffic } from './api-flow'
 import { configureAgent } from './agent'
 import { connectEgo, egoAgent } from './ego'
+import { credentialStore } from './login'
 import { type NativeChoice } from './native-select'
 import { isTodoExample } from './todo'
 import { runYamlSteps } from './yaml'
@@ -94,7 +95,7 @@ for (const [index, row] of rows.entries()) {
       const titlePrefix = isolated ? '使用独立待办列表打开 ' : '打开 '
       await test.step(titlePrefix + row.url, () => client.call('open', { url: row.url, isolated }))
       if (row.hasLogin) {
-        await test.step('网站登录 · 使用本机钥匙串', () =>
+        await test.step('网站登录 · 使用本机' + credentialStore, () =>
           client.call('login', { socket: process.env.WB_LOGIN_SOCKET, id: row.id, url: row.url, index }))
         observing = await watch()
       }

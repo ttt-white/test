@@ -42,7 +42,7 @@ export function recordEgoVideo(destination: string, env: NodeJS.ProcessEnv) {
       '50',
       tmp,
     ],
-    { env, stdio: ['pipe', 'ignore', 'ignore'] },
+    { env, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] },
   )
   const done = new Promise<boolean>((resolve) => {
     encoder.once('error', () => resolve(false))

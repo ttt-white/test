@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { observeCalls } from './api-flow'
 import { configureAgent } from './agent'
-import { loginToSite } from './login'
+import { credentialStore, loginToSite } from './login'
 import { findNativeChoice, isChoiceSelected, type SelectRequest } from './native-select'
 import { observeTargets } from './record'
 import { test as base } from './scheduled'
@@ -77,7 +77,7 @@ async function runCase(page: Page, index: number, row: Case, execute: () => Prom
     if (row.mode !== 'script' && capture) save = await observeTargets(page, join(dir, 'targets-' + index + '.json'))
     await open(page, row.url)
     if (row.hasLogin) {
-      await base.step('网站登录 · 使用本机钥匙串', () => loginToSite(page, { socket: socket!, index, id: row.id, url: row.url }))
+      await base.step('网站登录 · 使用本机' + credentialStore, () => loginToSite(page, { socket: socket!, index, id: row.id, url: row.url }))
       capture = true
       finishFlow = observe()
       await record()

@@ -1,3 +1,4 @@
+import { credentialStore } from '@/lib/platform'
 import { memo } from 'react'
 import { Cpu, EyeOff, Globe, Monitor, MonitorCheck, Network, Play, RefreshCw, Square } from 'lucide-react'
 import { tabLabels, type Tab } from '@/lib/navigation'
@@ -146,7 +147,7 @@ export const WorkbenchToolbar = memo(function WorkbenchToolbar({
           )}
           {casePage && !flowPage && runButton}
           {tab === 'tasks' && <span className="config-hint">全局上限 {limit} 条 · 在运行设置中调整</span>}
-          {tab === 'models' && !busy && <span className="config-hint">密钥保存在本机钥匙串</span>}
+          {tab === 'models' && !busy && <span className="config-hint">密钥保存在本机{credentialStore}</span>}
         </div>
       </header>
       {ego && tab === 'cases' && (

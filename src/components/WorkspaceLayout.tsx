@@ -1,3 +1,4 @@
+import { shortcutKey } from '@/lib/platform'
 import { ManageRuntime } from '@/lib/runtime'
 import { desktop } from '@/desktop'
 import {
@@ -124,7 +125,7 @@ export function EmptyInspector({
       <footer className="workspace-status">
         <RuntimeIndicator missing={missing} checked={checked} />
         <span>{browser}</span>
-        <span className="status-hint">⌘ S 保存</span>
+        <span className="status-hint">{shortcutKey} S 保存</span>
       </footer>
     </>
   )

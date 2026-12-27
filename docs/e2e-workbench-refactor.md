@@ -1,6 +1,6 @@
 # Test 工作台轻量化与 E2E 重构
 
-本文记录从 `31dd411` 迁移到轻量独立版的决策、验收方法与实测结果。开发仍使用 React 19、TypeScript、MyGo、Go、Tailwind CSS 4 和 base-nova。首次安装的操作步骤见 [README](../README.md#使用-macos-独立版)。
+本文记录从 `31dd411` 迁移到轻量独立版的决策、验收方法与实测结果。开发仍使用 React 19、TypeScript、MyGo、Go、Tailwind CSS 4 和 base-nova。首次安装的操作步骤见 [README](../README.md#第一次运行)。
 
 2026 年 12 月 27 日，工作台更名前在 macOS arm64 完成复测，八项预算均通过。安装镜像从 402.84 MiB 降到 9.18 MiB。5,000 条用例的 MyGo 桌面编辑和筛选 P95 分别为 35 ms 和 51 ms。详见[体积数据](#安装包与-web-实测)、[交互数据](#交互实测)和[验收清单](#验收清单)。
 
@@ -18,9 +18,11 @@
 
 ### 发布边界
 
-`pnpm build` 是开发构建，依赖源码目录和项目内的 pnpm 安装。`pnpm build:portable` 在此基础上生成 `build/portable/darwin-<架构>/Test.app` 和 `Test-<架构>.dmg`。可把独立版复制到没有项目源码的目录。
+macOS 下 `pnpm build` 是开发构建，依赖源码目录和项目内的 pnpm 安装。`pnpm build:portable` 在此基础上生成 `build/portable/darwin-<架构>/Test.app` 和 `Test-<架构>.dmg`。可把独立版复制到没有项目源码的目录。
 
 [scripts/package-desktop.mjs](../scripts/package-desktop.mjs) 只按白名单复制工作台维护的执行代码。`Contents/Resources/runner` 内有 `e2e/`、标记 ESM 的 `package.json` 和 `runtime/`，不复制 Node.js、npm、node_modules、浏览器、FFmpeg、环境文件或工作区。脚本核对 [版本清单](../runtime/manifest.json)、两份独立锁文件和开发依赖，拒绝第二份 Playwright 运行时，重新签名后验证镜像并检查预算。本机临时签名只用于本地验收，对外分发还需 Developer ID 签名及 Apple 公证。
+
+Windows 10 / 11 x64 通过 `pnpm build:windows` 生成安装程序和 ZIP，使用[相同的执行资源清单](../scripts/package-runner.mjs)。`Test.exe` 从同级 `runner` 加载执行脚本。Windows 通过选定的 `node.exe` 运行 `npm-cli.js`，本地后台、任务调度、登录和报告使用仅限当前用户的本机命名管道。安装器和执行器通过 Windows 作业对象管理子进程。Windows 10 的浏览器支持边界及验收命令见 [Windows 安装说明](../README.md#使用-windows-独立版)。
 
 ### 按功能准备环境
 
@@ -29,9 +31,9 @@
 | 启动、编辑普通用例、历史与既有截图                 | 应用本体                                                    | 可在无 Node 环境使用                                      |
 | 独立接口、OpenAPI 导入、接口回归、运行已有调用动线 | Go 服务                                                     | 仍须核对目标站点并确认请求                                |
 | YAML 保存和导入校验                                | Node.js 24+、基础组件                                       | 保留编辑内容，可跳到运行环境                              |
-| 录制网页操作                                       | Node.js、全局 Playwright、系统 Chrome 或 Chromium           | 不需要模型、Midscene 或录屏组件                           |
-| 可视化脚本                                         | Node.js、基础组件、全局 Playwright、系统 Chrome 或 Chromium | 使用临时浏览器配置。启用录屏时还需 Playwright FFmpeg      |
-| 无头脚本                                           | 同上，浏览器改为匹配的 Chromium Headless Shell              | 保留 1920 × 1080、DPR 1 的视口                            |
+| 录制网页操作                                       | Node.js、全局 Playwright、Chrome、Windows Edge 或 Chromium           | 不需要模型、Midscene 或录屏组件                           |
+| 可视化脚本                                         | Node.js、基础组件、全局 Playwright、Chrome、Windows Edge 或 Chromium | 使用临时浏览器配置。启用录屏时还需 Playwright FFmpeg      |
+| 无头脚本                                           | 浏览器优先用 Chromium Headless Shell，Windows 可使用完整 Chromium、Chrome 或 Edge              | 保留 1920 × 1080、DPR 1 的视口                            |
 | AI 与 YAML 执行                                    | 在对应脚本环境上加 Midscene 1.21.2                          | AI 操作与断言按实际步骤要求模型。纯本地 YAML 无需模型密钥 |
 | ego lite                                           | Node.js、基础组件、全局 Playwright 调度器、ego-browser CLI  | AI 与 YAML 再加载 Midscene。连续录屏需系统 FFmpeg         |
 | 报告与回放                                         | 既有索引直接读取，旧版回放首次解析需 Node.js 和 Midscene    | 无索引时按需生成 `timeline.json`，保留原报告              |
@@ -41,14 +43,14 @@
 2. 在 [Node.js 官方下载页](https://nodejs.org/zh-cn/download) 安装 Node.js 24+ 和 npm。应用按手选路径、系统 PATH、Homebrew 和 NVM 等位置查找。手选文件移动时可重新选择或恢复自动查找。工具进程优先使用选中的 Node 所在目录。
 3. 用 [npm root -g](https://docs.npmjs.com/cli/v11/commands/npm-root/) 找到当前安装对应的全局 Playwright。未安装或版本偏旧时，由用户点击安装或升级，目标为 `playwright@1.66.1`。高版本先检查可用 API、测试实例和浏览器注册表，通过就复用。自检不兼容则提示手动修复，不自动降级。全局升级会影响同一 npm 前缀下的其他项目。
 4. `runtime/base` 固定 js-yaml 4.3.3 与 dotenv 17.4.2。`runtime/midscene` 固定 @midscene/core、shared 和 web 1.21.2。分别按 [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/) 从锁文件安装，禁用生命周期脚本、审计和资助提示，保持与锁文件相同的 peer 解析选项。安装到工作台用户目录的 `runtime/<组件>/<版本>/install-*`。加载与版本校验通过后原子更新 `active`，失败或取消会清理本次暂存目录并保留先前有效副本。全局 npm 和 Playwright 共享缓存由各自工具管理，不承诺对全局写入做事务回滚。
-5. 根据 [Playwright 浏览器文档](https://playwright.dev/docs/browsers) 区分 `--no-shell` 和 `--only-shell`。使用实际启用的 Playwright 定位本机缓存。可视化执行与录制优先使用系统 Chrome，未安装时才要求完整 Chromium。无头独立安装 Headless Shell。可关闭录屏以减少所需组件。Playwright 的浏览器安装命令也可能同时补齐自身所需的 FFmpeg。
+5. 根据 [Playwright 浏览器文档](https://playwright.dev/docs/browsers) 区分 `--no-shell` 和 `--only-shell`。使用实际启用的 Playwright 定位本机缓存。可视化执行与录制优先使用系统 Chrome，Windows 其次使用 Edge，最后使用完整 Chromium。无头执行优先选 Headless Shell。Windows 在工作区记录自检启动失败的浏览器标识，常规检测、录制和运行都会跳过该版本。更新浏览器或重新自检成功后即可恢复。切换浏览器只发生在运行前，不会重放任何已执行步骤。可关闭录屏以减少所需组件。Playwright 的浏览器安装命令也可能同时补齐自身所需的 FFmpeg。
 6. 一键安装依次检查 Playwright、基础组件、Midscene、Chromium、Headless Shell 和 Playwright FFmpeg，跳过已就绪的组件。若只使用部分功能，建议逐项安装。进度反映阶段及工具输出的百分比，非逐字节下载统计。取消后已完成的组件可继续使用，离开页面仍跟踪安装状态。
 
-用户目录默认为 `~/Library/Application Support/Midscene Workbench`，可用已有的 `MIDSCENE_WORKBENCH_HOME` 隔离。运行环境页按文件大小估算已定位的工具、工作台组件目录及匹配的浏览器缓存。此估算不包括系统 Chrome、其他浏览器版本、npm 缓存、工作区历史、录屏或磁盘分配差异。外置后首次安装包变小，用户安装全部组件后仍需为这些文件留足空间。
+Windows 用户目录默认为 `%APPDATA%\Midscene Workbench`，macOS 默认为 `~/Library/Application Support/Midscene Workbench`，可用已有的 `MIDSCENE_WORKBENCH_HOME` 隔离。运行环境页按文件大小估算已定位的工具、工作台组件目录及匹配的浏览器缓存。此估算不包括系统 Chrome 和 Edge、其他浏览器版本、npm 缓存、工作区历史、录屏或磁盘分配差异。外置后首次安装包变小，用户安装全部组件后仍需为这些文件留足空间。
 
 ### 服务、互斥与兼容
 
-- 协议版本为 7。桌面端通过 `RuntimeStatus()`、`CheckRuntime()`、`InstallRuntime(component)`、`RuntimeInstallStatus(id)` 和 `CancelRuntimeInstall(id)` 管理组件。`ChooseNode(automatic)` 使用原生文件选择器，`OpenNodeDownload()` 只打开官方地址。前端不能提交命令行或自定义安装参数。
+- 协议版本为 8，运行环境管理自版本 7 起可用。桌面端通过 `RuntimeStatus()`、`CheckRuntime()`、`InstallRuntime(component)`、`RuntimeInstallStatus(id)` 和 `CancelRuntimeInstall(id)` 管理组件。`ChooseNode(automatic)` 使用原生文件选择器，`OpenNodeDownload()` 只打开官方地址。前端不能提交命令行或自定义安装参数。
 - 服务将安装限制在允许的组件清单内，安装和切换 Node 使用独占文件锁，运行、录制、验证和旧回放解析持有共享锁。不同窗口不能并发安装同一套组件。取消会终止安装进程组。无写权限时提示选择用户可写 npm 前缀，磁盘不足或下载失败会显示可重试提示，不执行 `sudo`，不把原始 npm 日志或代理地址返回 UI。
 - `[RUNTIME_MISSING]` 指需要安装或修复组件，`[RUNTIME_BUSY]` 指安装或执行冲突。CLI 使用退出码 6，Agent 与 MCP 保留可识别错误，定时任务记录暂停原因。它们没有自动安装路径。旧服务的 `BoardChanges` 调用回退到 `Board`，新安装接口明确提示升级。关闭旧窗口和 MCP 连接后，等任务完成、后台空闲约 60 秒再打开。
 - [运行时加载器](../e2e/runtime-loader.mjs) 在单次 Node 进程与 Playwright worker 内统一 ESM 和 CommonJS 的模块解析，让 CLI、`playwright/test`、Midscene 使用的 `@playwright/test` 共用全局 Playwright，避免修改项目或系统的 `NODE_PATH`。开发模式继续使用现有项目依赖。
@@ -116,7 +118,7 @@
 - 对 1,000 条用例、5,000 条用例、1,000 批历史各做五轮，窗口为 1280 × 820。用例每 50 条一组。每轮连续编辑 20 次、筛选 20 次，搜索唯一尾号、全部名称、项目和空搜索。输入到界面更新后等待两次动画帧，核对内容与焦点。P95 取五轮合并样本排序后的第 95 百分位。挂载数包含用例和分组节点，取采样最大值。
 - 历史每轮遍历全部 34 页，页容量 30，检查末页与挂载行数。模拟桥接另核对分页和详情读取次数。Chromium 首次加载最长任务采用 Long Tasks API，取初始化阶段所有轮次的最大值，未观察到 50 ms 以上任务时记为 < 50 ms。系统 WebView 未提供该 API。
 - Chromium 和 [Swift 系统 WKWebView](../scripts/benchmark-webview.swift) 使用同一生产构建与隔离样本。用例通过浏览器预览的本地存储读取，模拟桌面桥接提供历史。这两组数据用于比较渲染和交互开销。
-- [MyGo 桌面基准](../native_ui_darwin_test.go) 使用测试专用编译标记、非持久化 WebView 和生产前端。独立版 Go 服务从临时目录读取相同的用例与历史文件，经真实的 MyGo 绑定和 IPC 传输。每组复用一个服务，五轮分别启动新窗口，允许复用已建立的历史索引。测试窗口不抢焦点，仅在性能测试期间关闭测试窗口的后台限速。结果不包含完整应用进程的冷启动时间。
+- [MyGo 桌面基准](../native_ui_test.go) 使用测试专用编译标记、非持久化 WebView 和生产前端。独立版 Go 服务从临时目录读取相同的用例与历史文件，经真实的 MyGo 绑定和 IPC 传输。每组复用一个服务，五轮分别启动新窗口，允许复用已建立的历史索引。测试窗口不抢焦点，仅在性能测试期间关闭测试窗口的后台限速。结果不包含完整应用进程的冷启动时间。
 - 原始结果位于 `build/benchmark-chromium.json`、`build/benchmark-webview.json` 和 `build/benchmark-desktop.json`。每次测试覆盖同名文件，避免同时运行构建、浏览器回归和性能测试。
 
 ## 验收清单

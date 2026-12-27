@@ -575,6 +575,7 @@ export interface RuntimeInfo {
 export interface RuntimeInstall {
   id: string;
   component: string;
+  current: string;
   status: string;
   stage: string;
   progress: number;

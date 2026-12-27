@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,6 +19,7 @@ import (
 type RuntimeInstall struct {
 	ID        string `json:"id"`
 	Component string `json:"component"`
+	Current   string `json:"current"`
 	Status    string `json:"status"`
 	Stage     string `json:"stage"`
 	Progress  int    `json:"progress"`
@@ -105,38 +105,47 @@ func (w *Workbench) installRuntime(component string) (RuntimeInstall, error) {
 			i.job.Stage = "已取消，已完成的组件仍可用"
 		default:
 			i.job.Status = "failed"
-			i.job.Stage = "安装未完成"
+			if i.job.Current == "" {
+				i.job.Stage = "无法开始安装"
+			} else {
+				i.job.Stage += " 安装失败"
+			}
 			i.job.Error = installError(err)
 		}
 	}()
 	return i.job, nil
 }
-func (i *runtimeInstaller) update(stage string, percent int) {
+func (i *runtimeInstaller) update(current, stage string, percent int) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	i.job.Current = current
 	i.job.Stage = stage
 	i.job.Progress = max(i.job.Progress, min(99, percent))
 }
 func installError(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "安装超时，请检查网络后重试"
+		return "安装超时，请重试"
 	}
 	if errors.Is(err, syscall.ENOSPC) {
 		return "磁盘空间不足，请清理后重试"
 	}
 	if errors.Is(err, os.ErrPermission) {
-		return "没有写入权限，请改用当前用户有权限的 npm 全局目录"
+		return "没有写入权限，请检查安装目录和 npm 缓存目录的权限"
 	}
 	if errors.Is(err, errRuntime) {
 		return err.Error()
 	}
-	if errors.Is(err, errNewerPlaywright) {
-		return err.Error()
+	for _, safe := range []error{errNewerPlaywright, errModuleLoad, errComponentVersion} {
+		if errors.Is(err, safe) {
+			return safe.Error()
+		}
 	}
-	return "下载或校验失败，请检查网络、代理和 npm 配置后重试"
+	return "安装命令失败，请检查网络、代理和 npm 配置后重试"
 }
 
 var errNewerPlaywright = errors.New("更高版本的 Playwright 自检失败。请手动修复，不会自动降级")
+var errModuleLoad = errors.New("下载已完成，但 Node.js 加载校验失败。请检查组件版本，或切换 Node.js 后重试")
+var errComponentVersion = errors.New("下载的组件版本与要求不符，请检查 npm 源后重试")
 var downloadPercent = regexp.MustCompile(`([0-9]{1,3})%`)
 
 // Never surface raw npm output (proxies and registry URLs can contain secrets).
@@ -160,16 +169,17 @@ func (out *installOutput) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 func installCommand(ctx context.Context, p runtimePaths, dir string, progress func(int), program string, args ...string) error {
-	cmd := exec.CommandContext(ctx, program, args...)
+	cmd := toolCommand(ctx, p.node, program, args...)
 	cmd.Dir = dir
 	cmd.Env = append(toolsEnv(p.node), "npm_config_fetch_retries=2", "npm_config_fetch_timeout=60000")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 3 * time.Second
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	out := &installOutput{progress: progress}
 	cmd.Stdout = out
 	cmd.Stderr = out
-	err := cmd.Run()
+	wait, err := startManaged(ctx, cmd, false)
+	if err == nil {
+		err = wait()
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -208,7 +218,7 @@ func (w *Workbench) installLocal(ctx context.Context, p runtimePaths, id string,
 	}
 	progress(85)
 	if !componentMatches(next, id) {
-		return errors.New("组件版本不匹配")
+		return errComponentVersion
 	}
 	if id == "base" {
 		p.base = next
@@ -217,11 +227,11 @@ func (w *Workbench) installLocal(ctx context.Context, p runtimePaths, id string,
 	} else {
 		p.sdk = next
 		p.base = ""
-		if !fileExists(p.cli()) || compareVersions(packageVersion(p.playwright), verified.Playwright) < 0 {
+		if p.playwright == "" || !fileExists(p.cli()) || compareVersions(packageVersion(p.playwright), verified.Playwright) < 0 {
 			p.playwright = ""
 		}
 	}
-	if _, err = w.probe(ctx, p, id); err != nil {
+	if err = w.verifyInstall(ctx, p, id); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -238,15 +248,34 @@ func (w *Workbench) installLocal(ctx context.Context, p runtimePaths, id string,
 	}
 	return nil
 }
+func (w *Workbench) verifyInstall(ctx context.Context, p runtimePaths, id string) error {
+	if _, err := w.probe(ctx, p, id); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// Do not expose module paths, npm output or the Node stack to the UI.
+		return errModuleLoad
+	}
+	return nil
+}
 func (w *Workbench) runInstall(ctx context.Context, component string) error {
 	node, v, _ := w.selectNode(ctx)
 	if compareVersions(v, strconv.Itoa(verified.Node)) < 0 {
 		return missing("Node.js 24+ 和 npm")
 	}
 	p := w.paths(node)
-	p.locateNPM(ctx, w.home)
-	if p.npm == "" || p.playwright == "" {
+	if component == "base" {
+		p.npm = npmPath(node)
+	} else {
+		p.locateNPM(ctx, w.home)
+	}
+	if p.npm == "" {
 		return missing("npm")
+	}
+	// The SDK has an independent lockfile. It can be installed and checked
+	// without a working global Playwright prefix, just as on a fresh machine.
+	if p.playwright == "" && component != "base" && component != "midscene" {
+		return errNPMRoot
 	}
 	items := []string{component}
 	if component == "all" {
@@ -257,8 +286,11 @@ func (w *Workbench) runInstall(ctx context.Context, component string) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		label := fmt.Sprintf("%d/%d · %s", index+1, len(items), labels[id])
-		progress := func(n int) { w.installer.update(label, (index*100+n)/len(items)) }
+		label := labels[id]
+		if len(items) > 1 {
+			label = fmt.Sprintf("%d/%d · %s", index+1, len(items), label)
+		}
+		progress := func(n int) { w.installer.update(id, label, (index*100+n)/len(items)) }
 		progress(0)
 		p.base = ""
 		p.sdk = ""
@@ -279,10 +311,13 @@ func (w *Workbench) runInstall(ctx context.Context, component string) error {
 			}
 			p.locateNPM(ctx, w.home)
 			progress(85)
-			if packageVersion(p.playwright) != verified.Playwright {
-				return missing("全局 Playwright")
+			if p.playwright == "" {
+				return errNPMRoot
 			}
-			if _, err := w.probe(ctx, p, "playwright"); err != nil {
+			if packageVersion(p.playwright) != verified.Playwright {
+				return errComponentVersion
+			}
+			if err := w.verifyInstall(ctx, p, "playwright"); err != nil {
 				return err
 			}
 		case "base", "midscene":
@@ -324,7 +359,16 @@ func (w *Workbench) runInstall(ctx context.Context, component string) error {
 			if err = installCommand(ctx, p, w.home, progress, p.node, args...); err != nil {
 				return err
 			}
-			browsers, err = w.probe(ctx, p, "playwright")
+			feature := "playwright"
+			if browsers[id].Failed {
+				// A previous launch failed even though the executable exists.
+				// A repair must verify more than just its presence on disk.
+				feature = "check"
+			}
+			browsers, err = w.probe(ctx, p, feature)
+			if browsers[id].Failed {
+				return fmt.Errorf("%w %s 启动失败，请检查系统权限，或使用能通过本地自检的浏览器", errRuntime, labels[id])
+			}
 			if err != nil || !browsers[id].Ready {
 				return missing(labels[id])
 			}
