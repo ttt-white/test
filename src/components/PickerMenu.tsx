@@ -1,3 +1,4 @@
+import '@/styles/picker.css'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { PickerProps } from './shared'
 export default function PickerMenu({
@@ -11,7 +12,8 @@ export default function PickerMenu({
   extra,
 }: PickerProps) {
   return (
-    <Select defaultOpen
+    <Select
+      defaultOpen
       items={options}
       value={value || null}
       disabled={disabled}

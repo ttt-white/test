@@ -37,33 +37,40 @@ export function useRuntime(enabled: boolean, onComplete: () => void) {
   }, [enabled, refresh])
   // Track the task while the user goes back to editing. On completion update
   // both the indicator and the provider probe, even if Settings is unmounted.
-  const activeID=job?.status==='running' ? job.id : ''
-  useEffect(()=>{
-    if(!activeID)return
-    let canceled=false
-    let timer:number
-    async function poll(){
+  const activeID = job?.status === 'running' ? job.id : ''
+  useEffect(() => {
+    if (!activeID) return
+    let canceled = false
+    let timer: number
+    async function poll() {
       try {
-        const next=await Workbench.runtimeInstallStatus(activeID)
-        if(canceled)return
-        setJob(last=>last?.id===next.id && last.status===next.status && last.progress===next.progress && last.stage===next.stage?last:next)
-        if(next.status!=='running'){
+        const next = await Workbench.runtimeInstallStatus(activeID)
+        if (canceled) return
+        setJob((last) =>
+          last?.id === next.id && last.status === next.status && last.progress === next.progress && last.stage === next.stage
+            ? last
+            : next,
+        )
+        if (next.status !== 'running') {
           void refresh().then(onComplete)
           return
         }
-      }catch(error){
-        if(canceled)return
+      } catch (error) {
+        if (canceled) return
         setJob(undefined)
-        void refresh().then(()=>setMessage(errorText(error)))
+        void refresh().then(() => setMessage(errorText(error)))
         return
       }
-      timer=window.setTimeout(()=>void poll(),350)
+      timer = window.setTimeout(() => void poll(), 350)
     }
     void poll()
-    return ()=>{canceled=true;clearTimeout(timer)}
-  },[activeID,onComplete,refresh])
-  async function install(component:string){
-    const task=await Workbench.installRuntime(component)
+    return () => {
+      canceled = true
+      clearTimeout(timer)
+    }
+  }, [activeID, onComplete, refresh])
+  async function install(component: string) {
+    const task = await Workbench.installRuntime(component)
     request.current++
     setChecking(false)
     setMessage('')

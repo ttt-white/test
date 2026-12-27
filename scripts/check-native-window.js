@@ -1,0 +1,71 @@
+// Executed only in the opt-in MyGo test shell, never bundled into the app.
+async function testWindow(fresh) {
+  const find = (query) => document.querySelector(query)
+  const button = (name) => Array.from(document.querySelectorAll('button')).find((el) => el.textContent.trim() === name)
+  async function waitFor(test, note) {
+    const start = performance.now()
+    while (!test()) {
+      if (performance.now() - start > 4500) throw Error(note + ' · ' + (find('.global-error')?.textContent || 'timeout'))
+      await new Promise((resolve) => setTimeout(resolve, 35))
+    }
+  }
+  function fill(query, value) {
+    const el = find(query)
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }))
+  }
+  await waitFor(() => find(fresh ? '#case-steps' : '.cm-content') && find('.runtime-indicator.needs-install'), 'native bootstrap')
+  find('.runtime-indicator').click()
+  await waitFor(() => button('官方下载') && button('安装缺失组件')?.disabled, 'Node download entry')
+  if (fresh) {
+    find('[aria-label="使用帮助"]').click()
+    await waitFor(() => find('.guide-dialog iframe')?.contentDocument?.querySelector('#setup'), 'offline Chinese manual')
+    find('.guide-dialog [data-slot="dialog-close"]').click()
+    await waitFor(() => !find('.guide-dialog'), 'close manual')
+    find('nav [aria-label="接口测试"]').click()
+    await waitFor(() => find('[aria-label="独立接口"]'), 'HTTP view')
+    find('[aria-label="独立接口"]').click()
+    await waitFor(() => button('导入接口') && button('新建'), 'HTTP tools')
+    if (find('.global-error')) throw Error(find('.global-error').textContent)
+    return 'passed'
+  }
+  find('nav [aria-label="端到端测试"]').click()
+  await waitFor(() => button('新建'), 'new case')
+  button('新建').click()
+  await waitFor(() => find('#case-steps'), 'AI editor')
+  fill('#case-name', '原生窗口临时用例')
+  fill('#case-url', 'https://fixture.invalid/')
+  fill('#case-steps', '打开页面')
+  fill('#case-expected', '内容正确')
+  await waitFor(() => find('#case-name').value === '原生窗口临时用例', 'draft')
+  button('保存').click()
+  await waitFor(
+    () => find('.case-link[aria-current] strong')?.textContent === '原生窗口临时用例' && !find('.unsaved'),
+    'no-Node save',
+  )
+  find('[aria-label="删除用例"]').click()
+  await waitFor(() => button('确认移除'), 'confirm removal')
+  button('确认移除').click()
+  await waitFor(
+    () => document.querySelectorAll('.case-link').length === 2 && !find('.project-tree').textContent.includes('原生窗口临时用例'),
+    'cleanup',
+  )
+  find('nav [aria-label="运行历史"]').click()
+  await waitFor(() => find('.history-entry') && find('.step-log')?.textContent.includes('既有步骤'), 'history')
+  // Exercise the exact Worker URL scheme used by the desktop renderer.
+  const worker = new Worker(new URL('/assets/__WORKER_FILE__', location.href), { type: 'module' })
+  try {
+    await new Promise((resolve, reject) => {
+      const frame = new ImageData(2, 1),
+        baseline = new ImageData(2, 1)
+      frame.data[0] = 64
+      worker.onmessage = ({ data }) =>
+        data.count === 1 && data.frame.data[0] === 246 ? resolve() : reject(Error('wrong pixel count'))
+      worker.onerror = () => reject(Error('native screenshot Worker failed'))
+      worker.postMessage({ frame, baseline, threshold: 16 }, [frame.data.buffer, baseline.data.buffer])
+    })
+  } finally {
+    worker.terminate()
+  }
+  return 'passed'
+}

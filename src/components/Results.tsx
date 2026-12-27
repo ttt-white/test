@@ -363,7 +363,7 @@ export function HistoryView({
             </Button>
             {!selected.smoke && (
               <Button size="sm" variant="outline" onClick={() => onAnalyze(selected.id)}>
-                测试分析与重跑
+                失败诊断与重跑
               </Button>
             )}
           </div>

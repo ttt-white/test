@@ -27,9 +27,9 @@ export function projectPath(projects: Project[], id: string) {
   return walkParents(new Map(projects.map((p) => [p.id, p])), id)
 }
 
-export function projectPaths(projects:Project[]) {
-  const groups=new Map(projects.map(p=>[p.id,p]))
-  return new Map(projects.map(p=>[p.id,walkParents(groups,p.id)]))
+export function projectPaths(projects: Project[]) {
+  const groups = new Map(projects.map((p) => [p.id, p]))
+  return new Map(projects.map((p) => [p.id, walkParents(groups, p.id)]))
 }
 function walkParents(byID: Map<string, Project>, id: string) {
   const path: Project[] = []
@@ -61,12 +61,18 @@ export interface Branch {
 }
 
 // Saved rows are immutable. Replacing one case only invalidates its own text.
-const searchText = new WeakMap<TestCase,string>()
+const searchText = new WeakMap<TestCase, string>()
 function indexedText(c: TestCase) {
-  let text=searchText.get(c)
-  if (text===undefined) {
-    text=(c.mode === 'api' ? [c.name,c.url,c.api?.method,'接口测试 HTTP'] : [c.name,c.url,c.steps,c.expected,c.script,c.egoScript,c.yaml]).join(' ').toLowerCase()
-    searchText.set(c,text)
+  let text = searchText.get(c)
+  if (text === undefined) {
+    text = (
+      c.mode === 'api'
+        ? [c.name, c.url, c.api?.method, '接口测试 HTTP']
+        : [c.name, c.url, c.steps, c.expected, c.script, c.egoScript, c.yaml]
+    )
+      .join(' ')
+      .toLowerCase()
+    searchText.set(c, text)
   }
   return text
 }

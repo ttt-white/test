@@ -390,18 +390,7 @@
   background: var(--warn-bg);
   color: var(--warn);
 }
-@media (max-width: 1130px) {
-  .tools .stop-current span {
-    display: none;
-  }
-  .tools .stop-current {
-    padding-inline: 8px;
-  }
-}
 @media (max-width: 960px) {
-  .app-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .console-section {
     padding: 10px;
   }
@@ -450,21 +439,6 @@
   }
 }
 @media (max-width: 625px) {
-  .tools:has(.stop-current) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    row-gap: 5px;
-  }
-  .tools:has(.stop-current) .model-picker {
-    grid-column: 1/-1;
-    max-width: 100%;
-  }
-  .tools:has(.stop-current) .segmented {
-    width: max-content;
-  }
-  .tools:has(.stop-current) .run-button {
-    max-width: 140px;
-  }
   .tools .config-hint {
     font-size: 11px;
   }
@@ -473,21 +447,6 @@
   }
 }
 @media (max-width: 420px) {
-  .tools:has(.stop-current) .run-button svg {
-    display: none;
-  }
-  .tools:has(.stop-current) .run-button {
-    max-width: 122px;
-    font-size: 11px;
-    padding-inline: 5px;
-    overflow: hidden;
-  }
-  .tools:has(.stop-current) .segmented [data-slot='toggle-group-item'] {
-    padding-inline: 5px;
-  }
-  .tools .stop-current {
-    padding-inline: 6px;
-  }
   .console-section .segmented svg {
     display: none;
   }

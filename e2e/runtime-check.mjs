@@ -19,7 +19,9 @@ if (feature === 'base') {
   const peer = await import('@playwright/test')
   const { chromium } = await import('playwright')
   if (test !== peer.test || expect !== require('@playwright/test').expect || typeof test.step !== 'function') throw Error('test')
-  const pw = createRequire(process.env.WB_PLAYWRIGHT_ROOT ? process.env.WB_PLAYWRIGHT_ROOT + '/package.json' : require.resolve('playwright'))
+  const pw = createRequire(
+    process.env.WB_PLAYWRIGHT_ROOT ? process.env.WB_PLAYWRIGHT_ROOT + '/package.json' : require.resolve('playwright'),
+  )
   const { registry } = pw('playwright-core/lib/coreBundle').registry
   const result = {}
   for (const name of ['chromium', 'chromium-headless-shell', 'ffmpeg', 'chrome']) {
@@ -30,12 +32,18 @@ if (feature === 'base') {
       try {
         accessSync(path, constants.X_OK)
         ready = true
-      } catch { /* not executable */ }
+      } catch {
+        /* not executable */
+      }
     }
     result[name] = { path, ready, directory: entry?.directory, version: entry?.browserVersion }
   }
   if (feature === 'check') {
-    for (const [name, channel] of [['chromium-headless-shell', undefined], ['chromium', 'chromium'], ['chrome', 'chrome']]) {
+    for (const [name, channel] of [
+      ['chromium-headless-shell', undefined],
+      ['chromium', 'chromium'],
+      ['chrome', 'chrome'],
+    ]) {
       if (!result[name].ready) continue
       try {
         const browser = await chromium.launch({ headless: true, channel, timeout: 8000 })

@@ -62,7 +62,7 @@ function Recorder({ draft, edit, close, loginPending }: ToolProps) {
       <DialogHeader>
         <DialogTitle>录制网页操作</DialogTitle>
         <DialogDescription>
-          在独立 Chromium 窗口手动操作，关闭录制窗口或点击「结束录制」后生成可编辑的 Playwright 脚本。
+          在独立的 Chrome 或 Chromium 窗口手动操作，关闭录制窗口或点击「结束录制」后生成可编辑的 Playwright 脚本。
         </DialogDescription>
       </DialogHeader>
       <p className="console-hint">
@@ -84,7 +84,9 @@ function Recorder({ draft, edit, close, loginPending }: ToolProps) {
       )}
       {error && <Message>{error}</Message>}
       <DialogFooter>
-        <Button variant="ghost" disabled={running} onClick={manage}>运行环境</Button>
+        <Button variant="ghost" disabled={running} onClick={manage}>
+          运行环境
+        </Button>
         <Button variant="outline" onClick={close}>
           取消
         </Button>
@@ -443,25 +445,29 @@ function SharedSteps({ draft, edit, shared, refresh, ego, close }: ToolProps) {
     </>
   )
 }
-export default function CaseToolDialogs({view, ...toolProps}: ToolProps & {view:string}) {
- return (        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) toolProps.close()
-          }}
-        >
-          <DialogContent className="preset-dialog asset-dialog">
-            {view === 'flow' ? (
-              <Suspense fallback={<Spinner />}><FlowEditor {...toolProps} /></Suspense>
-            ) : view === 'record' ? (
-              <Recorder {...toolProps} />
-            ) : view === 'shared' ? (
-              <SharedSteps {...toolProps} />
-            ) : view === 'data' ? (
-              <DataEditor {...toolProps} />
-            ) : (
-              <Versions {...toolProps} />
-            )}
-          </DialogContent>
-        </Dialog>)
+export default function CaseToolDialogs({ view, ...toolProps }: ToolProps & { view: string }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) toolProps.close()
+      }}
+    >
+      <DialogContent className="preset-dialog asset-dialog">
+        {view === 'flow' ? (
+          <Suspense fallback={<Spinner />}>
+            <FlowEditor {...toolProps} />
+          </Suspense>
+        ) : view === 'record' ? (
+          <Recorder {...toolProps} />
+        ) : view === 'shared' ? (
+          <SharedSteps {...toolProps} />
+        ) : view === 'data' ? (
+          <DataEditor {...toolProps} />
+        ) : (
+          <Versions {...toolProps} />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
 }

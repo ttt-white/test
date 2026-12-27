@@ -1,3 +1,12 @@
+.login-actions,
+.login-target {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.login-warning {
+  color: var(--warn);
+}
 .login-dialog [data-slot='dialog-title'] span {
   margin-left: 4px;
   color: var(--muted-foreground);
@@ -46,8 +55,4 @@
   right: 1px;
   top: 0;
   color: var(--muted-foreground);
-}
-[data-slot='input']::placeholder,
-[data-slot='textarea']::placeholder {
-  color: var(--subtle);
 }

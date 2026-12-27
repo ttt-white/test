@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TestWing 测翼使用手册</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #fff;
+        --text: #273950;
+        --title: #10294c;
+        --blue: #125bc7;
+        --muted: #516782;
+        --tint: #edf5ff;
+        --rule: #d9e3ef;
+        --panel: #f5f8fc;
+      }
+      @media screen {
+        :root.dark {
+          color-scheme: dark;
+          --paper: #1d1f2a;
+          --text: #d3dbee;
+          --title: #f1f5ff;
+          --blue: #8cc0ff;
+          --muted: #a8bad1;
+          --tint: #203757;
+          --rule: #39435c;
+          --panel: #232a39;
+        }
+      }
+      * { box-sizing: border-box }
+      body {
+        margin: 0 auto;
+        background: var(--paper);
+        color: var(--text);
+        font: 15px/1.8 -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        overflow-wrap: anywhere;
+        max-width: 1100px;
+      }
+      header p:last-child { display: flex; flex-wrap: wrap; gap: 4px 1em }
+      a { color: var(--blue); text-underline-offset: 3px }
+      a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+      h1, h2, h3, strong, th { color: var(--title); font-weight: 650 }
+      h1, h2, h3 { line-height: 1.4; margin: 0; text-wrap: balance }
+      h1 { font-size: 2em }
+      h2 { font-size: 1.6em }
+      h2 span { color: var(--blue); padding-right: .7em; font-variant-numeric: tabular-nums }
+      h3 { font-size: 1.14em; margin: 1.3em 0 .45em }
+      p { margin: .6em 0 }
+      ol, ul { margin: .6em 0; padding-left: 1.6em }
+      li + li { margin-top: .42em }
+      li::marker { font-weight: 650; color: var(--blue) }
+      header, section { padding: 28px clamp(16px, 4vw, 42px) }
+      header { padding-bottom: 12px }
+      section { border-top: 1px solid var(--rule); scroll-margin-top: 0 }
+      section > a { display: inline-block; margin-top: .9em; font-size: .9em }
+      .brand { display: flex; align-items: center; gap: .65em; color: var(--blue); font-weight: 650; margin: 0 0 .7em }
+      .brand svg { width: 2em; height: 2em }
+      .lead { color: var(--muted); margin-bottom: 1em }
+      nav { padding: 0 16px 20px; font-size: 14px }
+      nav h2 { font-size: 1em; padding: 6px 9px }
+      nav a { display: flex; align-items: baseline; gap: .75em; padding: 6px 9px; color: var(--text); text-decoration: none; border-radius: 6px }
+      nav a:hover, nav a:focus-visible { background: var(--tint) }
+      nav small { display: none }
+      nav b { color: var(--blue); font-variant-numeric: tabular-nums; font-size: .9em }
+      table { width: 100%; border-collapse: collapse; font-size: .95em; margin: .85em 0 }
+      th, td { border-bottom: 1px solid var(--rule); text-align: left; padding: .55em .72em; vertical-align: top }
+      th { background: var(--panel) }
+      th:first-child { width: 27% }
+      code, pre { font: .92em/1.65 Menlo, Consolas, monospace; background: var(--panel); color: var(--title); border-radius: 4px }
+      code { padding: .12em .28em }
+      pre { margin: .65em 0; padding: .8em 1em; white-space: pre-wrap; border: 1px solid var(--rule) }
+      aside { margin-top: 1.1em; padding: .75em 1em; background: var(--tint); border-left: 3px solid var(--blue) }
+      @media screen and (min-width: 760px) {
+        body { display: grid; grid-template-columns: 216px minmax(0,1fr) }
+        nav { grid-area: 1/1/3/2; position: sticky; top: 0; height: 100vh; overflow: auto; background: var(--panel); padding: 16px 10px }
+        header, main { grid-column: 2 }
+      }
+      @media screen and (max-width: 759px) {
+        body { font-size: 14px }
+        h1 { font-size: 1.65em }
+        nav { padding-inline: 8px }
+        nav a { padding-block: 4px }
+        th, td { padding: .5em .35em }
+        th:first-child { width: 31% }
+      }
+      @media screen and (min-width: 500px) and (max-width: 759px) {
+        nav { columns: 2 }
+        nav h2 { column-span: all }
+        nav a { break-inside: avoid }
+      }
+      @page {
+        size: A4;
+        margin: 20mm 18mm 19mm;
+        @top-left { content: 'TestWing   /   测翼使用手册'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
+        @top-right { content: 'macOS    ·    0.1.0'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
+        @bottom-left { content: '自动化测试工作台'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
+        @bottom-right { content: counter(page) '   /   ' counter(pages); font: 9pt sans-serif; color: #125bc7 }
+      }
+      @media print {
+        :root { color-scheme: light; print-color-adjust: exact; -webkit-print-color-adjust: exact }
+        body { font-size: 11.25pt; line-height: 1.73 }
+        header, section, nav { padding: 0 }
+        header { border-top: 4px solid var(--blue); padding-top: 22px }
+        h1 { font-size: 29pt }
+        nav { font-size: 11.5pt; margin-top: 24px }
+        nav h2 { padding: 0 0 10px; font-size: 14pt }
+        nav small { display: block; margin-left: auto; font-size: .82em; color: var(--muted) }
+        nav a { border-top: 1px solid var(--rule); border-radius: 0; padding: 8px 2px; gap: 18px }
+        section { break-before: page; border: 0 }
+        h2 { padding-bottom: 12px; border-bottom: 2px solid var(--blue) }
+        h3 { margin-top: 1.1em }
+        section > a { display: none }
+        pre { font-size: .86em }
+        pre, tr, aside { break-inside: avoid }
+      }
+    </style>
+  </head>
+  <body id="top">
+    <header>
+      <div class="brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+  <title>TestWing 测翼</title>
+  <defs>
+    <linearGradient id="blue" x1=".26" y1="0" x2=".64" y2="1">
+      <stop stop-color="#48cfff"/>
+      <stop offset=".35" stop-color="#1383ff"/>
+      <stop offset=".8" stop-color="#1251ef"/>
+      <stop offset="1" stop-color="#133acf"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".6"/>
+      <stop offset=".5" stop-color="white" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#0f339a" stop-opacity=".5"/>
+    </linearGradient>
+    <linearGradient id="cyan" gradientUnits="userSpaceOnUse" x1="32" y1="24" x2="71" y2="76">
+      <stop stop-color="#c0fcff"/>
+      <stop offset=".3" stop-color="#80e8ff"/>
+      <stop offset=".75" stop-color="#59dbff"/>
+      <stop offset="1" stop-color="#3ec1ff"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="32" y1="34.5" x2="68.5" y2="64.5">
+      <stop stop-color="#004ba6" stop-opacity="0"/>
+      <stop offset=".38" stop-color="#004ba6" stop-opacity=".55"/>
+      <stop offset=".62" stop-color="#004ba6" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#004ba6" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pearl" x1=".68" y1=".5" x2=".8" y2="1">
+      <stop stop-color="white"/>
+      <stop offset="1" stop-color="#def5ff"/>
+    </linearGradient>
+    <path id="wing" d="M90.5 46.6C91.4 45.5 90.7 44 89.3 44H78.5C73.3 44 71 45.8 67.9 49.8L62.8 56.2
+      45.6 34.2C41.6 29.1 37.2 26.8 31.2 26.8H20.6C19.2 26.8 18.4 28.3 19.3 29.4L57 75.1C59.9 78.6 65.3 78.6 68.2 75.1Z"/>
+    <path id="check" d="M9.5 46.6C8.6 45.5 9.3 44 10.7 44H21.5C26.7 44 29 45.8 32.1 49.8L37.2 56.2
+      56.6 31.4C60.6 26.3 65 24 71 24H81.6C83 24 83.8 25.5 82.9 26.6L43 75.1C40.1 78.6 34.7 78.6 31.8 75.1Z"/>
+  </defs>
+  <path fill="url(#blue)" stroke="url(#edge)" stroke-width=".6" transform="translate(.32 .32) scale(.9936)"
+    d="M35 0H65C76.4 0 82.1 .2 88 3.5A22 22 0 0 1 96.5 12C99.8 17.9 100 23.6 100 35V65C100 76.4 99.8 82.1 96.5 88
+       A22 22 0 0 1 88 96.5C82.1 99.8 76.4 100 65 100H35C23.6 100 17.9 99.8 12 96.5A22 22 0 0 1 3.5 88
+       C.2 82.1 0 76.4 0 65V35C0 23.6 .2 17.9 3.5 12A22 22 0 0 1 12 3.5C17.9 .2 23.6 0 35 0Z"/>
+  <use xlink:href="#wing" fill="url(#cyan)"/>
+  <use xlink:href="#wing" fill="url(#fold)"/>
+  <use xlink:href="#check" fill="#061a78" opacity=".2" y="1.3"/>
+  <use xlink:href="#check" fill="url(#pearl)"/>
+</svg> TestWing 测翼　/　macOS 桌面版</div>
+      <h1>自动化测试工作台使用手册</h1>
+      <p class="lead">第一次使用，可以从本地自检开始。自检通过后，运行一条网页脚本，或用自己的测试接口验证返回值。两条路线都可以先跳过模型配置。</p>
+      <p><a href="#setup">安装与自检</a><a href="#first">跑通网页用例</a><a href="#api">调试接口</a><a href="#faq">排查问题</a></p>
+    </header>
+    <nav aria-label="章节目录">
+      <h2>章节目录</h2>
+      <a href="#setup"><b>01</b>安装与自检<small>第 2 页</small></a>
+      <a href="#first"><b>02</b>第一条网页用例<small>第 3 页</small></a>
+      <a href="#workspace"><b>03</b>导航、分组与文件<small>第 4 页</small></a>
+      <a href="#models"><b>04</b>模型、AI 步骤与登录<small>第 5 页</small></a>
+      <a href="#scripts"><b>05</b>录制、脚本与 YAML<small>第 6 页</small></a>
+      <a href="#data"><b>06</b>公共步骤与多行数据<small>第 7 页</small></a>
+      <a href="#api"><b>07</b>独立接口与断言<small>第 8 页</small></a>
+      <a href="#flow"><b>08</b>接口导入与调用动线<small>第 9 页</small></a>
+      <a href="#suite"><b>09</b>环境、套件与定时<small>第 10 页</small></a>
+      <a href="#runs"><b>10</b>批次、并行与报告<small>第 11 页</small></a>
+      <a href="#diagnose"><b>11</b>失败诊断与修复<small>第 12 页</small></a>
+      <a href="#files"><b>12</b>导入、备份与恢复<small>第 13 页</small></a>
+      <a href="#access"><b>13</b>草稿、授权与用量<small>第 14 页</small></a>
+      <a href="#faq"><b>14</b>常见问题速查<small>第 15 页</small></a>
+    </nav>
+    <main>
+      <section id="setup">
+        <h2><span>01</span>安装桌面版，检查执行环境</h2>
+        <p class="lead">先决定要测什么。只做 HTTP 接口测试，可以装好应用后直接到<a href="#api">第 7 章</a>。执行网页测试时，再安装浏览器和脚本组件。</p>
+        <h3>第一次打开</h3>
+        <ol>
+        <li>双击磁盘映像，将「测翼」（<strong>TestWing.app</strong>）拖入「应用程序」。从「应用程序」启动，菜单栏应显示「测翼」。从源码启动时显示「测翼（开发版）」。</li>
+        <li>确认左下角显示「桌面端已连接」。如果显示「浏览器预览」，可以先编辑、导入和导出用例。预览数据保存在当前浏览器中，切换到桌面端前请先导出。</li>
+        <li>打开「配置管理 → 运行环境」。若 Node.js 版本低于 24 或未安装，点「官方下载」，安装带 npm 的 Node.js 24 或更高版本，返回点「重新检测」。</li>
+        <li>已安装但未识别时点「选择 Node」，进入安装目录并选中名为 <code>node</code> 的可执行文件。若通过终端安装，可用 <code>command -v node</code> 查看位置。路径失效后重新选择或点「恢复自动查找」。</li>
+        </ol>
+        <h3>按用途安装组件</h3>
+        <table><thead><tr><th>要做的事</th><th>独立版需要准备什么</th></tr></thead><tbody>
+        <tr><td>编辑普通用例、调试接口</td><td>桌面版自带本机服务，可直接使用。</td></tr>
+        <tr><td>网页脚本</td><td>Node.js、基础组件、全局 Playwright。可视化模式使用系统 Chrome 或 Chromium，无头模式使用 Headless Shell。</td></tr>
+        <tr><td>AI 操作或 YAML</td><td>执行时再装 Midscene。只在有 AI 操作或断言时配置模型。保存 YAML 也需要 Node.js 和基础组件。</td></tr>
+        <tr><td>录屏</td><td>Chrome 和 Chromium 使用 Playwright FFmpeg。转成 MP4 或使用 ego lite 录屏需要系统 FFmpeg。</td></tr>
+        </tbody></table>
+        <p>独立版可点「安装缺失组件」一次补齐标准组件，也可逐项安装。下载需要网络，安装中可以离开页面，失败后可重试。源码版使用项目依赖，页面上没有一键安装按钮。</p>
+        <aside><strong>确认安装成功</strong>　点「本地自检」检查各组件状态。再回到「端到端测试」，选「可视化」并点左下角「浏览器自检」。应看到本地页面添加 TestWing、断言通过并生成截图。这一步无需模型密钥。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="first">
+        <h2><span>02</span>用脚本完成一次表单测试</h2>
+        <p class="lead">目标是输入一段文字、选择下拉选项、提交表单，再验证成功提示。此例使用公开的 Selenium 演示页，需要联网，不需要模型或网站账号。</p>
+        <h3>从内置示例开始</h3>
+        <ol>
+        <li>打开「端到端测试」，清空已勾选项。展开「默认项目」，点<strong>表单填写</strong>的名称。想保留原用例时，先点编辑区的「复制用例」。</li>
+        <li>顶部选「用例原址」和「可视化」。在编辑区选「Playwright 脚本」。检查下方的定位与断言，工具栏应显示「免模型」。</li>
+        <li>点「保存」，再点「运行脚本」。在「运行前检查」确认只有目标用例，网址与下方示例相同，点「开始运行」。</li>
+        <li>观察独立浏览器窗口。结束后，在底部「执行步骤」查看最后一步，右侧「截图」应可见 <strong>Form submitted</strong> 和 <strong>Received!</strong>。到「运行历史」还能重新打开这次结果。</li>
+        </ol>
+        <h3>没有内置示例时，手动新建</h3>
+        <p>点「新建」，用例名称填「表单填写练习」。将下一行填到「目标网址」，在「Playwright 脚本」中粘贴下面的函数体，然后按上面的第 3、4 步操作。</p>
+        <pre>https://www.selenium.dev/selenium/web/web-form.html</pre>
+        <pre>await page.locator('#my-text-id').fill('TestWing')
+await page.locator('select[name="my-select"]').selectOption({ label: 'Two' })
+await page.getByRole('button', { name: 'Submit' }).click()
+await expect(page.getByRole('heading')).toHaveText('Form submitted')
+await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
+        <p>工作台已打开目标网址，脚本从页面操作开始。前 3 行操作表单，最后 2 行分别检查标题和提示。点击成功却没有看到预期提示时，用例会失败。</p>
+        <aside><strong>练习定位失败</strong>　在副本里把最后一行的 <code>Received!</code> 改成 <code>Received?</code>，再运行一次。对照失败步骤和截图，改回正确文字并保存，尝试<a href="#diagnose">单条重跑</a>。公开页面无法访问时先用本地自检排除环境问题。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="workspace">
+        <h2><span>03</span>找到用例，管理项目和本地文件</h2>
+        <p class="lead">「端到端测试」保存网页操作，「接口测试」保存 HTTP 请求。一个项目组可以同时包含两类用例。查不到某条记录时，先检查当前菜单和筛选条件。</p>
+        <h3>看懂工作区</h3>
+        <table><thead><tr><th>位置</th><th>最常用的操作</th></tr></thead><tbody>
+        <tr><td>顶部工具栏</td><td>选择运行目标、模型、浏览器模式和并行数。运行前看清按钮上的数量。</td></tr>
+        <tr><td>左侧用例列表</td><td>点名称打开编辑器，勾选复选框指定批量运行范围。未勾选时运行当前用例。</td></tr>
+        <tr><td>中间编辑区</td><td>维护名称、项目、网址和步骤。点「专注编辑」扩大编辑区。</td></tr>
+        <tr><td>右侧与底部</td><td>在「执行步骤」点某一步，再到「运行检查器」看详情、截图、录屏、请求或历史。</td></tr>
+        </tbody></table>
+        <p>窄窗口可切换「用例」「编辑」「检查器」「执行」。宽窗口可拖动分隔线，双击还原。分隔线获得键盘焦点后也可用方向键微调。</p>
+        <h3>整理和查找</h3>
+        <ul>
+        <li>点「项目组」建顶层组，组名旁的加号建子组。「…」可改名、调整层级或删除空组。单条用例改「所属项目组」后保存，批量调整时勾选后点「移动」。</li>
+        <li>按 <strong>⌘ F</strong> 筛选当前列表。筛选后勾选项目组只会选中该组及其子组中匹配的用例。先前勾选的隐藏项仍会执行，运行前可查看全部已选或点「清空」。</li>
+        <li>按 <strong>⌘ K</strong> 全局搜索，输入「表单 失败」等多个词会同时匹配。用上下键选择，回车定位，Esc 关闭。按 <strong>⌘ S</strong> 保存用例。切换用例前先处理未保存修改。</li>
+        </ul>
+        <h3>在中文文件面板中定位目录</h3>
+        <p>从「导入用例 → 选择文件」进入「打开」面板。点左侧「桌面」或「下载」，双击文件夹进入下一层，选中文件后点「打开」。也可按 <strong>⇧ ⌘ G</strong> 输入目录路径。文件变灰时，先核对要求的扩展名。</p>
+        <aside>导出时在保存面板中选择位置，按需新建文件夹，核对文件名和扩展名后点「保存」。点「取消」可退出本次选择。已有文件夹和文件保留原名。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="models">
+        <h2><span>04</span>写出可检查的中文步骤</h2>
+        <p class="lead">需要按页面文字操作时可用「AI 操作」。一次执行会把指令和页面截图发送给选定的模型服务，可能产生费用。请先选用允许外发的测试页面和数据。</p>
+        <h3>连接一个可用模型</h3>
+        <ol>
+        <li>进入「模型配置 → 添加供应商」。填写供应商名称、接口根地址和 API 密钥。若使用预设，仍需核对地址、模型和密钥。</li>
+        <li>输入准确的模型 ID 或从列表获取，确认模型类型和协议。检测协议、获取模型列表和测试都可能向对应服务发起请求。</li>
+        <li>勾选目标模型，点「测试模型」。依次看接口连通、视觉理解、元素定位的结果。仅能返回文字的模型可能无法识别页面控件。</li>
+        <li>点「保存供应商」。回到「端到端测试」，选「AI 操作」，在顶部「运行模型」中选刚才的模型。供应商密钥存于本机钥匙串，更换接口地址时要重新填写。</li>
+        </ol>
+        <h3>把第 2 章的表单改为中文操作</h3>
+        <p>复制「表单填写」用例，切到「AI 操作」。每行只写一个动作，控件名称沿用页面上的原文，方便模型区分相似输入框。</p>
+        <pre>在 Text input 中输入 TestWing
+在 Dropdown (select) 中选择 Two
+点击 Submit 提交表单</pre>
+        <p>在<strong>预期结果</strong>填写「页面标题为 Form submitted，并且能看到 Received!」。点「保存 → 运行用例」，核对站点和模型后开始。中间步骤也要检查时，可用「可视化步骤」添加等待和断言，按提示转换为 YAML。</p>
+        <h3>登录后才能操作的页面</h3>
+        <p>目标网址填登录页，点「网站账号」，填写专用测试账号和密码，点「应用」后再保存用例。工作台尝试提交一次同站点、可唯一识别的单步表单。步骤从登录后开始，第一项检查可以核对页面身份。验证码、多步登录和跨站单点登录不适用。</p>
+        <aside><strong>保护账号</strong>　登录阶段不录屏、不调用模型。登录后显示的内容仍可能进入截图和报告。账号绑定到工作区、用例和站点，复制用例后需重新配置。请勿在指令、网址、脚本或测试数据中写密码。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="scripts">
+        <h2><span>05</span>录制操作，整理成可重复的脚本</h2>
+        <p class="lead">用「录制操作」保留人工点击的顺序，用脚本编写精确断言。需要把操作、等待和检查分成多个任务时，选 YAML。</p>
+        <h3>从一次手动操作生成 Playwright 脚本</h3>
+        <ol>
+        <li>在未绑定网站账号的网页用例中填好目标网址。顶部选择「可视化」，点「录制操作 → 开始录制」。在打开的 Chrome 或 Chromium 窗口操作测试页面。</li>
+        <li>回工作台点「结束录制」，或关闭录制窗口。录制最长 30 分钟，实际点击会提交到网站。只采集入口站点主页面的常见点击、勾选、选项、回车和输入框定位。</li>
+        <li>检查「录制脚本」，点「应用到编辑区」。补全留空的输入值和断言，检查跨站跳转、弹窗和内嵌页面中遗漏的动作。保存后点「运行脚本」，确认无人工干预也能通过。</li>
+        </ol>
+        <p>AI 运行后出现「使用生成脚本」时，也可以载入草稿。先复核定位和断言。Playwright 脚本可使用 <code>page</code>、<code>expect</code>、<code>test</code> 和 <code>context</code>。切到 ego lite 会使用另一份脚本，采用其页面操作接口和 Node 的 <code>assert</code>。</p>
+        <h3>用 YAML 描述同一次表单测试</h3>
+        <p>切到「YAML」，点「从中文步骤生成」或「导入」。下面的例子使用 AI 操作和断言。保留缩进，核对 <code>web.url</code>，它优先于编辑区的目标网址。</p>
+        <pre>web:
+  url: https://www.selenium.dev/selenium/web/web-form.html
+tasks:
+  - name: 填表并检查回执
+    flow:
+      - aiAct: 在 Text input 中输入 TestWing
+      - aiAct: 在 Dropdown (select) 中选择 Two
+      - aiAct: 点击 Submit
+      - aiAssert: 页面显示 Form submitted 和 Received!</pre>
+        <p>保存后点「运行 YAML」。导入文件应为 .yaml 或 .yml，最大 512 KB，不支持 YAML 引用和环境变量插值。只用本地步骤时可免密钥。导出前确认已处理工作台专用变量。</p>
+        <aside><strong>运行前审查</strong>　浏览器脚本可以使用本机进程权限。导入他人脚本或含 JavaScript 的 YAML 后，先检查文件读写、访问地址和提交动作。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="data">
+        <h2><span>06</span>复用步骤，用两行数据测试同一流程</h2>
+        <p class="lead">以表单练习为例，为两个输入值分别执行一次。先在副本中验证数据，再把多条用例共享的操作提取成公共步骤。</p>
+        <h3>让一条用例执行两次</h3>
+        <ol>
+        <li>复制第 2 章的表单用例。点「测试数据」，填入下面的 JSON 数组。检查预览后点「应用到编辑区」。</li>
+        </ol>
+        <pre>[
+  {"keyword": "苹果"},
+  {"keyword": "柠檬"}
+]</pre>
+        <ol start="2">
+        <li>在 Playwright 脚本中将第一行替换为下面两行。第一行填写本行的值，第二行在提交前检查输入框。保留原来的下拉选择、提交和回执断言。</li>
+        </ol>
+        <pre>await page.locator('#my-text-id').fill(data.keyword)
+await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
+        <ol start="3">
+        <li>点「保存」，将并行数设为 1，运行前核对执行数为 2。运行结束后检查两行结果。如果某行失败，展开对应记录再排查。清空测试数据并保存可恢复单次执行。</li>
+        </ol>
+        <p>AI 操作或 YAML 文本中可写 <code>在 Text input 中输入 {{data.keyword}}</code>。脚本直接使用 <code>data.keyword</code>。YAML 的 JavaScript 内容不插入文本变量。数据上限 512 KB，CSV 要有唯一表头，值按文本处理。JSON 行的值可用文本、数字或布尔值。</p>
+        <h3>复用一组操作</h3>
+        <p>在编辑器选择合适的模式，打开「公共步骤 → 新建公共步骤」。例如用「选择第二项」保存下拉选择动作。回到用例，在需要的位置用「插入引用」，删除原先重复的那一步，核对顺序后保存。公共步骤不能嵌套，有引用时不能删除。</p>
+        <h3>修改前后如何比较</h3>
+        <p>在已保存的用例里点「版本记录」，选旧版本逐项核对。点「恢复到编辑区」并确认后先检查差异，再点「保存」。恢复时保留当前项目和账号。</p>
+        <aside>每次执行都会展开最新公共步骤。旧用例版本保留的是引用。若更新公共步骤后多条用例一起失败，先检查刚修改的公共步骤。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="api">
+        <h2><span>07</span>调试一个接口，再保存为回归测试</h2>
+        <p class="lead">打开「接口测试 → 独立接口」。请求由本机服务发送，免装浏览器，也无需模型。下例使用示意域名，请替换为你有权访问的测试服务。</p>
+        <h3>准备一个只读请求</h3>
+        <ol>
+        <li>点「新建」，输入用例名称「查询订单状态」。选择 GET，地址填 <code>https://api.example.com/orders/{id}</code>。把示例站点改为实际测试站点。</li>
+        <li>在「请求参数」填入路径参数 <code>id</code> 的测试值，例如 <code>1001</code>。若需查询参数，逐项填写并查看地址预览。非敏感请求头填在「请求头」。GET 和 HEAD 不发送请求体。</li>
+        <li>选择接口调试环境。在「认证」中选择无认证、Bearer Token 或 API Key。Bearer 填令牌本身，API Key 还需填写请求头名。按需点「保存密钥」。</li>
+        <li>在「断言」中按接口约定添加检查。假设成功响应如下，可参考下表设置。</li>
+        </ol>
+        <pre>{"code":0,"data":{"id":1001,"status":"paid"}}</pre>
+        <table><thead><tr><th>检查项</th><th>填写和判定方法</th></tr></thead><tbody>
+        <tr><td>HTTP 状态码</td><td>填 <code>200</code>，多个允许值用逗号隔开。</td></tr>
+        <tr><td>字段存在</td><td>路径填 <code>data.id</code>。数组字段可用 <code>data.list[0].id</code>。</td></tr>
+        <tr><td>字段值相等</td><td><code>code</code> 等于数字 <code>0</code>，<code>data.status</code> 等于字符串 <code>"paid"</code>。数字 0 和字符串 "0" 类型不同。</td></tr>
+        <tr><td>响应耗时</td><td>按业务要求填写上限，例如小于 1500 毫秒。所有启用的断言都要通过。</td></tr>
+        </tbody></table>
+        <h3>调试和运行各做一次</h3>
+        <p>点「发送请求」，核对实际地址后点「确认发送」。查看状态、响应正文、响应头和断言明细。这次调试使用编辑区当前内容，结果只在编辑器显示。要留存记录，点「保存 → 运行接口」，核对站点并确认，随后到「运行历史」查看。</p>
+        <aside><strong>避免重复写入</strong>　调试和运行都会真的发出请求。POST、PUT、PATCH、DELETE 等操作可能改变数据。取消请求无法撤销服务端已经完成的写入。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="flow">
+        <h2><span>08</span>从接口文档或网页操作生成测试</h2>
+        <p class="lead">已有接口规范时可以一次创建多条独立用例。想知道网页操作触发了哪些请求时，使用「调用动线」。</p>
+        <h3>导入 OpenAPI 或 Swagger</h3>
+        <ol>
+        <li>在「接口测试 → 独立接口」点「导入接口」。选择「文档地址」「本地文件」或「粘贴 JSON」。地址需要直接返回 JSON 规范。若打开后看到 Swagger UI 页面，请换成对应的 JSON 地址。</li>
+        <li>点「解析并预览」。支持 Swagger 2.0 和 OpenAPI 3.0、3.1、3.2 的常用字段，最大 8 MB、5000 个操作。仅解析文档内部引用。预览不会执行业务接口。</li>
+        <li>选择目标项目组，核对基础地址和单独地址。统一编辑基础地址会覆盖所选接口的单独地址。筛选并勾选后导入。首个标签用于分组，同组同方法同地址的已有用例会跳过。</li>
+        <li>逐条打开「待补充」项，补全路径、必填参数、JSON 请求体和认证，再调试。先验证一个只读接口，确认环境无误后再批量运行。</li>
+        </ol>
+        <h3>从网页运行生成调用动线</h3>
+        <ol>
+        <li>先保存端到端用例。在「接口测试 → 调用动线」选同名条目。默认只记录入口站点的 Fetch 和 XHR。前后端分离时，先在「站点范围」每行增加一个获准的后端站点，最多 16 个，不带路径或通配符。点「保存范围」。</li>
+        <li>点「运行来源用例」或「重新生成」。这会执行真实网页操作和全部测试数据行。结束后按顺序查看方法、路径、状态码及耗时。来源失败或超过 200 次调用时先处理不完整记录。</li>
+        <li>逐项补齐路径、查询参数、请求体、认证和断言，点「保存调用」。停用不参与测试的调用。点「运行动线」，复核顺序和写入风险。这次只执行 HTTP 请求，遇到失败会跳过后续调用。</li>
+        </ol>
+        <p><strong>联合验证</strong>　对 Playwright 来源点「联合验证」。例如让点击 <code>#search</code> 触发 GET <code>/api/orders</code>，检查状态 200，并让 <code>#order-title</code> 的文字与 <code>data.list[0].title</code> 一致。预览后点「追加到脚本」，复核并保存。运行时监听同站点首个匹配响应。</p>
+        <aside>动线不会带入浏览器的登录状态，也不会自动把前一个响应的值传给后一个请求。若只重跑失败调用，原来跳过的项仍未执行。验证完整流程时请重新运行整条动线。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="suite">
+        <h2><span>09</span>给每日回归设置固定范围和目标</h2>
+        <p class="lead">「运行环境」负责本机组件，「环境管理」决定测试访问哪个站点，「运行设置」控制并行上限和录屏。计划一次回归时，先确定站点，再选用例。</p>
+        <h3>第一步　建立测试站点映射</h3>
+        <p>在「环境管理 → 新建环境」中命名为「集成测试」。点「添加映射」可增加多条规则。每项只填协议、主机和可选端口。点「保存环境」。下面是地址替换示例。</p>
+        <pre>原站点     https://dev.example.com
+目标站点   https://test.example.com:8443
+原入口     https://dev.example.com/orders?id=3#detail
+实际入口   https://test.example.com:8443/orders?id=3#detail</pre>
+        <p>映射只改变入口，保留路径、参数和锚点。YAML 的 <code>web.url</code> 优先。脚本内部固定网址和站点重定向仍沿用原有目标。已绑定网站账号的用例无法跨站运行。</p>
+        <h3>第二步　保存清单并手动试跑</h3>
+        <ol>
+        <li>检查并保存用例。在对应列表跨组勾选，点「保存为套件」。分别为网页、独立接口、调用动线建套件，避免混用。</li>
+        <li>给套件起名，例如「每日表单回归」。调整顺序，选择环境、浏览器和并行数，点「保存套件」。清单引用已保存的用例，新增用例需手动加入，删除后需移除失效项。</li>
+        <li>到「测试套件」点「运行套件」。检查实际地址。如果站点未覆盖，可编辑映射，或核对风险后逐一确认保留原址。点「开始运行」，到「任务中心」看进度。</li>
+        </ol>
+        <h3>第三步　启用网页套件定时运行</h3>
+        <p>先手动跑通，再点「定时运行」。按本机时间选每天、周一至周五或每小时，核对目标、账号、并行数和模型。设置了映射环境时需覆盖全部站点。确认允许重复执行后，勾选提示并点「确认启用」。要停用时点套件上的时间，再点「关闭定时运行」。</p>
+        <aside>定时检查需要桌面窗口保持打开。休眠、关闭窗口或同一套件仍在运行时，错过本次不会补跑。执行条件变化会暂停计划，需重新核对。独立接口和调用动线每批都要手动确认。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="runs">
+        <h2><span>10</span>控制运行范围，查看并分享结果</h2>
+        <p class="lead">一个批次是一次提交的任务。用例有多行数据时，每一行独立占用一个执行名额。比如两条用例分别带 2 行和 3 行数据，运行前应看到 5 次执行。</p>
+        <h3>选择浏览器和并行数</h3>
+        <table><thead><tr><th>模式</th><th>适用场景和注意事项</th></tr></thead><tbody>
+        <tr><td>可视化</td><td>第一次编写或排查用例。优先使用系统 Chrome，其次为 Chromium。独立窗口方便观察，视口随窗口变化。</td></tr>
+        <tr><td>无头</td><td>重复回归或对照截图。使用 Chromium Headless Shell，视口为 1920 × 1080，像素比为 1。</td></tr>
+        <tr><td>ego lite</td><td>在 ego lite 设置中启用 CLI，回「运行环境」重新检测。每条并行用例使用独立空间，同站点仍可能共享登录状态和本地数据。</td></tr>
+        </tbody></table>
+        <p>顶部填 1 即顺序执行。Chromium 默认 1，ego lite 默认 4，分别记忆。独立接口可在「全选」旁设置并行数。在「运行设置」改全局并行数后点「保存设置」。若本批要求并行 4 条，全局只有 2 个空位，则最多先启动 2 条。写入同一数据的用例应顺序执行。</p>
+        <h3>观察或停止某一批</h3>
+        <p>「任务中心」按批次显示来源、进度和占用。可单独停止目标批次，其他批次继续。关闭窗口后已提交任务仍能运行。重新打开可恢复进度。网页用例默认超时 180 秒，独立请求默认 30 秒。单条失败后批次中的其他独立用例继续执行。</p>
+        <h3>导出给不同读者的报告</h3>
+        <p>打开「运行历史」，选中已结束的批次，点「导出报告」，选择格式，再点「选择保存位置」。</p>
+        <ul>
+        <li><strong>脱敏测试摘要 · JSON</strong>　适合汇报数量、状态、批次耗时与失败分类，省略名称、站点、步骤和错误正文。</li>
+        <li><strong>独立测试报告 · HTML</strong>　用浏览器阅读步骤和失败信息。分享前检查用例名、入口站点和业务内容。</li>
+        <li><strong>JUnit · XML</strong>　用于接受 JUnit 结果的工程工具。用例名和失败信息仍可能含业务数据。</li>
+        </ul>
+        <aside>这三种导出文件都不包含截图、录屏和回放。需要查看原始证据时，在本机「运行历史」中打开对应批次。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="diagnose">
+        <h2><span>11</span>从失败步骤找到原因，验证修复</h2>
+        <p class="lead">先定位哪一步最早偏离预期，再判断是网页变化、测试数据、接口响应还是运行环境引起。不要只根据最后一句报错修改断言。</p>
+        <h3>按顺序收集证据</h3>
+        <ol>
+        <li>打开「失败诊断」，优先看「新增失败」。自动基准选用之前最近的可比结果，可手选基准批次。只有用例 ID、实际站点、浏览器和执行模式一致时才比较。留意提示中的模型或版本变化。</li>
+        <li>点「定位步骤」，查看失败动作、耗时和错误。用「执行步骤」选中相关步骤，在「运行检查器」切换详情、截图、录屏和请求。「取消固定」后恢复自动定位。</li>
+        <li>有「失败录屏」时，先看失败步骤结束前约 3 秒。没有精确时间时从头查看。录屏进度条获得焦点后，用左右键每次移动 1 秒。存在 Midscene 回放时，可结合模型执行过程检查定位。</li>
+        <li>点「最近通过」或「截图对照」。比较同尺寸截图时可调容差。标记区域也可能是日期、动画或个性化数据。结束截图只代表用例结束时的页面，检查中间状态请看录屏。</li>
+        </ol>
+        <h3>选择修复方法</h3>
+        <table><thead><tr><th>现象</th><th>建议先核对</th></tr></thead><tbody>
+        <tr><td>点击后找不到文字</td><td>看是否进了预期页面，检查登录状态、按钮名称、加载时机，必要时等待可见条件。</td></tr>
+        <tr><td>接口返回 200 仍失败</td><td>检查每一项断言，尤其是字段层级、数字与字符串、耗时上限。调试响应正文需在编辑器重新发送请求。</td></tr>
+        <tr><td>偶发失败</td><td>先将并行数调为 1，检查数据竞争和共享账号。再到「稳定性」看同条件下通过与失败的切换记录。</td></tr>
+        </tbody></table>
+        <h3>复核建议并重跑</h3>
+        <p>网页用例可点「修复建议」查看本地建议。核对修改后「提交审核」，到「用例草稿」比较差异，确认后「接受入库」。也可直接在编辑器修正并保存。点「单条重跑」或「仅重跑失败项」，核对后点「确认重跑」。</p>
+        <aside>重跑使用当前保存的内容与模型，沿用原批次记录的站点和浏览器。先确认动作可以重复。需更新套件整体结论时，请再运行完整套件。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="files">
+        <h2><span>12</span>交换用例，备份并恢复工作区</h2>
+        <p class="lead">给同事一组可编辑的用例，使用「导出用例」。迁移项目结构与套件，使用「导出备份」。只想分享运行结论，使用<a href="#runs">导出报告</a>。</p>
+        <h3>在两台电脑之间交换用例</h3>
+        <ol>
+        <li>先保存当前修改。在「端到端测试」或「接口测试 → 独立接口」点「导出用例」。核对范围，选择当前、已勾选或当前列表全部。已勾选范围包含被筛选隐藏的项。</li>
+        <li>选择 JSON 或 CSV。工作台之间传递优先用 JSON，需要表格编辑时选 CSV。点导出后在中文保存面板选目录。脚本和测试数据会以明文导出。</li>
+        <li>接收方点「导入用例 → 选择文件」。选 UTF-8 编码、最大 32 MB 的文件。核对预览、勾选项和目标项目组后导入。导入会创建副本，保留原有用例。端到端列表只导入网页用例。</li>
+        </ol>
+        <p>从零整理网页用例，可先在导入窗口点「下载 CSV 模板」。下面是一条 AI 用例的四列示例。多行步骤要放在同一个单元格，网址须包含完整协议。</p>
+        <pre>用例名称,目标网址,操作步骤,预期结果
+检查示例页,https://example.com,查看页面主标题,主标题显示 Example Domain</pre>
+        <h3>换机或大批量修改前备份</h3>
+        <p>在「运行设置 → 测试资产备份」点「导出备份」，保存 JSON 并确认文件存在。备份含项目、用例、套件、环境、公共步骤、全局并行数和录屏策略。请把文件放在有访问控制的位置。</p>
+        <p>在目标电脑点「从备份恢复」。核对数量及失效引用，确认来源可信。默认保留本机运行设置，勾选替换选项才会更新并行数和录屏策略。点「恢复副本」，在新项目组检查用例和套件，补齐认证，重新生成调用动线，先试跑一条。</p>
+        <aside><strong>备份范围</strong>　备份不含账号、密钥、模型配置、Agent 授权、定时计划、历史版本、草稿、动线输入和运行证据。默认数据目录为 <code>~/Library/Application Support/Midscene Workbench</code>。原始记录在 <code>runs</code> 下。换机前请另行保管需要留存的证据。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="access">
+        <h2><span>13</span>审核草稿，管理授权和资源占用</h2>
+        <p class="lead">如果只在桌面上手工运行测试，可以保持 Agent 接入关闭。需要协作时，先建立专用项目组，限定可访问的用例，再决定是否开放执行和草稿提交。</p>
+        <h3>按项目控制 Agent 访问</h3>
+        <ol>
+        <li>在「Agent 接入」选择对应的客户端或「通用 MCP」「CLI」。检查页面生成的路径，点「复制配置」，按页面提示配置客户端。通用 MCP 配置需与已有服务合并。可用「检测 MCP 连接」确认本机服务响应。</li>
+        <li>打开「开启 Agent 接入」。在「项目授权」中找到目标组，选择「自定义」。默认可查询并包含子组。若只希望开放本级，取消「含子组」。未分组用例无法授权。</li>
+        <li>按需增加「执行」或「草稿」。付费 AI、网站账号、脚本、ego lite、截图分别控制。勾选脚本前确认允许执行本机代码。点「保存设置」，检查客户端看到的项目范围。</li>
+        <li>用完后关闭接入并保存。已提交任务如需停止，请到「任务中心」单独操作。可在接入页查看最近调用记录。此入口不提供独立接口、动线执行或接口密钥管理。</li>
+        </ol>
+        <h3>审核一份草稿</h3>
+        <p>在「用例草稿 → 待审核」选中草稿，检查所属项目、目标站点、执行方式和变更字段。特别留意登录后的操作、脚本和批量写入。需要调整时点「编辑草稿」，修改后点「保存草稿」。</p>
+        <p>确认内容可信后点「接受入库 → 确认接受」。这一步只更新用例库，之后仍需人工运行验证。「拒绝」会保留原用例。批量操作前看清勾选数量。</p>
+        <h3>了解用量和磁盘占用</h3>
+        <ul>
+        <li>「AI 用量」可按用例、项目或模型汇总耗时、Token 和重新规划次数。未记录的数值不会估算，实际计费以服务商账单为准。</li>
+        <li>「稳定性」按同一用例和数据行、版本、站点、浏览器、模式及模型分组。通过和失败之间至少切换两次才会列出，例如通过、失败、再次通过。</li>
+        </ul>
+        <aside>「运行设置」可选择保留全部录屏、仅保留失败录屏或关闭录屏，保存后对新批次生效。清理旧录屏前核对日期、文件数和预计释放空间。清理无法撤销，会保留日志、截图和回放。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+      <section id="faq">
+        <h2><span>14</span>遇到问题，先按现象排查</h2>
+        <p class="lead">先记下用例名称、批次时间、运行模式和第一条报错。涉及写入的任务，确定上次执行结果后再决定是否重试。</p>
+        <table><thead><tr><th>遇到的情况</th><th>依次检查</th></tr></thead><tbody>
+        <tr><td>菜单或文件面板仍是英文</td><td>保存编辑内容，完全退出旧版，再打开新版。看菜单栏是否为「测翼」或「测翼（开发版）」。从「导入用例 → 选择文件」验证「打开」「取消」。独立的访达窗口与浏览器预览由各自程序控制。</td></tr>
+        <tr><td>找不到要导入的文件</td><td>核对目录和文件类型。用例用 JSON 或 CSV，YAML 脚本到编辑器的「YAML → 导入」，接口规范用「导入接口」，整份资产备份用「从备份恢复」。</td></tr>
+        <tr><td>运行按钮不可用</td><td>确认处于桌面端，检查名称、网址、步骤和预期，查看是否还在安装组件。接口检查必填参数和认证。套件检查失效项和未映射站点。</td></tr>
+        <tr><td>自检失败或找不到浏览器</td><td>到「运行环境」重新检测 Node 和 npm，再检查 Playwright 和对应浏览器。可视化成功而无头失败时检查 Headless Shell。安装失败请核对网络和安装目录写入权限。</td></tr>
+        <tr><td>提示先连接模型</td><td>核对顶部选定的模型和待运行清单中的 AI 步骤。只想免模型试跑时清空勾选，打开「表单填写」并切到 Playwright 脚本。</td></tr>
+        <tr><td>AI 反复操作同一位置</td><td>查看回放，检查遮挡、加载和控件重名。把长指令拆成单步，明确输入框、选项及可见结果。频繁重复的固定动作可改用脚本。</td></tr>
+        <tr><td>换了环境后认证失效</td><td>先看实际协议、主机和端口。接口密钥还与项目组、认证方式和请求头名相关。网站账号只在绑定的用例和原站点生效。</td></tr>
+        <tr><td>看不到录屏或无法播放</td><td>等待用例结束，检查录屏策略与 FFmpeg。缺少转码工具时可能只保留 WebM。已清理的录屏无法补回，可查看截图和日志。</td></tr>
+        <tr><td>没有按时运行</td><td>确认是网页套件，检查本机时间、桌面窗口是否打开、电脑是否休眠、上一批是否结束、计划是否暂停。处理后重新核对并确认启用。</td></tr>
+        </tbody></table>
+        <aside><strong>反馈问题前</strong>　优先提供脱敏摘要、必要步骤和预期结果。分享截图、录屏或错误文本前，请遮盖密钥、账号及业务数据。</aside>
+        <a href="#top">返回目录 ↑</a>
+      </section>
+    </main>
+  </body>
+</html>

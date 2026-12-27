@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const agentHelp = `Midscene Agent · 本机测试工作台
+const agentHelp = appName + ` Agent · 本机测试工作台
   pnpm agent doctor [--json]
   pnpm agent projects list
   pnpm agent search [关键词] [--kind run|case|project|draft] [--status failed] [--project ID]

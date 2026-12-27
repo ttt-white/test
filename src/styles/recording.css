@@ -1,0 +1,105 @@
+/* Keep the small inspector preview clear of the system video overlays. */
+.recording-player {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 6px;
+  background: var(--code);
+}
+.recording-player video {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  object-fit: contain;
+  background: #101218;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+}
+.recording > .recording-player,
+.recording > .recording-player video,
+.recording-player:fullscreen video {
+  flex: 1;
+}
+.recording-player:fullscreen {
+  border-radius: 0;
+}
+.playback-bar {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  padding: 3px;
+  color: var(--shade);
+}
+.playback-bar > button:first-child {
+  color: var(--ink);
+}
+.playback-bar button:hover {
+  background: var(--soft);
+}
+.playback-bar svg {
+  width: 14px;
+  height: 14px;
+}
+.playback-bar input {
+  cursor: pointer;
+  height: 24px;
+  min-width: 0;
+  accent-color: var(--primary);
+}
+.playback-bar input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+.playback-seek {
+  flex: 1;
+  appearance: none;
+  background: linear-gradient(var(--primary) 0 0), linear-gradient(var(--input) 0 0);
+  background-repeat: no-repeat;
+  background-position: left center;
+}
+.playback-seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.playback-clock {
+  margin-inline: 3px 0;
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.playback-clock span {
+  color: var(--muted-foreground);
+}
+.playback-sound {
+  display: flex;
+  position: relative;
+}
+.playback-sound input {
+  display: none;
+  position: absolute;
+  width: 78px;
+  right: 100%;
+  background: var(--code);
+  padding-inline: 5px;
+}
+.playback-sound:is(:hover, :focus-within) input {
+  display: block;
+}
+@container (min-width: 460px) {
+  .playback-bar {
+    gap: 8px;
+    padding-inline: 7px;
+  }
+  .playback-sound input {
+    display: block;
+    position: static;
+  }
+}

@@ -3,11 +3,11 @@
     "id": "todo-add",
     "name": "新增待办",
     "url": "https://demo.playwright.dev/todomvc/",
-    "steps": "在待办输入框中输入 Midscene Test\n按下回车键，添加待办事项",
-    "expected": "待办列表中出现一条名为 Midscene Test 的未完成任务",
+    "steps": "在待办输入框中输入 TestWing\n按下回车键，添加待办事项",
+    "expected": "待办列表中出现一条名为 TestWing 的未完成任务",
     "mode": "ai",
-    "script": "const input = page.getByPlaceholder('What needs to be done?')\nawait input.fill('Midscene Test')\nawait input.press('Enter')\nconst row = page.getByTestId('todo-item').filter({ hasText: 'Midscene Test' })\nawait expect(row).toBeVisible()\nawait expect(row.getByRole('checkbox')).not.toBeChecked()",
-    "egoScript": "await page.snapshot()\nconst input = 'input.new-todo'\nconst add = async (label: string) => {\n  await page.fill(input, label)\n  await page.press(input, 'Enter')\n  await page.waitForSelector('text=\"' + label + '\"')\n}\nawait add('Midscene Test')\nassert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('.todo-list li')).some(row => row.textContent.trim() === 'Midscene Test' && !row.querySelector('input').checked)))"
+    "script": "const input = page.getByPlaceholder('What needs to be done?')\nawait input.fill('TestWing')\nawait input.press('Enter')\nconst row = page.getByTestId('todo-item').filter({ hasText: 'TestWing' })\nawait expect(row).toBeVisible()\nawait expect(row.getByRole('checkbox')).not.toBeChecked()",
+    "egoScript": "await page.snapshot()\nconst input = 'input.new-todo'\nconst add = async (label: string) => {\n  await page.fill(input, label)\n  await page.press(input, 'Enter')\n  await page.waitForSelector('text=\"' + label + '\"')\n}\nawait add('TestWing')\nassert.ok(await page.evaluate(() => Array.from(document.querySelectorAll('.todo-list li')).some(row => row.textContent.trim() === 'TestWing' && !row.querySelector('input').checked)))"
   },
   {
     "id": "todo-complete",
@@ -33,11 +33,11 @@
     "id": "web-form",
     "name": "表单填写",
     "url": "https://www.selenium.dev/selenium/web/web-form.html",
-    "steps": "在 Text input 中输入 Midscene Test\n在 Dropdown (select) 中选择 Two\n点击 Submit 提交表单",
+    "steps": "在 Text input 中输入 TestWing\n在 Dropdown (select) 中选择 Two\n点击 Submit 提交表单",
     "expected": "页面显示 Form submitted 和 Received!",
     "mode": "ai",
-    "script": "await page.locator('#my-text-id').fill('Midscene Test')\nawait page.locator('select[name=\"my-select\"]').selectOption({ label: 'Two' })\nawait page.getByRole('button', { name: 'Submit' }).click()\nawait expect(page.getByRole('heading')).toHaveText('Form submitted')\nawait expect(page.getByText('Received!', { exact: true })).toBeVisible()",
-    "egoScript": "await page.snapshot()\nawait page.fill('#my-text-id', 'Midscene Test')\nawait page.selectOption('select[name=\"my-select\"]', { label: 'Two' })\nawait page.click('role:button[name=\"Submit\"]')\nawait page.waitForSelector('text=\"Received!\"')\nassert.ok(await page.evaluate(() => document.body.innerText.includes('Form submitted')))"
+    "script": "await page.locator('#my-text-id').fill('TestWing')\nawait page.locator('select[name=\"my-select\"]').selectOption({ label: 'Two' })\nawait page.getByRole('button', { name: 'Submit' }).click()\nawait expect(page.getByRole('heading')).toHaveText('Form submitted')\nawait expect(page.getByText('Received!', { exact: true })).toBeVisible()",
+    "egoScript": "await page.snapshot()\nawait page.fill('#my-text-id', 'TestWing')\nawait page.selectOption('select[name=\"my-select\"]', { label: 'Two' })\nawait page.click('role:button[name=\"Submit\"]')\nawait page.waitForSelector('text=\"Received!\"')\nassert.ok(await page.evaluate(() => document.body.innerText.includes('Form submitted')))"
   },
   {
     "id": "checkboxes",

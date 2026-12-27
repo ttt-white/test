@@ -11,6 +11,7 @@ import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog'
 import { Spinner } from './ui/spinner'
 const ScriptEditor = lazy(() => import('./ScriptEditor'))
+const RecordingPlayer = lazy(() => import('./RecordingPlayer'))
 export type ReportPage = 'report' | 'replay' | 'screenshot' | 'script' | 'video'
 export type Panel = { kind: ReportPage; index: number }
 const titles = {
@@ -248,27 +249,27 @@ function Media({
           />
         ) : (
           <div className="recording">
-            <video
-              ref={video}
-              src={url}
-              controls
-              autoPlay
-              muted
-              playsInline
-              onLoadedMetadata={(e) => {
-                if (seek !== undefined) {
-                  const player = e.currentTarget
-                  player.currentTime = Number.isFinite(player.duration)
-                    ? Math.min(seek, Math.max(0, player.duration - 0.1))
-                    : seek
-                }
-                setReady(true)
-              }}
-              onError={() => setError('当前浏览器无法播放录屏，请检查视频文件或安装 FFmpeg 后重新录制。')}
-              onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-              onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
-              aria-label="浏览器连续录屏"
-            />
+            <Suspense fallback={null}>
+              <RecordingPlayer
+                ref={video}
+                src={url}
+                autoPlay
+                muted
+                onLoadedMetadata={(e) => {
+                  if (seek !== undefined) {
+                    const player = e.currentTarget
+                    player.currentTime = Number.isFinite(player.duration)
+                      ? Math.min(seek, Math.max(0, player.duration - 0.1))
+                      : seek
+                  }
+                  setReady(true)
+                }}
+                onError={() => setError('当前浏览器无法播放录屏，请检查视频文件或安装 FFmpeg 后重新录制。')}
+                onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+                onRateChange={(e) => setSpeed(e.currentTarget.playbackRate)}
+                aria-label="浏览器连续录屏"
+              />
+            </Suspense>
             <div className="recording-controls">
               {seek !== undefined && (
                 <Button

@@ -1,20 +1,122 @@
-.runtime-page {flex:1;min-width:0;overflow:auto;padding:clamp(12px,2vw,28px);font-size:13px;color:var(--shade)}
-.runtime-page h2 {font-size:18px;font-weight:650;color:var(--foreground);margin-bottom:6px}
-.runtime-head,.runtime-actions,.runtime-item,.runtime-summary span,.install-progress>div,.runtime-item span {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.runtime-head,.install-progress>div {justify-content:space-between}
-.runtime-page svg {width:15px;height:15px}
-.runtime-summary,.install-progress {margin:16px 0;padding:12px 15px;border:1px solid var(--border);border-radius:7px;background:var(--card);line-height:1.7}
-.runtime-summary p,.runtime-detail code {color:var(--muted-foreground);font-size:12px}
-.install-progress progress {accent-color:var(--primary);min-width:0;flex:1}
-.install-progress>div+div{font-variant-numeric:tabular-nums}
-.runtime-items {background:var(--card);border-radius:8px;border:1px solid var(--border);margin-top:12px}
-.runtime-items section {padding:15px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px}
-.runtime-items section+section {border-top:1px solid var(--border)}
-.runtime-item h3 {font-weight:620;font-size:14px;color:var(--foreground)}
-.runtime-items code {font:12px ui-monospace,monospace;overflow-wrap:anywhere;color:var(--muted-foreground)}
-.runtime-item span {font-size:12px;gap:4px}
-.runtime-item small {font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted-foreground)}
-.runtime-ok {color:var(--pass)}.runtime-warning {color:var(--warn)}
-.runtime-items .runtime-actions {grid-area:1/2/3/3;justify-content:flex-end}
-.runtime-items details {grid-column:1/-1}.runtime-items summary {color:var(--ink)}
-@media(max-width:900px){.runtime-items section {display:flex;align-items:flex-start;flex-direction:column;gap:8px}.runtime-items .runtime-actions {justify-content:flex-start}.runtime-item h3 {width:100%}}
+.runtime-page {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 28px);
+  font-size: 13px;
+  color: var(--shade);
+}
+.runtime-page h2 {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--foreground);
+  margin-bottom: 6px;
+}
+.runtime-head,
+.runtime-actions,
+.runtime-item,
+.runtime-summary span,
+.install-progress > div,
+.runtime-item span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.runtime-head,
+.install-progress > div {
+  justify-content: space-between;
+}
+.runtime-page svg {
+  width: 15px;
+  height: 15px;
+}
+.runtime-summary,
+.install-progress {
+  margin: 16px 0;
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+  line-height: 1.7;
+}
+.runtime-summary p,
+.runtime-detail code {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.install-progress progress {
+  accent-color: var(--primary);
+  min-width: 0;
+  flex: 1;
+}
+.install-progress > div + div {
+  font-variant-numeric: tabular-nums;
+}
+.runtime-items {
+  background: var(--card);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  margin-top: 12px;
+}
+.runtime-items section {
+  padding: 15px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+.runtime-items section + section {
+  border-top: 1px solid var(--border);
+}
+.runtime-item h3 {
+  font-weight: 620;
+  font-size: 14px;
+  color: var(--foreground);
+}
+.runtime-items code {
+  font:
+    12px ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  color: var(--muted-foreground);
+}
+.runtime-item span {
+  font-size: 12px;
+  gap: 4px;
+}
+.runtime-item small {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.runtime-ok {
+  color: var(--pass);
+}
+.runtime-warning {
+  color: var(--warn);
+}
+.runtime-items .runtime-actions {
+  grid-area: 1/2/3/3;
+  justify-content: flex-end;
+}
+.runtime-items details {
+  grid-column: 1/-1;
+}
+.runtime-items summary {
+  color: var(--ink);
+}
+@media (max-width: 900px) {
+  .runtime-items section {
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .runtime-items .runtime-actions {
+    justify-content: flex-start;
+  }
+  .runtime-item h3 {
+    width: 100%;
+  }
+}

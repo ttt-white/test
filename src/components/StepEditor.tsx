@@ -1,4 +1,6 @@
+import { appName } from '@/brand'
 import { Workbench, type LatestCase, type TestCase } from '@/mygo'
+import { useAction } from '@/lib/useAction'
 import { Clipboard, CodeXml, FileCode, Sparkles } from 'lucide-react'
 import { lazy, memo, Suspense, useRef, useState } from 'react'
 import examples from '../../e2e/examples.json'
@@ -34,12 +36,13 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
   const scriptModes = ego ? modes.map((item) => (item.value === 'script' ? { ...item, label: 'ego lite 脚本' } : item)) : modes
   const hasManual = Boolean(body.trim() && body !== builtIn?.[scriptKey])
   const script = draft.mode === 'script'
+  const currentDraft = useAction(() => draft)
   async function apply(which: 'generated' | 'sample') {
     setReading(true)
     try {
       const code =
         which === 'generated' && source ? await Workbench.generatedScript(source.scriptRun, source.scriptIndex) : sample
-      edit({ ...draft, mode: 'script', [scriptKey]: code })
+      edit({ ...currentDraft(), mode: 'script', [scriptKey]: code })
     } catch (e) {
       onError(e)
     } finally {
@@ -55,7 +58,13 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
       if (draft.yaml) edit({ ...draft, mode: 'yaml' })
       else {
         setReading(true)
-        void import('@/lib/yamlEngine').then(({ fromSteps }) => edit({ ...draft, mode:'yaml', yaml:fromSteps(draft) })).catch(onError).finally(() => setReading(false))
+        void import('@/lib/yamlEngine')
+          .then(({ fromSteps }) => {
+            const current = currentDraft()
+            edit({ ...current, mode: 'yaml', yaml: fromSteps(current) })
+          })
+          .catch(onError)
+          .finally(() => setReading(false))
       }
       return
     }
@@ -102,7 +111,9 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
         </div>
       </div>
       {draft.mode === 'yaml' ? (
-        <Suspense fallback={<Spinner />}><YamlEditor draft={draft} edit={edit} onError={onError} /></Suspense>
+        <Suspense fallback={<Spinner />}>
+          <YamlEditor draft={draft} edit={edit} onError={onError} />
+        </Suspense>
       ) : script ? (
         <div className="code-block">
           {ego ? (
@@ -141,7 +152,7 @@ export const StepEditor = memo(function StepEditor({ ego, draft, edit, latest, o
                 id="case-steps"
                 wrap="off"
                 spellCheck={false}
-                placeholder="例如，在搜索框中输入 Midscene"
+                placeholder={'例如，在搜索框中输入 ' + appName}
                 value={draft.steps}
                 onScroll={(e) => {
                   if (numbers.current) numbers.current.scrollTop = e.currentTarget.scrollTop

@@ -56,7 +56,9 @@ export function IconButton({
   disabled?: boolean
 }) {
   return (
-    <Button type="button" variant="ghost" size="icon" title={label} aria-label={label} disabled={disabled} onClick={onClick}><Icon /></Button>
+    <Button type="button" variant="ghost" size="icon" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
+      <Icon />
+    </Button>
   )
 }
 export type PickerProps = {
@@ -73,18 +75,44 @@ const PickerMenu = lazy(() => import('./PickerMenu'))
 // The button keeps its size and accessible name while the Base UI listbox
 // loads. Once activated, Base UI manages keyboard selection and focus return.
 export function Picker(props: PickerProps) {
-  const [activated,setActivated]=useState(false)
-  const {label,options,value,icon: Icon,disabled,extra,placeholder='请选择'}=props
-  const trigger=<button type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label={label} className="picker picker-rest" data-slot="select-trigger" disabled={disabled} onClick={()=>setActivated(true)} onKeyDown={(e)=>{
-    if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();setActivated(true)}
-    else if (e.key.trim().length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey) {
-      const option=options.find(o=>o.label.toLowerCase().startsWith(e.key.toLowerCase()))
-      if(option)props.onChange(option.value)
-    }
-  }}>
-    <span data-slot="select-value">{Icon&&<Icon />}<span className="truncate">{options.find(o=>o.value===value)?.label??placeholder}</span>{extra}</span><ChevronDown />
-  </button>
-  return activated ? <Suspense fallback={trigger}><PickerMenu {...props} /></Suspense> : trigger
+  const [activated, setActivated] = useState(false)
+  const { label, options, value, icon: Icon, disabled, extra, placeholder = '请选择' } = props
+  const trigger = (
+    <button
+      type="button"
+      role="combobox"
+      aria-expanded="false"
+      aria-haspopup="listbox"
+      aria-label={label}
+      className="picker picker-rest"
+      data-slot="select-trigger"
+      disabled={disabled}
+      onClick={() => setActivated(true)}
+      onKeyDown={(e) => {
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+          e.preventDefault()
+          setActivated(true)
+        } else if (e.key.trim().length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          const option = options.find((o) => o.label.toLowerCase().startsWith(e.key.toLowerCase()))
+          if (option) props.onChange(option.value)
+        }
+      }}
+    >
+      <span data-slot="select-value">
+        {Icon && <Icon />}
+        <span className="truncate">{options.find((o) => o.value === value)?.label ?? placeholder}</span>
+        {extra}
+      </span>
+      <ChevronDown />
+    </button>
+  )
+  return activated ? (
+    <Suspense fallback={trigger}>
+      <PickerMenu {...props} />
+    </Suspense>
+  ) : (
+    trigger
+  )
 }
 export function Segment({
   label,
@@ -124,7 +152,14 @@ export function Message({ children, onClose, error = true }: { children: ReactNo
   return (
     <Alert className="message" variant={error ? 'destructive' : 'default'}>
       {error ? <CircleAlert /> : <CheckCircle2 />}
-      <AlertDescription>{children}{manage && typeof children === 'string' && runtimeError(children) && <Button size="xs" variant="outline" onClick={manage}>管理运行环境</Button>}</AlertDescription>
+      <AlertDescription>
+        {children}
+        {manage && typeof children === 'string' && runtimeError(children) && (
+          <Button size="xs" variant="outline" onClick={manage}>
+            管理运行环境
+          </Button>
+        )}
+      </AlertDescription>
       {onClose && (
         <Button aria-label="关闭提示" size="icon-xs" variant="ghost" onClick={onClose}>
           <X />
@@ -134,8 +169,12 @@ export function Message({ children, onClose, error = true }: { children: ReactNo
   )
 }
 const Confirmation = lazy(() => import('./Confirmation'))
-export function Confirm(props:ComponentProps<typeof Confirmation>) {
- return <Suspense fallback={null}><Confirmation {...props} /></Suspense>
+export function Confirm(props: ComponentProps<typeof Confirmation>) {
+  return (
+    <Suspense fallback={null}>
+      <Confirmation {...props} />
+    </Suspense>
+  )
 }
 export function Elapsed({ start }: { start: number }) {
   const [now, setNow] = useState(() => Date.now())

@@ -1,9 +1,20 @@
 import { desktop } from '@/desktop'
-import type {Props} from './LoginEditor'
+import type { Props } from './LoginEditor'
 import LoginFields from './LoginFields'
-import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './ui/dialog'
-export default function LoginDialog({url,target,savedURL,changed,change,onChange,setOpen}:Omit<Props,'disabled'>&{target:string;changed:boolean;setOpen:(v:boolean)=>void}){
- return <Dialog open onOpenChange={setOpen}>      <DialogContent className="login-dialog">
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog'
+export default function LoginDialog({
+  url,
+  target,
+  savedURL,
+  changed,
+  change,
+  onChange,
+  setOpen,
+}: Omit<Props, 'disabled'> & { target: string; changed: boolean; setOpen: (v: boolean) => void }) {
+  return (
+    <Dialog open onOpenChange={setOpen}>
+      {' '}
+      <DialogContent className="login-dialog">
         <DialogHeader>
           <DialogTitle>
             网站账号 <span>选填</span>
@@ -29,5 +40,6 @@ export default function LoginDialog({url,target,savedURL,changed,change,onChange
           />
         )}
       </DialogContent>
-</Dialog>
+    </Dialog>
+  )
 }

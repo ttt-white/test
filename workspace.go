@@ -53,19 +53,20 @@ type Provider struct {
 }
 
 type Workspace struct {
-	FlowSites    []APIFlowSites    `json:"flowSites,omitempty"`
-	Timed        []TimedSuite      `json:"timed,omitempty"`
-	Versions     []CaseRevision    `json:"versions,omitempty"`
-	SharedSteps  []SharedStep      `json:"sharedSteps,omitempty"`
-	Video        string            `json:"video,omitempty"`
-	Suites       []Suite           `json:"suites,omitempty"`
-	Environments []SiteEnvironment `json:"environments,omitempty"`
-	Agent        AgentSettings     `json:"agent,omitempty"`
-	Drafts       []Draft           `json:"drafts,omitempty"`
-	Projects     []Project         `json:"projects"`
-	Cases        []TestCase        `json:"cases"`
-	Providers    []Provider        `json:"providers"`
-	Selected     string            `json:"selected"`
+	Sources      map[string]SourceRule `json:"sources,omitempty"`
+	FlowSites    []APIFlowSites        `json:"flowSites,omitempty"`
+	Timed        []TimedSuite          `json:"timed,omitempty"`
+	Versions     []CaseRevision        `json:"versions,omitempty"`
+	SharedSteps  []SharedStep          `json:"sharedSteps,omitempty"`
+	Video        string                `json:"video,omitempty"`
+	Suites       []Suite               `json:"suites,omitempty"`
+	Environments []SiteEnvironment     `json:"environments,omitempty"`
+	Agent        AgentSettings         `json:"agent,omitempty"`
+	Drafts       []Draft               `json:"drafts,omitempty"`
+	Projects     []Project             `json:"projects"`
+	Cases        []TestCase            `json:"cases"`
+	Providers    []Provider            `json:"providers"`
+	Selected     string                `json:"selected"`
 }
 
 type keyStore interface {
@@ -75,6 +76,7 @@ type keyStore interface {
 }
 
 type Workbench struct {
+	source       sourceService
 	installer    runtimeInstaller
 	boardEpoch   string
 	boardVersion uint64        // runMu protects task and scheduler changes

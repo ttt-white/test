@@ -57,7 +57,7 @@ func (d *Desktop) BackupAssets() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return saveDocument("备份测试资产", "Midscene-assets-"+time.Now().Format("20060102-150405"), "json", data)
+	return saveDocument("备份测试资产", appName+"-assets-"+time.Now().Format("20060102-150405"), "json", data)
 }
 func (d *Desktop) PreviewBackup(source string) (BackupPreview, error) {
 	return localCall[BackupPreview](d.client, "previewBackup", desktopArgs{Backup: source})

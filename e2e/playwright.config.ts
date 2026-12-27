@@ -20,7 +20,10 @@ const browserEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith('MIDSCENE_') && !key.startsWith('WB_')),
 )
 
-const resolveReporter = () => createRequire(process.env.WB_SDK_ROOT ? join(process.env.WB_SDK_ROOT, 'package.json') : import.meta.url).resolve('@midscene/web/playwright-reporter')
+const resolveReporter = () =>
+  createRequire(process.env.WB_SDK_ROOT ? join(process.env.WB_SDK_ROOT, 'package.json') : import.meta.url).resolve(
+    '@midscene/web/playwright-reporter',
+  )
 
 export default defineConfig({
   testDir: import.meta.dirname,

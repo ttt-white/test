@@ -10,5 +10,9 @@ export function useYaml(needed: boolean, onError: (e: unknown) => void) {
 }
 export function localOnly(row: TestCase, engine?: Engine) {
   if (row.mode !== 'yaml') return row.mode === 'script' || row.mode === 'api'
-  try { return !!engine && !engine.parse(row.yaml).model } catch { return false }
+  try {
+    return !!engine && !engine.parse(row.yaml).model
+  } catch {
+    return false
+  }
 }

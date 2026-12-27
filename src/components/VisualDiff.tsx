@@ -15,8 +15,8 @@ export function VisualDiff({ container }: { container: RefObject<HTMLDivElement 
   const [error, setError] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
   const worker = useRef<Worker | null>(null)
-  const [busy,setBusy]=useState(false)
-  useEffect(()=>()=>worker.current?.terminate(),[])
+  const [busy, setBusy] = useState(false)
+  useEffect(() => () => worker.current?.terminate(), [])
   async function compare() {
     setBusy(true)
     setResult('')
@@ -51,15 +51,16 @@ export function VisualDiff({ container }: { container: RefObject<HTMLDivElement 
         ctx!.drawImage(image, 0, 0)
         return ctx!.getImageData(0, 0, w, h)
       }
-      const current=pixels(a),baseline=pixels(b)
-      const task = new Worker(new URL('../lib/difference.worker.ts',import.meta.url),{type:'module'})
-      worker.current=task
-      const {frame,count}=await new Promise<{frame:ImageData;count:number}>((resolve,reject)=>{
-        task.onmessage=(e)=>resolve(e.data)
-        task.onerror=()=>reject(Error('无法计算截图差异，请重新比较'))
-        task.postMessage({frame:current,baseline,threshold:Number(threshold)},[current.data.buffer,baseline.data.buffer])
+      const current = pixels(a),
+        baseline = pixels(b)
+      const task = new Worker(new URL('../lib/difference.worker.ts', import.meta.url), { type: 'module' })
+      worker.current = task
+      const { frame, count } = await new Promise<{ frame: ImageData; count: number }>((resolve, reject) => {
+        task.onmessage = (e) => resolve(e.data)
+        task.onerror = () => reject(Error('无法计算截图差异，请重新比较'))
+        task.postMessage({ frame: current, baseline, threshold: Number(threshold) }, [current.data.buffer, baseline.data.buffer])
       })
-      if(canvas.current!==el)return
+      if (canvas.current !== el) return
       ctx.putImageData(frame, 0, 0)
       setResult(
         '差异像素 ' +
@@ -73,13 +74,18 @@ export function VisualDiff({ container }: { container: RefObject<HTMLDivElement 
     } catch (e) {
       setError(errorText(e))
       setResult('')
-    }finally{worker.current?.terminate();worker.current=null;setBusy(false)}
+    } finally {
+      worker.current?.terminate()
+      worker.current = null
+      setBusy(false)
+    }
   }
   return (
     <div className="diff-tools">
       <div className="console-actions">
         <Picker
-          disabled={busy} label="颜色通道容差"
+          disabled={busy}
+          label="颜色通道容差"
           options={tolerances}
           value={threshold}
           onChange={(v) => {
@@ -89,7 +95,7 @@ export function VisualDiff({ container }: { container: RefObject<HTMLDivElement 
         />
         <Button size="sm" disabled={busy} variant="outline" onClick={() => void compare()}>
           <ScanSearch />
-          {busy?'计算中…':'标记差异'}
+          {busy ? '计算中…' : '标记差异'}
         </Button>
         {result && (
           <Button variant="ghost" size="sm" onClick={() => setResult('')}>

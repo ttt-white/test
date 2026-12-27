@@ -41,7 +41,7 @@ type egoPool struct {
 func newEgoPool(runID string, workers int) *egoPool {
 	p := &egoPool{binary: egoBinary(), spaces: make([]egoSpace, workers)}
 	for i := range p.spaces {
-		p.spaces[i].Name = fmt.Sprintf("Midscene · 空间 %d · %s", i+1, runID)
+		p.spaces[i].Name = fmt.Sprintf(appName+" · 空间 %d · %s", i+1, runID)
 	}
 	return p
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/rpc"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,6 +129,61 @@ func TestInstallCancelRetryAndRollback(t *testing.T) {
 		}
 	}
 }
+func TestDesktopRuntimeWithOlderService(t *testing.T) {
+	w := newTestApp(t)
+	server := rpc.NewServer()
+	if err := server.RegisterName("Local", &workspaceService{w}); err != nil {
+		t.Fatal(err)
+	}
+	left, right := net.Pipe()
+	go server.ServeConn(left)
+	client := &localClient{home: w.home, client: rpc.NewClient(right)}
+	defer client.close()
+	client.preRuntime.Store(true)
+	d := Desktop{client: client}
+	update, err := d.BoardChanges("new-service-version")
+	if err != nil || update.Board == nil || update.Board.Limit != w.board().Limit || update.Version != "" {
+		t.Fatal(update, err)
+	}
+	if _, err = d.RuntimeStatus(); !errors.Is(err, errServiceUpgrade) {
+		t.Fatal(err)
+	}
+	if _, err = d.InstallRuntime("all"); !errors.Is(err, errServiceUpgrade) {
+		t.Fatal(err)
+	}
+	if job, _ := w.installStatus(""); job.ID != "" {
+		t.Fatal("installation must never be emulated on a revision 6 service")
+	}
+}
+
+func TestNoNodeAPIAndHistory(t *testing.T) {
+	w, d := apiDesktop(t)
+	if err := writeAtomic(filepath.Join(w.home, "node-path"), []byte(filepath.Join(t.TempDir(), "node"))); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }))
+	defer server.Close()
+	doc, err := d.PreviewAPIDocument("", testAPI3)
+	if err != nil || len(doc.Operations) != 3 {
+		t.Fatal(doc, err)
+	}
+	saved, err := d.SaveCase(apiFixture(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := launchAPI(t, d, LaunchRequest{Browser: "api", CaseIDs: []string{saved.ID}, Workers: 1})
+	if r := waitAPIRun(t, w, run.ID); r.Status != "passed" {
+		t.Fatal(r)
+	}
+	page, err := d.HistoryPage(HistoryQuery{})
+	if err != nil || page.Total != 1 || page.Rows[0].ID != run.ID {
+		t.Fatal(page, err)
+	}
+	if job, _ := w.installStatus(""); job.ID != "" {
+		t.Fatal("HTTP-only use must not trigger an install")
+	}
+}
+
 func TestBoardChanges(t *testing.T) {
 	w := newTestApp(t)
 	d := Desktop{client: &localClient{direct: w}}
@@ -153,8 +210,18 @@ func TestBoardChanges(t *testing.T) {
 	check(true)
 	w.enqueue(job, &ticket{ready: make(chan struct{})})
 	check(true)
+	before := update.RunVersions["r"]
 	job.apply(event{Index: 0, Type: "step", Status: "running", Text: "click"})
 	check(true)
+	if update.RunVersions["r"] <= before {
+		t.Fatal("missing per-run step update")
+	}
+	before = update.RunVersions["r"]
+	w.clients.Add(1)
+	check(true)
+	if update.RunVersions["r"] != before {
+		t.Fatal("connection change invalidated an unaffected run")
+	}
 	check(false)
 	job.apply(event{Index: 0, Type: "stepEnd", Step: 1, Status: "passed"})
 	check(true)
@@ -221,7 +288,7 @@ func TestPortableRuntimeRPC(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Minute)
 	defer cancel()
-	for _, id := range []string{"playwright", "base", "midscene", "all"} {
+	for _, id := range []string{"playwright", "base", "chromium-headless-shell", "midscene", "all"} {
 		job, err := d.InstallRuntime(id)
 		if err != nil {
 			t.Fatal(err)
@@ -247,6 +314,27 @@ func TestPortableRuntimeRPC(t *testing.T) {
 		if id == "playwright" && os.Getenv("WORKBENCH_VERIFY_DOWNLOAD") == "1" {
 			if _, err := d.Start(nil, "headless", true, 1); errorCode(err) != 6 || !strings.Contains(err.Error(), "Headless Shell") {
 				t.Fatal("uninstalled browser", err)
+			}
+		}
+		if id == "chromium-headless-shell" {
+			// Run a real browser case on just the base modules and Playwright,
+			// before any Midscene files exist in this isolated environment.
+			r, err := d.Start([]string{lib.Cases[0].ID}, "headless", false, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for !complete(r) && ctx.Err() == nil {
+				time.Sleep(150 * time.Millisecond)
+				r, err = d.RunDetail(r.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if r.Status != "passed" || !r.Cases[0].Screenshot || r.Cases[0].Capture == nil || r.Cases[0].Capture.Count != 2 {
+				t.Fatal("script without SDK", r)
+			}
+			if _, err = d.Start([]string{lib.Cases[1].ID}, "headless", false, 1); errorCode(err) != 6 || !strings.Contains(err.Error(), "Midscene") {
+				t.Fatal("AI without SDK", err)
 			}
 		}
 		if id == "base" {

@@ -199,6 +199,7 @@ export interface BackupPreview {
 
 export interface BoardUpdate {
   version: string;
+  runVersions?: Record<string, number>;
   board?: TaskBoard;
 }
 
@@ -213,6 +214,7 @@ export interface CaseBundle {
 }
 
 export interface CaseResult {
+  sourceDetails?: SourceDetails;
   capture?: APIFlowCapture;
   flow?: APIFlowLink;
   api?: APIStats;
@@ -641,6 +643,100 @@ export interface SiteMapping {
   to: string;
 }
 
+export interface SourceConclusion {
+  at: number;
+  model: string;
+  overview: string;
+  cause: string;
+  references: number[];
+  fix: string;
+  verify: string;
+}
+
+/**
+ * SourceDetails is attached only to desktop detail requests, never to Run
+ * snapshots used by the scheduler, search, history summaries or Agent clients.
+ */
+export interface SourceDetails {
+  available: boolean;
+  running?: boolean;
+  message?: string;
+  records: SourceDiagnosis[];
+}
+
+export interface SourceDiagnosis {
+  id: string;
+  at: number;
+  manual: boolean;
+  fact: string;
+  summary: string;
+  advice: string;
+  versions: SourceVersion[];
+  hits: SourceHit[];
+  ai?: SourceConclusion;
+}
+
+export interface SourceFolder {
+  id: string;
+  alias: string;
+  path: string;
+  identity: string;
+  info?: SourceVersion;
+}
+
+export interface SourceHit {
+  folderID: string;
+  alias: string;
+  path: string;
+  line: number;
+  symbol?: string;
+  strength: string;
+  reason: string;
+  checksum: string;
+}
+
+export interface SourcePreview {
+  key: string;
+  model: string;
+  baseURL: string;
+  fact: string;
+  snippets: SourceSnippet[];
+}
+
+export interface SourceRef {
+  runID: string;
+  caseID: string;
+  recordID: string;
+}
+
+/**
+ * Private to the local workspace. Project itself also travels through import,
+ * asset backup and case files and must never carry a directory permission.
+ */
+export interface SourceRule {
+  mode: string;
+  auto: boolean;
+  folders: SourceFolder[];
+  revision?: string;
+}
+
+export interface SourceSnippet {
+  number: number;
+  alias: string;
+  path: string;
+  line: number;
+  start: number;
+  lines: string[];
+}
+
+export interface SourceVersion {
+  alias: string;
+  kind: string;
+  state: string;
+  commit?: string;
+  worktree?: string;
+}
+
 export interface Step {
   status?: string;
   duration?: number;
@@ -719,6 +815,7 @@ export interface VideoUsage {
 }
 
 export interface Workspace {
+  sources?: Record<string, SourceRule>;
   flowSites?: APIFlowSites[];
   timed?: TimedSuite[];
   versions?: CaseRevision[];
@@ -742,6 +839,7 @@ export interface Workspace {
  */
 export const Workbench = {
   apiFlow: bind<[APIFlowRef], APIFlow>("Workbench.APIFlow", (ref: APIFlowRef) => [ref]),
+  analyzeSource: bind<[string, string], void>("Workbench.AnalyzeSource", (runID: string, caseID: string) => [runID, caseID]),
   audit: bind<[], AuditEntry[]>("Workbench.Audit", () => []),
   backupAssets: bind<[], boolean>("Workbench.BackupAssets", () => []),
   board: bind<[], TaskBoard>("Workbench.Board", () => []),
@@ -758,10 +856,17 @@ export const Workbench = {
   checkMCP: bind<[], string>("Workbench.CheckMCP", () => []),
   checkModel: bind<[Provider, string, Model], Check[]>("Workbench.CheckModel", (p: Provider, key: string, m: Model) => [p, key, m]),
   checkRuntime: bind<[], RuntimeInfo>("Workbench.CheckRuntime", () => []),
+  checkSourceFolders: bind<[string[]], SourceFolder[]>("Workbench.CheckSourceFolders", (ids: string[]) => [ids]),
   checkTimedSuites: bind<[], void>("Workbench.CheckTimedSuites", () => []),
   chooseNode: bind<[boolean], void>("Workbench.ChooseNode", (automatic: boolean) => [automatic]),
+  /**
+   * Only this native method can mint new folder IDs. There is no bound API for
+   * inspecting a path supplied by JavaScript or by a model.
+   */
+  chooseSourceFolders: bind<[boolean], SourceFolder[]>("Workbench.ChooseSourceFolders", (multiple: boolean) => [multiple]),
   cleanVideos: bind<[number, boolean, string], VideoUsage>("Workbench.CleanVideos", (before: number, passedOnly: boolean, previewKey: string) => [before, passedOnly, previewKey]),
   configure: bind<[AgentSettings], void>("Workbench.Configure", (settings: AgentSettings) => [settings]),
+  confirmSourceAI: bind<[SourceRef, string, number[]], void>("Workbench.ConfirmSourceAI", (ref: SourceRef, previewKey: string, numbers: number[]) => [ref, previewKey, numbers]),
   current: bind<[], Run | null>("Workbench.Current", () => []),
   deleteCase: bind<[string], void>("Workbench.DeleteCase", (id: string) => [id]),
   deleteEnvironment: bind<[string], void>("Workbench.DeleteEnvironment", (id: string) => [id]),
@@ -797,6 +902,7 @@ export const Workbench = {
   previewAPIRequest: bind<[APIDebugInput], APITarget>("Workbench.PreviewAPIRequest", (input: APIDebugInput) => [input]),
   previewBackup: bind<[string], BackupPreview>("Workbench.PreviewBackup", (source: string) => [source]),
   previewRun: bind<[LaunchRequest], RunPreview>("Workbench.PreviewRun", (in_: LaunchRequest) => [in_]),
+  previewSourceAI: bind<[SourceRef], SourcePreview>("Workbench.PreviewSourceAI", (ref: SourceRef) => [ref]),
   recentResults: bind<[], RecentResults>("Workbench.RecentResults", () => []),
   repairDraft: bind<[string, string, string, string], Draft>("Workbench.RepairDraft", (runID: string, caseID: string, version: string, body: string) => [runID, caseID, version, body]),
   replay: bind<[string], Frame[]>("Workbench.Replay", (id: string) => [id]),
@@ -812,6 +918,7 @@ export const Workbench = {
   saveCaseWithLogin: bind<[TestCase, LoginChange], TestCase>("Workbench.SaveCaseWithLogin", (c: TestCase, change: LoginChange) => [c, change]),
   saveEnvironment: bind<[SiteEnvironment], SiteEnvironment>("Workbench.SaveEnvironment", (row: SiteEnvironment) => [row]),
   saveProject: bind<[Project, string], Project>("Workbench.SaveProject", (p: Project, wrapID: string) => [p, wrapID]),
+  saveProjectSources: bind<[Project, string, SourceRule], Project>("Workbench.SaveProjectSources", (p: Project, wrapID: string, rule: SourceRule) => [p, wrapID, rule]),
   saveProvider: bind<[Provider, string], Provider>("Workbench.SaveProvider", (p: Provider, key: string) => [p, key]),
   saveRunSettings: bind<[RunSettings], void>("Workbench.SaveRunSettings", (settings: RunSettings) => [settings]),
   saveSharedStep: bind<[SharedStep], SharedStep>("Workbench.SaveSharedStep", (row: SharedStep) => [row]),
@@ -822,6 +929,7 @@ export const Workbench = {
   sendAPIRequest: bind<[APIDebugInput], APIResponse>("Workbench.SendAPIRequest", (input: APIDebugInput) => [input]),
   setTimedSuite: bind<[TimedSuite, boolean], void>("Workbench.SetTimedSuite", (config: TimedSuite, enabled: boolean) => [config, enabled]),
   setup: bind<[], Setup>("Workbench.Setup", () => []),
+  sourceContext: bind<[SourceRef, number], SourceSnippet>("Workbench.SourceContext", (ref: SourceRef, number: number) => [ref, number]),
   start: bind<[string[], string, boolean, number], Run>("Workbench.Start", (ids: string[], browser: string, smoke: boolean, workers: number) => [ids, browser, smoke, workers]),
   startRun: bind<[LaunchRequest], Run>("Workbench.StartRun", (in_: LaunchRequest) => [in_]),
   stopRun: bind<[string], void>("Workbench.StopRun", (id: string) => [id]),

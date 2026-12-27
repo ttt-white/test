@@ -8,10 +8,12 @@ import { use, useEffect, useLayoutEffect, useRef } from 'react'
 function language(kind: 'yaml' | 'json' | 'js') {
   if (kind === 'yaml') return import('@codemirror/lang-yaml').then((m) => m.yaml())
   if (kind === 'json') return import('@codemirror/lang-json').then((m) => m.json())
-  return import('@codemirror/lang-javascript').then((m) => m.javascript({typescript:true}))
+  return import('@codemirror/lang-javascript').then((m) => m.javascript({ typescript: true }))
 }
-const languages: Partial<Record<'yaml' | 'json' | 'js',ReturnType<typeof language>>> = {}
-function load(kind: 'yaml' | 'json' | 'js') { return languages[kind] ??= language(kind) }
+const languages: Partial<Record<'yaml' | 'json' | 'js', ReturnType<typeof language>>> = {}
+function load(kind: 'yaml' | 'json' | 'js') {
+  return (languages[kind] ??= language(kind))
+}
 const highlight = HighlightStyle.define([
   { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: 'var(--ink)' },
   { tag: [tags.string, tags.regexp], color: 'var(--pass)' },
@@ -83,7 +85,7 @@ export default function ScriptEditor({
       editor.destroy()
       view.current = null
     }
-  }, [readOnly, isYaml, ego, jsonLabel,support])
+  }, [readOnly, isYaml, ego, jsonLabel, support])
   useLayoutEffect(() => {
     currentValue.current = value
     const editor = view.current

@@ -16,7 +16,7 @@ function invalidate(revision: number) {
     cacheRevision = revision
   }
 }
-function readDetail(id:string, revision:number) {
+function readDetail(id: string, revision: number) {
   invalidate(revision)
   const existing = details.get(id)
   if (existing) {
@@ -24,11 +24,15 @@ function readDetail(id:string, revision:number) {
     details.set(id, existing)
     return existing
   }
-  const request=Workbench.runDetail(id)
-  if (details.size>=8)details.delete(details.keys().next().value!)
-  details.set(id,request)
-  const forget=()=>{ if(details.get(id)===request)details.delete(id) }
-  void request.then(run=>{if(running(run.status))forget()},forget)
+  const request = Workbench.runDetail(id)
+  if (details.size >= 8) details.delete(details.keys().next().value!)
+  details.set(id, request)
+  const forget = () => {
+    if (details.get(id) === request) details.delete(id)
+  }
+  void request.then((run) => {
+    if (running(run.status)) forget()
+  }, forget)
   return request
 }
 export function useRecent(revision: number, onError: OnError, enabled = true) {
@@ -55,7 +59,7 @@ export function useRunDetail(id: string, revision: number, onError: OnError) {
   useEffect(() => {
     if (!desktop || !id) return
     let stale = false
-    void readDetail(id,revision)
+    void readDetail(id, revision)
       .then((r) => {
         if (!stale) setDetail({ id, run: r })
       })

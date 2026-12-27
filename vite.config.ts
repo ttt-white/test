@@ -13,7 +13,10 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      rolldownOptions: {output:{codeSplitting:{groups:[{name:'react',test:/node_modules\/(react|react-dom|scheduler)\//}]}}},
+      manifest: true,
+      rolldownOptions: {
+        output: { codeSplitting: { groups: [{ name: 'react', test: /node_modules\/(react|react-dom|scheduler)\// }] } },
+      },
     },
     server: {
       host: true,
@@ -23,4 +26,3 @@ export default defineConfig(({ mode }) => {
     },
   }
 })
-

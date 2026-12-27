@@ -1,5 +1,5 @@
 {
-  "name": "test",
+  "name": "testwing",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -17,8 +17,10 @@
     "verify:portable": "node scripts/verify-portable.mjs",
     "build:desktop": "node scripts/mygo.mjs build",
     "build:web": "pnpm typecheck && vite build && node scripts/check-web-budget.mjs",
+    "check:workspace": "node scripts/check-e2e-workspace.mjs",
     "check:web-budget": "node scripts/check-web-budget.mjs",
     "benchmark:webview": "node scripts/benchmark-workbench.mjs --webview",
+    "benchmark:desktop": "node scripts/benchmark-workbench.mjs --desktop",
     "benchmark:workbench": "node scripts/benchmark-workbench.mjs",
     "preview": "vite preview",
     "prepare": "node scripts/install-hooks.mjs",

@@ -1,6 +1,7 @@
 import { currentWindow, isMyGo } from 'mygo-runtime'
 import examples from '../e2e/examples.json'
 import { apiPending, apiPreviewURL, apiSaveIssue, apiWrite, mixedMessage } from './lib/api'
+import { appName } from './brand'
 import { config } from './config'
 import type { CaseFormat } from './lib/caseFiles'
 import { testRows } from './lib/data'
@@ -84,10 +85,10 @@ export async function exportCases(format: CaseFormat | 'csv-template' | 'api-tem
   link.href = url
   link.download =
     format === 'csv-template'
-      ? 'Midscene-cases-template.csv'
+      ? appName + '-cases-template.csv'
       : format === 'api-template'
-        ? 'Midscene-api-template.csv'
-        : 'Midscene-cases-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + format
+        ? appName + '-api-template.csv'
+        : appName + '-cases-' + new Date().toISOString().replace(/[:.]/g, '-') + '.' + format
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 3000)
   return true

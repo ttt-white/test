@@ -194,7 +194,7 @@ export function TaskCenter({
                       {!run.smoke && (
                         <Button size="sm" variant="outline" onClick={() => onAnalyze(run.id)}>
                           <ChartNoAxesCombined />
-                          测试分析
+                          失败诊断
                         </Button>
                       )}
                       <Retry key={run.id} run={run} onRetry={onRetry} />
@@ -573,7 +573,7 @@ function AnalysisRun({
   )
 }
 export function TestAnalysis(props: Props & { view: 'diagnose' | 'flaky' | 'usage' }) {
-  const {view} = props
+  const { view } = props
   const runs = props.history.filter((r) => !r.smoke)
   const row = runs.find((r) => r.id === props.selected) ?? runs[0]
   return (

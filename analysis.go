@@ -22,8 +22,9 @@ type TaskBoard struct {
 }
 
 type BoardUpdate struct {
-	Version string     `json:"version"`
-	Board   *TaskBoard `json:"board,omitempty"`
+	Version     string            `json:"version"`
+	RunVersions map[string]uint64 `json:"runVersions,omitempty"`
+	Board       *TaskBoard        `json:"board,omitempty"`
 }
 
 func (w *Workbench) board() TaskBoard { return *w.boardChanges("").Board }
@@ -49,10 +50,18 @@ func (w *Workbench) boardChanges(previous string) BoardUpdate {
 			b.Pending++
 		}
 	}
-	for i := len(w.tasks) - 1; i >= 0; i-- {
-		b.Active = append(b.Active, w.tasks[i].run.snapshot())
+	// The token covers the whole board. Per-run counters let the UI retain
+	// unchanged batches when other tasks update or clients connect.
+	var versions map[string]uint64
+	if len(w.tasks) > 0 {
+		versions = make(map[string]uint64, len(w.tasks))
 	}
-	return BoardUpdate{Version: version, Board: &b}
+	for i := len(w.tasks) - 1; i >= 0; i-- {
+		task := w.tasks[i]
+		versions[task.run.ID] = task.changes
+		b.Active = append(b.Active, task.run.snapshot())
+	}
+	return BoardUpdate{Version: version, Board: &b, RunVersions: versions}
 }
 func (w *Workbench) findRun(id string) (Run, error) {
 	w.runMu.Lock()

@@ -23,11 +23,11 @@ func (d *Desktop) ExportCases(format, content string) (bool, error) {
 	}
 	switch format {
 	case "csv-template":
-		return saveDocument("保存 CSV 用例模板", "Midscene-cases-template", "csv", []byte(content))
+		return saveDocument("保存 CSV 用例模板", appName+"-cases-template", "csv", []byte(content))
 	case "api-template":
-		return saveDocument("保存 CSV 接口模板", "Midscene-api-template", "csv", []byte(content))
+		return saveDocument("保存 CSV 接口模板", appName+"-api-template", "csv", []byte(content))
 	case "json", "csv":
-		return saveDocument("导出测试用例", "Midscene-cases-"+time.Now().Format("20060102-150405.000"), format, []byte(content))
+		return saveDocument("导出测试用例", appName+"-cases-"+time.Now().Format("20060102-150405.000"), format, []byte(content))
 	default:
 		return false, errors.New("请选择 JSON 或 CSV 格式")
 	}

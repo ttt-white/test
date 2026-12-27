@@ -2,7 +2,7 @@ import { desktop } from '@/desktop'
 import { rowCount } from '@/lib/data'
 import type { SharedStep, TestCase, Workspace } from '@/mygo'
 import { ListOrdered, CircleDot, Braces, History, LibraryBig } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Button } from './ui/button'
 const Dialogs = lazy(() => import('./CaseToolDialogs'))
 
@@ -19,6 +19,7 @@ export interface Props {
 export function CaseTools(props: Props) {
   const [view, setView] = useState('')
   const { draft, busy } = props
+  const dataRows = useMemo(() => rowCount(draft.data), [draft.data])
   const toolProps = { ...props, close: () => setView('') }
   return (
     <div className="case-tools">
@@ -37,7 +38,7 @@ export function CaseTools(props: Props) {
       {draft.mode !== 'api' && (
         <Button size="xs" variant={draft.data ? 'secondary' : 'ghost'} disabled={busy} onClick={() => setView('data')}>
           <Braces />
-          测试数据{draft.data ? (rowCount(draft.data) ? ' · ' + rowCount(draft.data) + ' 行' : ' · 请修正') : ''}
+          测试数据{draft.data ? (dataRows ? ' · ' + dataRows + ' 行' : ' · 请修正') : ''}
         </Button>
       )}
       <Button size="xs" variant="ghost" disabled={!draft.id || busy} onClick={() => setView('versions')}>
@@ -51,7 +52,9 @@ export function CaseTools(props: Props) {
         </Button>
       )}
       {!!view && (
-<Suspense fallback={null}><Dialogs {...toolProps} view={view} /></Suspense>
+        <Suspense fallback={null}>
+          <Dialogs {...toolProps} view={view} />
+        </Suspense>
       )}
     </div>
   )

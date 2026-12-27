@@ -36,7 +36,7 @@ function preview(lib: Workspace, args: SearchQuery): SearchPage {
   const rows: SearchHit[] = []
   const paths = projectPaths(lib.projects)
   function add(hit: SearchHit, fields: string[]) {
-    const path = paths.get(hit.projectId ?? '')??[]
+    const path = paths.get(hit.projectId ?? '') ?? []
     if (args.projectId && !path.some((p) => p.id === args.projectId)) return
     hit.project = path.map((p) => p.name).join(' / ')
     const text = [hit.title, hit.project, hit.caseId, hit.projectId, ...fields].join(' ').toLowerCase()

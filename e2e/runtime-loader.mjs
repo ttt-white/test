@@ -24,7 +24,12 @@ for (const [url, names] of [
 registerHooks({
   resolve(specifier, context, next) {
     const name = specifier === '@playwright/test' ? 'playwright/test' : specifier
-    if (context.conditions.has?.('require') && cjs.has(name) && (name.startsWith('playwright') || context.parentURL?.startsWith(runner))) return next(cjs.get(name), context)
+    if (
+      context.conditions.has?.('require') &&
+      cjs.has(name) &&
+      (name.startsWith('playwright') || context.parentURL?.startsWith(runner))
+    )
+      return next(cjs.get(name), context)
     // Playwright's package exports its test runner. Midscene's optional peer
     // @playwright/test must point to that same instance, including from CJS.
     if (playwright && ['playwright', 'playwright/test', '@playwright/test'].includes(specifier))

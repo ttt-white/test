@@ -222,31 +222,6 @@
     column-gap: 6px;
   }
 }
-@media (max-width: 650px) {
-  .toolbar:has([aria-label='接口视图']) h1 {
-    display: none;
-  }
-  .tools:has([aria-label='接口视图']) {
-    width: 100%;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .tools [aria-label='接口视图'] {
-    margin-right: auto;
-  }
-  .tools [aria-label='接口视图'] [data-slot='toggle-group-item'] {
-    padding-inline: 7px;
-  }
-}
-@media (max-width: 380px) {
-  .rail .nav-link {
-    font-size: 11px;
-    letter-spacing: 0;
-  }
-  .tools:has([aria-label='接口视图']) {
-    gap: 4px;
-  }
-}
 .flow-action {
   max-width: min(260px, 100%);
   white-space: nowrap;

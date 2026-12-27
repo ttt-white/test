@@ -1,12 +1,13 @@
 // Run with node scripts/check-workbench.mjs. No real workspace, Keychain or network services.
 import assert from 'node:assert/strict'
-import { seed, mockDesktop } from './workbench-fixture.mjs'
+import { seed, mockDesktop, serveRecording } from './workbench-fixture.mjs'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'vite'
 import { chromium, expect } from '@playwright/test'
+import { appName } from '../src/brand.ts'
 
 const temp = mkdtempSync(join(tmpdir(), 'wb-ui-'))
 const server = await createServer({
@@ -44,7 +45,7 @@ try {
   )
   const btn = (name) => page.getByRole('button', { name, exact: true })
   const tab = (name) => page.getByRole('navigation', { name: '工作空间' }).getByRole('button', { name, exact: true }).click()
-  const pane = (name) => page.getByRole('group', {name:'工作区分区'}).getByRole('button',{name,exact:true}).click()
+  const pane = (name) => page.getByRole('group', { name: '工作区分区' }).getByRole('button', { name, exact: true }).click()
   const field = (name) => page.getByLabel(name, { exact: true })
   const dialog = page.getByRole('dialog')
   async function download(name, filename) {
@@ -79,7 +80,29 @@ try {
   }, seed)
   await page.goto(url)
   await field('选择创建订单').waitFor()
+  await expect(page.locator('.wordmark > span')).toHaveText(appName)
+  const logo = await page.locator('.wordmark img').evaluate(async (image) => {
+    await image.decode()
+    return image.currentSrc
+  })
+  assert.equal(await page.locator('link[rel="icon"]').evaluate((icon) => icon.href), logo)
   await layout('workspace')
+  async function checkManual(theme) {
+    await btn('使用帮助').click()
+    const guide = page.frameLocator('iframe[title="测翼使用手册正文"]')
+    await expect(guide.locator('nav a')).toHaveCount(14)
+    await layout('manual-' + theme)
+    const link = guide.getByRole('link', { name: '调试接口', exact: true })
+    await link.focus()
+    await page.keyboard.press('Enter')
+    await expect(guide.locator('#api h2')).toBeInViewport()
+    const body = guide.locator('body')
+    assert(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    await expect(body).toHaveCSS('color-scheme', theme)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+  await checkManual('light')
   await field('选择创建订单').click()
   await field('选择登录验证').click()
   await field('搜索用例').fill('登录验证')
@@ -124,6 +147,7 @@ try {
   await expect(dialog).toHaveCount(0)
   await btn('切换到深色').click()
   await page.setViewportSize({ width: 375, height: 740 })
+  await checkManual('dark')
   await btn('编辑 每日冒烟').click()
   await dialog.waitFor()
   await layout('suite-dark-narrow')
@@ -199,7 +223,7 @@ try {
   assert.equal(json.sharedSteps.length, 1)
   await btn('导入用例').click()
   const input = field('选择用例文件')
-  const template = await download('下载 CSV 模板', 'Midscene-cases-template.csv')
+  const template = await download('下载 CSV 模板', appName + '-cases-template.csv')
   assert.ok(template.toString().includes('查看首页'))
   await input.setInputFiles({ name: 'cases.csv', mimeType: 'text/csv', buffer: Buffer.from('name,url\ninvalid') })
   await expect(dialog).toContainText('列数与表头不一致')
@@ -275,7 +299,7 @@ try {
   await btn('独立接口').click()
   await expect(btn('导出用例')).toBeDisabled()
   await btn('导入用例').click()
-  const apiTemplate = await download('下载 CSV 模板', 'Midscene-api-template.csv')
+  const apiTemplate = await download('下载 CSV 模板', appName + '-api-template.csv')
   await input.setInputFiles({ name: 'api.csv', mimeType: 'text/csv', buffer: apiTemplate })
   await expect(field('导入 检查首页响应')).toBeChecked()
   await btn('确认导入 1 条').click()
@@ -344,14 +368,45 @@ try {
   await page.keyboard.press('Escape')
   if (process.env.WB_UI_VIDEO === '1') {
     const file = join(temp, 'video.webm')
-    execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=10:d=15', '-c:v', 'libvpx', file])
-    await page.route('**/fixture.webm*', (route) => route.fulfill({ body: readFileSync(file), contentType: 'video/webm' }))
+    execFileSync('ffmpeg', [
+      '-loglevel',
+      'error',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=blue:s=160x90:r=10:d=15',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=d=15',
+      '-c:a',
+      'libopus',
+      '-c:v',
+      'libvpx',
+      file,
+    ])
+    await serveRecording(page, readFileSync(file))
     await btn('失败录屏').click()
-    await page.waitForFunction(() => document.querySelector('video')?.currentTime >= 6.95)
+    await page.waitForFunction(() => document.querySelector('video')?.currentTime >= 6.95, null, { timeout: 4500 })
     const time = await page.locator('video').evaluate((video) => video.currentTime)
     assert(time < 8.5, 'seeked too late: ' + time)
+    const player = dialog.locator('video')
+    await expect(player).toHaveJSProperty('controls', false)
+    await btn('暂停录屏').click()
+    await expect(player).toHaveJSProperty('paused', true)
+    await btn('取消静音').click()
+    await expect(player).toHaveJSProperty('muted', false)
+    await field('录屏音量').press('ArrowLeft')
+    await expect.poll(() => player.evaluate((el) => el.volume)).toBeCloseTo(0.95)
+    await field('播放速度').selectOption('1.5')
+    await expect(player).toHaveJSProperty('playbackRate', 1.5)
+    await field('跳转到步骤').selectOption('2')
+    await expect.poll(() => player.evaluate((el) => el.currentTime)).toBeCloseTo(10.5)
+    await btn('失败前 3 秒').click()
+    await expect.poll(() => player.evaluate((el) => el.currentTime)).toBeCloseTo(7)
+    await layout('recording-report')
     await page.keyboard.press('Escape')
-    console.log('PASS video seeks to failure minus 3s', time)
+    console.log('PASS recording controls, volume, playback rate, step and failure offsets', time)
   }
   await tab('失败诊断')
   await tab('稳定性')

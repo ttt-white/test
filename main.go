@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 )
+
+const appName = "TestWing"
 
 // A portable build keeps its signed runner scripts next to the app resources. A
 // source checkout remains the fallback for development and standard builds.
@@ -51,6 +54,13 @@ func disableReloadShortcut(menu *mygo.Menu) {
 			}
 		}
 	}
+}
+
+func prepareDesktop(app *Desktop) {
+	// MyGo resolves the standard menu roles and dialog prompts before WhenReady.
+	mygo.App.SetLanguages("zh-Hans")
+	mygo.BindAs("Workbench", app)
+	mygo.App.WhenReady(func() { disableReloadShortcut(mygo.App.Menu()) })
 }
 
 func main() {
@@ -99,11 +109,10 @@ func main() {
 			return
 		}
 	}
-	mygo.BindAs("Workbench", app)
+	prepareDesktop(app)
 	mygo.App.WhenReady(func() {
-		disableReloadShortcut(mygo.App.Menu())
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title: "Midscene 工作台", Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
+			Title: appName + " 测翼 · 自动化测试工作台", Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
 			StateKey: "workbench", URL: "/",
 		})
 		// Also cover the sandboxed replay frame, whose events don't reach the page.

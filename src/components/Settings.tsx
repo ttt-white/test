@@ -105,7 +105,12 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
   const current = estimate?.days === days && estimate.passedOnly === passedOnly ? estimate : undefined
   return (
     <main className="console-page">
-      <div className="console-actions"><Button variant="outline" onClick={manage}><HardDrive /> 管理运行环境</Button><span className="console-hint">检测 Node.js、Playwright 和浏览器，按需安装执行组件。</span></div>
+      <div className="console-actions">
+        <Button variant="outline" onClick={manage}>
+          <HardDrive /> 管理运行环境
+        </Button>
+        <span className="console-hint">检测 Node.js、Playwright 和浏览器，按需安装执行组件。</span>
+      </div>
       <section className="surface console-section">
         <div className="console-heading">
           <h2>

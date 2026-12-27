@@ -1,3 +1,22 @@
+// Match the desktop's http.ServeContent responses. A plain 200 response to
+// a byte request can leave Chromium playing from zero with no seekable range.
+export function serveRecording(page, data) {
+  return page.route('**/fixture.webm*', (route) => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '')
+    const start = range ? Number(range[1]) : 0
+    const end = range?.[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1
+    return route.fulfill({
+      status: range ? 206 : 200,
+      headers: {
+        'Accept-Ranges': 'bytes',
+        ...(range ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + data.length } : {}),
+      },
+      body: data.subarray(start, end + 1),
+      contentType: 'video/webm',
+    })
+  })
+}
+
 export const seed = {
   selected: 'env',
   providers: [],
@@ -70,9 +89,11 @@ export function mockDesktop(workspace) {
       case 'InitializeLimit':
         return
       case 'BoardChanges':
-        return p ? {version: '1'} : {version: '1', board: { active: [], revision: 1, limit: 4, used: 0, pending: 0, connections: 1 }}
+        return p
+          ? { version: '1' }
+          : { version: '1', board: { active: [], revision: 1, limit: 4, used: 0, pending: 0, connections: 1 } }
       case 'RuntimeStatus':
-        return {components:[],external:false,install:{}}
+        return { components: [], external: false, install: {} }
       case 'Board':
         return { active: [], revision: 1, limit: 4, used: 0, pending: 0, connections: 1 }
       case 'HistoryPage': {

@@ -30,7 +30,8 @@ const idleTimeout = 60 * time.Second
 // Revision 5 adds atomic desktop case imports.
 // Revision 6 adds observed call sequences and desktop-only flow launches.
 // Revision 7 adds desktop runtime management and conditional activity snapshots.
-const serviceRevision = 7
+// Revision 8 adds private source-folder grants and desktop-only diagnosis.
+const serviceRevision = 8
 
 var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
 
@@ -130,7 +131,7 @@ func runService(root, home string, store keyStore) error {
 			busy := len(app.tasks) > 0
 			app.runMu.Unlock()
 			job, _ := app.installStatus("")
-			if busy || app.clients.Load() > 0 || job.Status == "running" {
+			if busy || app.source.busy() || app.clients.Load() > 0 || job.Status == "running" {
 				last = time.Now()
 			} else if time.Since(last) >= idleTimeout {
 				return nil
@@ -152,6 +153,7 @@ type localClient struct {
 	preCaseImport atomic.Bool
 	preFlow       atomic.Bool
 	preRuntime    atomic.Bool
+	preSource     atomic.Bool
 	root, home    string
 	mu            sync.Mutex
 	client        *rpc.Client
@@ -188,6 +190,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 	c.preCaseImport.Store(reply.Revision < 5)
 	c.preFlow.Store(reply.Revision < 6)
 	c.preRuntime.Store(reply.Revision < 7)
+	c.preSource.Store(reply.Revision < 8)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -291,6 +294,9 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	if err != nil {
 		return err
 	}
+	if c.preSource.Load() && strings.HasPrefix(op, "source.") {
+		return errServiceUpgrade
+	}
 	if c.preRuntime.Load() && (op == "boardChanges" || strings.HasPrefix(op, "runtime.")) {
 		return errServiceUpgrade
 	}
@@ -392,6 +398,10 @@ func (s *workspaceService) Call(req LocalRequest, res *LocalReply) error {
 }
 
 type desktopArgs struct {
+	SourceRule              SourceRule
+	SourceRef               SourceRef
+	Index                   int
+	Numbers                 []int
 	FlowSites               APIFlowSites
 	Flow                    APIFlow
 	CaseBundle              CaseBundle
@@ -427,6 +437,22 @@ type desktopArgs struct {
 func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	ctx := context.Background()
 	switch op {
+	case "source.choose", "source.check":
+		return w.sourceFolders(a.IDs, op == "source.choose")
+	case "source.save":
+		return w.saveProject(a.Project, a.ID, &a.SourceRule)
+	case "source.analyze":
+		return nil, w.analyzeSource(a.ID, a.BaseID)
+	case "source.context":
+		_, record, rule, err := w.sourceRecord(a.SourceRef)
+		if err != nil {
+			return nil, err
+		}
+		return sourceSnippet(rule, record, a.Index, 10)
+	case "source.preview":
+		return w.previewSourceAI(a.SourceRef)
+	case "source.confirm":
+		return nil, w.confirmSourceAI(ctx, a.SourceRef, a.Key, a.Numbers)
 	case "boardChanges":
 		return w.boardChanges(a.ID), nil
 	case "runtime.status", "runtime.check":
@@ -527,6 +553,9 @@ func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 	case "search":
 		return w.search(a.Search, false)
 	case "run":
+		if a.Enabled {
+			return w.sourceDetail(a.ID)
+		}
 		return w.findRun(a.ID)
 	case "start":
 		o := a.Options

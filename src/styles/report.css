@@ -1,3 +1,23 @@
+.report-counts,
+.report-summary header,
+.report-summary footer,
+.report-tabs,
+.report-tabs span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.generated-view {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.generated-view p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
 /* In-app report and Chinese replay */
 .report-dialog[data-slot='dialog-content'] {
   width: min(1180px, 96vw);
@@ -256,15 +276,6 @@
   gap: 6px;
   background: var(--card);
 }
-.recording video {
-  background: #12141b;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  border-radius: 8px;
-  outline-offset: -3px;
-  object-fit: contain;
-}
 .recording-controls {
   display: flex;
   gap: 6px;
@@ -285,4 +296,30 @@
   flex: 1;
   min-width: 0;
   max-width: none;
+}
+
+@media (max-width: 560px) {
+  .report-dialog[data-slot='dialog-content'] .report-bar {
+    gap: 4px;
+    flex-direction: column;
+    align-items: flex-start;
+    padding-right: 0;
+  }
+  .report-bar [data-slot='dialog-description'] {
+    max-width: 80vw;
+  }
+  .report-bar .report-tabs button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .recording-controls span {
+    display: none;
+  }
+  .report-dialog.report-replay[data-slot='dialog-content'],
+  .report-dialog.report-video[data-slot='dialog-content'] {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    padding: 6px;
+  }
 }

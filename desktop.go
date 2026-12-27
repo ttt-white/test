@@ -198,7 +198,7 @@ func (d *Desktop) StartRun(in LaunchRequest) (Run, error) {
 	return localCall[Run](d.client, "startRun", desktopArgs{Request: in})
 }
 func (d *Desktop) RunDetail(id string) (Run, error) {
-	return localCall[Run](d.client, "run", desktopArgs{ID: id})
+	return localCall[Run](d.client, "run", desktopArgs{ID: id, Enabled: true})
 }
 func (d *Desktop) HistoryPage(q HistoryQuery) (HistoryPage, error) {
 	page, err := localCall[HistoryPage](d.client, "historyPage", desktopArgs{History: q})

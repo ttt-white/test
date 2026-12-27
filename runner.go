@@ -24,34 +24,35 @@ type Step struct {
 	Text     string `json:"text"`
 }
 type CaseResult struct {
-	Capture      *APIFlowCapture `json:"capture,omitempty"`
-	Flow         *APIFlowLink    `json:"flow,omitempty"`
-	API          *APIStats       `json:"api,omitempty"`
-	BaseID       string          `json:"baseID,omitempty"`
-	Origin       string          `json:"origin,omitempty"`
-	SourceOrigin string          `json:"sourceOrigin,omitempty"`
-	FailedStep   int             `json:"failedStep,omitempty"`
-	FailureKind  string          `json:"failureKind,omitempty"`
-	Tokens       int64           `json:"tokens,omitempty"`
-	Replans      int             `json:"replans,omitempty"`
-	ProjectID    string          `json:"projectID,omitempty"`
-	Version      string          `json:"version,omitempty"`
-	HasLogin     bool            `json:"hasLogin,omitempty"`
-	UsesAI       bool            `json:"usesAI,omitempty"`
-	UsesScript   bool            `json:"usesScript,omitempty"`
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	EgoSpace     int             `json:"egoSpace,omitempty"`
-	Status       string          `json:"status"`
-	Started      int64           `json:"started"`
-	Duration     int64           `json:"duration"`
-	Steps        []Step          `json:"steps"`
-	Error        string          `json:"error"`
-	Screenshot   bool            `json:"screenshot"`
-	Mode         string          `json:"mode"`
-	Generated    bool            `json:"generated"`
-	Video        string          `json:"video"`
-	VideoStarted int64           `json:"videoStarted"`
+	SourceDetails *SourceDetails  `json:"sourceDetails,omitempty"`
+	Capture       *APIFlowCapture `json:"capture,omitempty"`
+	Flow          *APIFlowLink    `json:"flow,omitempty"`
+	API           *APIStats       `json:"api,omitempty"`
+	BaseID        string          `json:"baseID,omitempty"`
+	Origin        string          `json:"origin,omitempty"`
+	SourceOrigin  string          `json:"sourceOrigin,omitempty"`
+	FailedStep    int             `json:"failedStep,omitempty"`
+	FailureKind   string          `json:"failureKind,omitempty"`
+	Tokens        int64           `json:"tokens,omitempty"`
+	Replans       int             `json:"replans,omitempty"`
+	ProjectID     string          `json:"projectID,omitempty"`
+	Version       string          `json:"version,omitempty"`
+	HasLogin      bool            `json:"hasLogin,omitempty"`
+	UsesAI        bool            `json:"usesAI,omitempty"`
+	UsesScript    bool            `json:"usesScript,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	EgoSpace      int             `json:"egoSpace,omitempty"`
+	Status        string          `json:"status"`
+	Started       int64           `json:"started"`
+	Duration      int64           `json:"duration"`
+	Steps         []Step          `json:"steps"`
+	Error         string          `json:"error"`
+	Screenshot    bool            `json:"screenshot"`
+	Mode          string          `json:"mode"`
+	Generated     bool            `json:"generated"`
+	Video         string          `json:"video"`
+	VideoStarted  int64           `json:"videoStarted"`
 }
 
 func (c CaseResult) subject() string {
@@ -137,7 +138,7 @@ func (w *Workbench) Current() *Run {
 }
 
 func (w *Workbench) stopLocked(t *task) {
-	w.boardVersion++
+	t.changes++
 	t.run.Status = "stopping"
 	t.queue = nil
 	t.cancel()
@@ -177,6 +178,7 @@ func (w *Workbench) shutdown() {
 	for _, t := range tasks {
 		<-t.done
 	}
+	w.source.close()
 }
 func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int) (Run, error) {
 	return w.submit(launchOptions{IDs: ids, Browser: browser, Smoke: smoke, Workers: workers, Source: "desktop"})
@@ -370,7 +372,9 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 		defer w.runMu.Unlock()
 		defer close(t.done)
 		defer cancel()
-		w.finish(t, err, ctx.Err() != nil)
+		if w.finish(t, err, ctx.Err() != nil) && len(state.Sources) > 0 {
+			_ = w.startSource(t.run, state, "")
+		}
 		if t.run.Source == "timed" {
 			count := 0
 			for _, c := range t.run.Cases {
@@ -424,7 +428,7 @@ func (w *Workbench) collectBrowserResults(ctx context.Context, t *task, state Wo
 		recorded, _ = w.readReplay(ctx, t.run.ID)
 	}
 	w.runMu.Lock()
-	w.boardVersion++
+	t.changes++
 	t.run.Replay = replay
 	for _, frame := range recorded.Frames {
 		if frame.Index >= 0 && frame.Index < len(t.run.Cases) && frame.Tokens > 0 {
@@ -652,7 +656,7 @@ func (c *CaseResult) closeSteps() {
 		}
 	}
 }
-func (w *Workbench) finish(t *task, err error, canceled bool) {
+func (w *Workbench) finish(t *task, err error, canceled bool) bool {
 	r := &t.run
 	r.Duration = time.Now().UnixMilli() - r.Started
 	r.Status = "passed"
@@ -701,8 +705,10 @@ func (w *Workbench) finish(t *task, err error, canceled bool) {
 	}
 	if err := writeJSON(filepath.Join(t.dir, "result.json"), r); err != nil {
 		r.Error += " 运行记录保存失败"
+		return false
 	} else {
 		w.indexRun(*r)
 		_ = os.Remove(filepath.Join(t.dir, "progress.json"))
 	}
+	return true
 }

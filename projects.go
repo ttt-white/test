@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -21,6 +22,10 @@ var errNoProject = errors.New("项目组已不存在，请重新选择")
 
 // A new group can wrap an existing group in the same atomic update.
 func (w *Workbench) SaveProject(p Project, wrapID string) (Project, error) {
+	return w.saveProject(p, wrapID, nil)
+}
+
+func (w *Workbench) saveProject(p Project, wrapID string, sources *SourceRule) (Project, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	next := w.state
@@ -64,6 +69,21 @@ func (w *Workbench) SaveProject(p Project, wrapID string) (Project, error) {
 		}
 		seen[id] = true
 	}
+	if sources != nil {
+		rule, err := w.validateSources(next.Sources[p.ID], *sources)
+		if err != nil {
+			return Project{}, err
+		}
+		next.Sources = maps.Clone(next.Sources)
+		if rule.Mode == "inherit" {
+			delete(next.Sources, p.ID)
+		} else {
+			if next.Sources == nil {
+				next.Sources = make(map[string]SourceRule)
+			}
+			next.Sources[p.ID] = rule
+		}
+	}
 	return p, w.save(next)
 }
 
@@ -79,6 +99,8 @@ func (w *Workbench) DeleteProject(id string) error {
 		return errors.New("请先移出组内的用例和子组，再删除空组")
 	}
 	next.Projects = slices.Delete(slices.Clone(next.Projects), i, i+1)
+	next.Sources = maps.Clone(next.Sources)
+	delete(next.Sources, id)
 	next.Agent.Grants = slices.DeleteFunc(slices.Clone(next.Agent.Grants), func(g ProjectGrant) bool { return g.ProjectID == id })
 	return w.save(next)
 }

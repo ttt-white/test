@@ -1,3 +1,61 @@
+.single-view {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted-foreground);
+  padding: var(--pad);
+}
+.single-view > .surface {
+  align-self: stretch;
+}
+.history-entry:hover {
+  background: var(--code);
+}
+.history-entry.active {
+  background: color-mix(in srgb, var(--soft) 73%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 18%, var(--card));
+}
+.history-entry strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.history-entry strong {
+  font-size: 14px;
+  font-weight: 540;
+}
+.history-entry small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+.history-entry {
+  display: flex;
+  width: 100%;
+  gap: 7px;
+  text-align: left;
+  border-radius: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 7px;
+  margin-bottom: 2px;
+}
+.history-entry {
+  flex-direction: column;
+}
+.history-entry > span,
+.history-entry small {
+  justify-content: space-between;
+  width: 100%;
+}
+.history-entry small > span {
+  flex-shrink: 0;
+}
+.history-view .results-panel {
+  flex: 0 0 auto;
+}
 .results-panel {
   display: flex;
   flex-direction: column;
@@ -140,4 +198,86 @@
 }
 .step-log [data-slot='button'] + [data-slot='button'] {
   margin-left: 14px;
+}
+
+@media (max-height: 760px) {
+  .results-panel {
+    min-height: 146px;
+  }
+  .results-panel .panel-heading {
+    min-height: 37px;
+  }
+  .idle-graphic {
+    width: 85px;
+  }
+}
+@media (max-width: 1130px) {
+  .run-info {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 800px) {
+  .result-idle[data-slot='empty'] {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .idle-graphic {
+    width: 78px;
+  }
+  .report-links {
+    margin-left: 0;
+  }
+}
+@media (max-width: 700px) {
+  .history-entry {
+    padding-block: 8px;
+  }
+  .run-info {
+    padding-inline: 8px;
+  }
+  .history-view .list-panel {
+    max-height: 230px;
+  }
+  .history-view .case-rows {
+    padding-bottom: 4px;
+  }
+}
+@media (max-width: 520px) {
+  .case-results summary {
+    gap: 5px;
+  }
+  .step-log > div {
+    gap: 7px;
+  }
+  .result-meta {
+    gap: 8px;
+  }
+}
+@media (max-width: 375px) {
+  .result-idle[data-slot='empty'] {
+    gap: 3px;
+  }
+  .idle-graphic {
+    width: 62px;
+  }
+}
+.batch-progress {
+  display: flex;
+  align-items: center;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  margin-top: 6px;
+}
+.batch-progress progress {
+  accent-color: var(--primary);
+  height: 6px;
+  flex: 1;
+  min-width: 54px;
+}
+.batch-progress strong {
+  font-weight: 500;
+  color: var(--ink);
 }

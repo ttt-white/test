@@ -103,7 +103,7 @@ async function layout(name) {
   assert.deepEqual(overflow, [], name + ' overflow ' + JSON.stringify(overflow))
   if (page.viewportSize().width <= 625 && !(await dialog.count())) {
     // The desktop-only collapse handle is hidden when the rail is a top bar.
-    const controls=page.locator('.rail button:not(.wordmark button)')
+    const controls = page.locator('.rail button:not(.wordmark button)')
     await expect(controls).toHaveCount(18)
     const hidden = await controls.evaluateAll((buttons) =>
       buttons

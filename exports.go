@@ -40,7 +40,7 @@ func junitReport(r Run) ([]byte, error) {
 	seconds := func(ms int64) string { return fmt.Sprintf("%.3f", float64(ms)/1000) }
 	s := junitSuite{Name: r.SuiteName, Timestamp: time.UnixMilli(r.Started).UTC().Format(time.RFC3339), Duration: seconds(r.Duration)}
 	if s.Name == "" {
-		s.Name = "Midscene"
+		s.Name = appName
 	}
 	for _, c := range r.Cases {
 		item := junitCase{Name: c.Name, Group: r.Browser + "." + c.Mode, Duration: seconds(c.Duration)}
@@ -57,7 +57,7 @@ func junitReport(r Run) ([]byte, error) {
 		s.Cases = append(s.Cases, item)
 	}
 	if r.Status == "failed" && s.Failures == 0 {
-		s.Cases = append(s.Cases, junitCase{Name: "批次执行", Group: "Midscene", Duration: "0.000", Failure: &junitIssue{Type: "批次", Message: r.Error}})
+		s.Cases = append(s.Cases, junitCase{Name: "批次执行", Group: appName, Duration: "0.000", Failure: &junitIssue{Type: "批次", Message: r.Error}})
 		s.Failures++
 	}
 	s.Total = len(s.Cases)
@@ -91,12 +91,13 @@ func reportBytes(r Run, format string) ([]byte, string, error) {
 		return nil, "", errors.New("请等待批次完成后导出")
 	}
 	switch format {
-	case "html":
+	case "html", "html-source":
 		copy := r.snapshot()
 		copy.Replay = false
 		for i := range copy.Cases {
 			copy.Cases[i].Video = ""
 			copy.Cases[i].Screenshot = false
+			copy.Cases[i].SourceDetails = sharedDiagnosis(copy.Cases[i], format == "html-source")
 		}
 		var out bytes.Buffer
 		err := report.Execute(&out, copy)
@@ -132,5 +133,26 @@ func (d *Desktop) ExportReport(id, format string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return saveDocument("导出测试报告", "Midscene-"+format+"-"+time.UnixMilli(r.Started).Format("20060102-150405"), ext, data)
+	return saveDocument("导出测试报告", appName+"-"+format+"-"+time.UnixMilli(r.Started).Format("20060102-150405"), ext, data)
+}
+
+// Opt-in export has a narrower allowlist than the private HTML. Do not attach
+// git information, identifiers, method names, snippets or workstation paths.
+func sharedDiagnosis(c CaseResult, include bool) *SourceDetails {
+	if !include || c.Status != "failed" || c.SourceDetails == nil || len(c.SourceDetails.Records) == 0 {
+		return nil
+	}
+	records := c.SourceDetails.Records
+	latest := records[len(records)-1]
+	safe := SourceDiagnosis{At: latest.At, Manual: latest.Manual, Fact: cleanSourceText(latest.Fact, 480), Summary: cleanSourceText(latest.Summary, 500), Advice: cleanSourceText(latest.Advice, 500)}
+	for _, h := range latest.Hits {
+		if !allowedSource(h.Path) || strings.ContainsAny(h.Alias, "/\\:") {
+			return nil
+		}
+		safe.Hits = append(safe.Hits, SourceHit{Alias: cleanSourceText(h.Alias, 180), Path: h.Path, Line: h.Line, Strength: cleanSourceText(h.Strength, 12), Reason: cleanSourceText(h.Reason, 200)})
+	}
+	if ai := latest.AI; ai != nil {
+		safe.AI = &SourceConclusion{Overview: cleanSourceText(ai.Overview, 1500), Cause: cleanSourceText(ai.Cause, 1500), Fix: cleanSourceText(ai.Fix, 1500), Verify: cleanSourceText(ai.Verify, 1500), References: ai.References}
+	}
+	return &SourceDetails{Records: []SourceDiagnosis{safe}}
 }
