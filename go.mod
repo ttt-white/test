@@ -1,4 +1,4 @@
-module example.com/testwing
+module example.com/test
 
 go 1.27.3
 

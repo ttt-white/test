@@ -93,11 +93,25 @@ func reportBytes(r Run, format string) ([]byte, string, error) {
 	switch format {
 	case "html", "html-source":
 		copy := r.snapshot()
+		// An error stack from the original runner can also contain workstation
+		// paths. Do not let it bypass filtering through the pre-existing fields.
+		hidePath := func(s string) string { return localPath.ReplaceAllString(s, "[本机路径]") }
+		copy.Error = hidePath(copy.Error)
+		copy.SuiteName = hidePath(copy.SuiteName)
+		copy.EnvironmentName = hidePath(copy.EnvironmentName)
+		copy.Model = hidePath(copy.Model)
 		copy.Replay = false
 		for i := range copy.Cases {
-			copy.Cases[i].Video = ""
-			copy.Cases[i].Screenshot = false
-			copy.Cases[i].SourceDetails = sharedDiagnosis(copy.Cases[i], format == "html-source")
+			c := &copy.Cases[i]
+			c.Video = ""
+			c.Screenshot = false
+			c.Name = hidePath(c.Name)
+			c.Error = hidePath(c.Error)
+			for j := range c.Steps {
+				c.Steps[j].Text = hidePath(c.Steps[j].Text)
+				c.Steps[j].Error = hidePath(c.Steps[j].Error)
+			}
+			c.SourceDetails = sharedDiagnosis(*c, format == "html-source")
 		}
 		var out bytes.Buffer
 		err := report.Execute(&out, copy)

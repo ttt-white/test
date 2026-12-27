@@ -22,6 +22,7 @@ import {
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { explainFailure } from '../../e2e/failures'
 import { ReportExport } from './ReportExport'
+import { SourcePanel } from './SourcePanel'
 import { APIResult } from './APIResult'
 import { Pagination } from './Pagination'
 import type { Panel, ReportPage } from './ReportViewer'
@@ -102,7 +103,7 @@ export function Results({ run, onHistory, onSmoke, headless, destination, api }:
               {running(run.status) ? <Elapsed start={run.started} /> : duration(run.duration)}
             </span>
             <div className="report-links">
-              {!running(run.status) && <ReportExport id={run.id} />}
+              {!running(run.status) && <ReportExport run={run} />}
               {run.report && (
                 <Button size="sm" variant="outline" onClick={() => open('report')}>
                   <FileText data-icon="inline-start" />
@@ -205,6 +206,7 @@ export function Results({ run, onHistory, onSmoke, headless, destination, api }:
                       {c.api ? [c.failureKind, c.error].filter(Boolean).join(' · ') : explainFailure(c.error)}
                     </p>
                   )}
+                  <SourcePanel runID={run.id} item={c} />
                   {c.video && (run.cases.length > 1 || c.status === 'failed') && (
                     <Button variant="link" size="sm" onClick={() => open('video', i)}>
                       <Video data-icon="inline-start" />

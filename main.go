@@ -10,7 +10,7 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 )
 
-const appName = "TestWing"
+const appName = "Test"
 
 // A portable build keeps its signed runner scripts next to the app resources. A
 // source checkout remains the fallback for development and standard builds.
@@ -112,7 +112,7 @@ func main() {
 	prepareDesktop(app)
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title: appName + " 测翼 · 自动化测试工作台", Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
+			Title: appName, Width: 1280, Height: 820, MinWidth: 360, MinHeight: 480,
 			StateKey: "workbench", URL: "/",
 		})
 		// Also cover the sandboxed replay frame, whose events don't reach the page.

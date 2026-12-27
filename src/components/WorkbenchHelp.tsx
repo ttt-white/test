@@ -1,4 +1,5 @@
 import '@/styles/help.css'
+import { guideTitle } from '@/brand'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { desktop, previewMessage } from '@/desktop'
 import { Button } from './ui/button'
@@ -26,13 +27,13 @@ export default function WorkbenchHelp({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="guide-dialog">
         <DialogHeader>
-          <DialogTitle>{missing ? '先连接一个模型' : '测翼使用手册'}</DialogTitle>
+          <DialogTitle>{missing ? '先连接一个模型' : guideTitle}</DialogTitle>
           <DialogDescription>
-            {missing ? envMessage : desktop ? '在目录中选择章节，按 Esc 返回工作台。' : previewMessage}
+            {missing ? envMessage : desktop ? '在目录中选择章节，点右上角的关闭按钮返回工作台。' : previewMessage}
           </DialogDescription>
         </DialogHeader>
         <iframe
-          title="测翼使用手册正文"
+          title={guideTitle + '正文'}
           sandbox="allow-same-origin"
           src={'/user-guide.html' + chapter}
           onLoad={({ currentTarget }) => {

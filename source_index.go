@@ -27,12 +27,12 @@ const (
 var sourceExtensions = strings.Fields(".ts .tsx .js .jsx .mjs .cjs .vue .svelte .astro .html .htm .css .scss .less .java .kt .kts .scala .groovy .go .py .rb .php .rs .cs .fs .swift .m .mm .h .hpp .c .cc .cpp .dart .sql .graphql .gql .proto .jsp .twig .erb .razor .ex .exs .lua .pl .xml .json .properties .yaml .yml")
 var privateName = regexp.MustCompile(`(?i)(^|[-_.])(env|secrets?|credentials?|passwords?|passwds?|tokens?|keystore|id_rsa|id_ed25519|certs?|certificates?|keychain|private[-_]?key|api[-_]?keys?|service[-_]?account|keys?|auth[._-]?config|application-local|appsettings|local.settings|config.local)([-_.]|$)`)
 var privateLine = regexp.MustCompile(`(?i)(?:-----BEGIN |-----END |private[-_ ]?key|authorization|set-cookie|\bcookie\b|client[-_ ]?secret|access[-_ ]?key|credential|\bdsn\b|jdbc:|(?:postgres(?:ql)?|mongodb(?:\+srv)?|redis|mysql|amqp|https?)://[^/\s]+@|(?:secret|token|password|passwd|api[-_ ]?key|密钥|口令|密码)["'\s]*[:=]|\b(?:sk-|gh[pousr]_|AKIA|eyJ)[a-zA-Z0-9_./+\-]{6,})`)
-var localPath = regexp.MustCompile(`(?i)(?:file://|[a-z]:[\\/]|/(?:Users|home|tmp|private|opt|Volumes|var|mnt|root|etc|srv|usr|data)/)[^\s"'<>]+`)
+var localPath = regexp.MustCompile(`(?i)(?:file://|\b[a-z]:[\\/]|/(?:Users|home|tmp|private|opt|Volumes|var|mnt|root|etc|srv|usr|data|Applications|Library|System)/)[^\s"'<>]+`)
 var sourceEmail = regexp.MustCompile(`[\w.!#$%&'*+/=?^_{|}~-]+@[\w.-]+\.[\w-]+`)
 
 func sourceIgnored(name string) bool {
 	name = strings.ToLower(name)
-	if name == "" || name[0] == '.' || strings.IndexFunc(name, unicode.IsControl) >= 0 || !utf8.ValidString(name) || privateName.MatchString(name) {
+	if name == "" || name[0] == '.' || strings.IndexFunc(name, unicode.IsControl) >= 0 || !utf8.ValidString(name) || privateName.MatchString(name) || sourceEmail.MatchString(name) {
 		return true
 	}
 	switch name {
@@ -67,6 +67,30 @@ func cleanSourceText(s string, limit int) string {
 		return "[已隐藏敏感内容]"
 	}
 	return sourceClip(sourceEmail.ReplaceAllString(localPath.ReplaceAllString(mask(s), "[本机路径]"), "[邮箱]"), limit)
+}
+
+// Include the line before the requested range when checking wrapped
+// assignments. A secret can begin just inside the preview's first line.
+func cleanSourceLines(lines []string, start, end int) []string {
+	out := make([]string, 0, end-start)
+	hidden := false
+	for i := max(start-1, 0); i < end; i++ {
+		line := strings.TrimSuffix(lines[i], "\r")
+		text := strings.TrimSpace(line)
+		hide := hidden || privateLine.MatchString(line)
+		if text != "" {
+			hidden = hide && (strings.HasSuffix(text, "=") || strings.HasSuffix(text, ":") || strings.HasSuffix(text, "+") || strings.HasSuffix(text, "\\"))
+		}
+		if i < start {
+			continue
+		}
+		if hide {
+			out = append(out, "[已隐藏敏感内容]")
+		} else {
+			out = append(out, cleanSourceText(line, 400))
+		}
+	}
+	return out
 }
 func readSource(root *os.Root, path string) ([]byte, string, error) {
 	if !allowedSource(path) {

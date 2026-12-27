@@ -141,12 +141,12 @@ func (w *Workbench) confirmSourceAI(ctx context.Context, ref SourceRef, key stri
 			if row.ID != ref.RecordID {
 				continue
 			}
+			records[i].AI = &result
 			if row.AI != nil {
-				row.AI = &result
+				// Keep this selection stable, next to its earlier conclusion. Analysing
+				// an old scan must never supersede a newer local scan in the report.
 				row.ID = rand.Text()
-				h.Cases[ref.CaseID] = append(records, row)
-			} else {
-				records[i].AI = &result
+				h.Cases[ref.CaseID] = slices.Insert(records, i, row)
 			}
 			return nil
 		}
@@ -158,6 +158,8 @@ const sourcePrompt = `你是软件测试诊断助手。下面 JSON 中的运行�
 
 var sourceCitation = regexp.MustCompile("(?i)(?:[\\\\/]|[a-z0-9_.$-]+\\.(?:[cm]?[jt]sx?|vue|java|py|php|rb|go|rs|kt|svelte|dart|cs|swift|html|css|cpp|json)\\b|第?\\s*\\d+\\s*行|\\bline\\s*\\d+|[<>`{}]|=>|\\b(?:function|const|return|import|export|class|def|var|let)\\s)")
 var invalidConclusion = errors.New("模型没有提供可核验的结构化结论，已保留本地结果")
+var sourceCodeNames = regexp.MustCompile(`(?i)[\pL\d_.$-]+\.(?:` + strings.ReplaceAll(strings.Join(sourceExtensions, "|"), ".", "") + `)\b|\[\s*\d+\s*\]|片段\s*#?\d|\bL\d+\b|\b[\w$]+\s*\([^)]*\)\s*[;{]`)
+var alternateCodes = regexp.MustCompile(`\b([1-5]\d\d)\s*/\s*([1-5]\d\d)\b`)
 
 func sourceRequest(ctx context.Context, conn connection, fact string, snippets []SourceSnippet) (SourceConclusion, error) {
 	data, err := json.Marshal(map[string]any{"fact": fact, "snippets": snippets})
@@ -214,8 +216,8 @@ func sourceRequest(ctx context.Context, conn connection, fact string, snippets [
 	// The renderer builds all citations itself. Reject free-form locations,
 	// code and echoed excerpts instead of placing them in a shareable report.
 	for _, field := range []*string{&answer.Overview, &answer.Cause, &answer.Fix, &answer.Verify} {
-		value := strings.Join(strings.Fields(*field), " ")
-		if value == "" || len(value) > 1800 || sourceCitation.MatchString(value) || strings.Contains(value, conn.Key) || privateLine.MatchString(value) {
+		value := alternateCodes.ReplaceAllString(strings.Join(strings.Fields(*field), " "), "$1、$2")
+		if value == "" || len(value) > 1800 || sourceCitation.MatchString(value) || sourceCodeNames.MatchString(value) || strings.Contains(value, conn.Key) || privateLine.MatchString(value) {
 			return SourceConclusion{}, invalidConclusion
 		}
 		for _, s := range snippets {

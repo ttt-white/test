@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { nativeWindow, withService } from './native-workbench.mjs'
 import { promisify } from 'node:util'
-import { appName } from '../src/brand.ts'
+import { appName, guideTitle } from '../src/brand.ts'
 
 if (process.platform !== 'darwin') throw Error('独立应用验收需要 macOS')
 const run = promisify(execFile)
@@ -106,20 +106,26 @@ try {
   await run('/usr/bin/hdiutil', ['attach', dmg, '-readonly', '-noautoopen', '-mountpoint', mount])
   attached = true
   assert.equal(readlinkSync(join(mount, 'Applications')), '/Applications')
-  assert.deepEqual(readFileSync(join(mount, '测翼使用手册.html')), readFileSync(join(import.meta.dirname, '../public/user-guide.html')))
+  assert.deepEqual(
+    readFileSync(join(mount, guideTitle + '.html')),
+    readFileSync(join(import.meta.dirname, '../public/user-guide.html')),
+  )
   await run('/usr/bin/ditto', [join(mount, appName + '.app'), app])
   await run('/usr/bin/hdiutil', ['detach', mount])
   attached = false
   await run('/usr/bin/codesign', ['--verify', '--strict', app])
   const plist = join(app, 'Contents', 'Info.plist')
   const info = JSON.parse((await run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist])).stdout)
-  assert.equal(info.CFBundleName, '测翼')
-  assert.equal(info.CFBundleDisplayName, '测翼')
+  assert.equal(info.CFBundleIdentifier, 'com.example.apptest')
+  assert.equal(info.CFBundleName, appName)
+  assert.equal(info.CFBundleDisplayName, appName)
   assert.equal(info.CFBundleDevelopmentRegion, 'zh-Hans')
   assert.deepEqual(info.CFBundleLocalizations, ['zh-Hans'])
   assert.equal(info.CFBundleExecutable, appName)
-  assert(statSync(join(app, 'Contents', 'Resources', info.CFBundleIconFile)).size > 0)
-  const root = join(app, 'Contents', 'Resources', 'runner')
+  const resources = join(app, 'Contents', 'Resources')
+  assert(statSync(join(resources, info.CFBundleIconFile)).size > 0)
+  assert.deepEqual(readFileSync(join(resources, 'icon.png')), readFileSync(join(import.meta.dirname, '../resources/icon.png')))
+  const root = join(resources, 'runner')
   assert(!readdirSync(root).some((name) => name.startsWith('.env') || name === 'workspace.json' || name === 'runs'))
   assert(statSync(dmg).size <= 10 * 1048576)
   assert(Number((await run('/usr/bin/du', ['-sk', app])).stdout.split('\t')[0]) <= 25 * 1024)

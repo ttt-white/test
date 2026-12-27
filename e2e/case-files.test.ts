@@ -71,6 +71,7 @@ for (const format of ['json', 'csv'] as const) {
     const library = {
       ...source,
       providers: [{ key: 'private-key' }],
+      sources: { p: { mode: 'own', folders: [{ path: '/private-repo', alias: 'private-source' }] } },
       cases: source.cases.map((c) => ({
         ...c,
         password: 'private-login',

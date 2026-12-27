@@ -17,7 +17,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { appDisplayName, appName } from '../src/brand.ts'
+import { appName, guideTitle } from '../src/brand.ts'
 
 if (process.platform !== 'darwin') throw Error('独立应用打包需要 macOS')
 const repo = resolve(import.meta.dirname, '..')
@@ -78,14 +78,14 @@ try {
     }
     for (const name of ['package.json', 'package-lock.json']) copy(join(source, name), join(root, 'runtime', component, name))
   }
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'testwing-local-runner', private: true, type: 'module' }))
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'test-local-runner', private: true, type: 'module' }))
   run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', app])
   run('/usr/bin/codesign', ['--verify', '--strict', app])
-  copy(join(repo, 'public', 'user-guide.html'), join(contents, '测翼使用手册.html'))
+  copy(join(repo, 'public', 'user-guide.html'), join(contents, guideTitle + '.html'))
   symlinkSync('/Applications', join(contents, 'Applications'))
   const filename = appName + '-' + process.arch + '.dmg'
   const image = join(stage, filename)
-  run('/usr/bin/hdiutil', ['create', '-volname', appDisplayName, '-srcfolder', contents, '-format', 'UDZO', '-fs', 'HFS+', image])
+  run('/usr/bin/hdiutil', ['create', '-volname', appName, '-srcfolder', contents, '-format', 'UDZO', '-fs', 'HFS+', image])
   run('/usr/bin/hdiutil', ['verify', image])
   const appKiB = Number(execFileSync('/usr/bin/du', ['-sk', app], { encoding: 'utf8' }).split('\t')[0])
   const imageMiB = statSync(image).size / 1048576

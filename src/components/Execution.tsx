@@ -27,6 +27,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { explainFailure } from '../../e2e/failures'
 import type { Panel } from './ReportViewer'
 import { RuntimeIndicator } from './WorkspaceLayout'
+import { SourcePanel } from './SourcePanel'
 import { Elapsed, IconButton, Message, Status } from './shared'
 import { Button } from './ui/button'
 import '@/styles/execution.css'
@@ -453,6 +454,7 @@ function Execution({
                 {entry?.error && <FailureMessage error={entry.error} />}
                 {focusFailure && separateCaseError(item) && <FailureMessage error={item.error} />}
                 {focusFailure && finding?.advice && <p>{finding.advice}</p>}
+                {focusFailure && <SourcePanel runID={run.id} item={item} />}
                 {finding?.change && (
                   <p className="change-label">
                     {finding.change}
@@ -647,7 +649,7 @@ function Execution({
               )}
               {!live && (
                 <Suspense fallback={null}>
-                  <ReportExport id={run.id} />
+                  <ReportExport run={run} />
                 </Suspense>
               )}
             </div>

@@ -19,11 +19,14 @@ import (
 // APIStats is safe to persist. The response body and headers only exist on
 // the explicit desktop debug path, outside reports, task snapshots and logs.
 type APIStats struct {
-	Method  string `json:"method"`
-	URL     string `json:"url"`
-	Status  int    `json:"status"`
-	Elapsed int64  `json:"elapsed"`
-	Bytes   int64  `json:"bytes"`
+	// An optional in-memory lookup key for this run only. Never serialized
+	// into reports, history, bindings or the AI error summary.
+	sourceCode string
+	Method     string `json:"method"`
+	URL        string `json:"url"`
+	Status     int    `json:"status"`
+	Elapsed    int64  `json:"elapsed"`
+	Bytes      int64  `json:"bytes"`
 }
 type APIResponse struct {
 	Stats       APIStats   `json:"stats"`
@@ -242,6 +245,9 @@ func (w *Workbench) requestAPI(parent context.Context, c TestCase, debug bool) A
 		return fail("响应过大", "响应超过 4 MB，已停止读取，未执行断言")
 	}
 	out.Checks, out.FailureKind = evaluateAPI(c.API.Assertions, data, out.Stats)
+	if !debug && out.FailureKind != "" && c.ProjectID != "" && w.Library().sourceRule(c.ProjectID).Auto {
+		out.Stats.sourceCode = sourceBusinessCode(data, secret)
+	}
 	for _, check := range out.Checks {
 		if !check.Passed {
 			out.Error = check.Error

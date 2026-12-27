@@ -24,7 +24,7 @@ func (d *Desktop) invoke(op string, in desktopArgs) error {
 	return d.client.call(context.Background(), op, in, nil)
 }
 func (d *Desktop) Library() (Workspace, error) {
-	return localCall[Workspace](d.client, "library", desktopArgs{})
+	return localCall[Workspace](d.client, "library", desktopArgs{Enabled: true})
 }
 func (d *Desktop) Environment() (EnvInfo, error) {
 	return localCall[EnvInfo](d.client, "environment", desktopArgs{})

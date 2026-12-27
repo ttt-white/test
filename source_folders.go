@@ -144,16 +144,21 @@ func sourceBytes(root *os.Root, path string, maxSize int64) ([]byte, error) {
 }
 
 func newSourceFolder(path string) (SourceFolder, error) {
+	if info, err := os.Lstat(filepath.Clean(path)); err != nil || !info.IsDir() {
+		return SourceFolder{}, errSourceFolder
+	}
 	path, err := filepath.EvalSymlinks(path)
 	if err != nil || !filepath.IsAbs(path) || filepath.Dir(path) == path || !utf8.ValidString(path) {
 		return SourceFolder{}, errSourceFolder
 	}
-	if home, err := os.UserHomeDir(); err == nil && path == home {
-		return SourceFolder{}, errors.New("请选择具体项目目录，不能关联整个用户目录")
-	}
 	st, e := os.Lstat(path)
 	if e != nil || !st.IsDir() || sourceIgnored(filepath.Base(path)) {
 		return SourceFolder{}, errSourceFolder
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if parent, err := os.Stat(home); err == nil && os.SameFile(st, parent) {
+			return SourceFolder{}, errors.New("请选择具体项目目录，不能关联整个用户目录")
+		}
 	}
 	folder := SourceFolder{ID: rand.Text(), Path: path, Alias: filepath.Base(path), Identity: fileIdentity(st)}
 	return folder, nil
@@ -324,6 +329,10 @@ func (w *Workbench) validateSources(prev, in SourceRule) (SourceRule, error) {
 		f.Alias = alias
 		f.Info = nil
 		out.Folders = append(out.Folders, f)
+	}
+	// Renaming a group alone must not invalidate a running source scan.
+	if prev.Mode == out.Mode && prev.Auto == out.Auto && slices.Equal(prev.Folders, out.Folders) {
+		return prev, nil
 	}
 	return out, nil
 }

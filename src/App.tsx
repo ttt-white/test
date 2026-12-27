@@ -457,6 +457,7 @@ export default function App() {
                   workers={workers}
                   onWorkers={setConcurrency}
                   projects={lib.projects}
+                  sources={lib.sources}
                   cases={cases}
                   visibleProjects={editor.projects}
                   otherDraftProject={otherEditor.draft?.projectID || ''}

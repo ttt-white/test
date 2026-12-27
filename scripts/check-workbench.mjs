@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'vite'
 import { chromium, expect } from '@playwright/test'
-import { appName } from '../src/brand.ts'
+import { appName, guideTitle } from '../src/brand.ts'
 
 const temp = mkdtempSync(join(tmpdir(), 'wb-ui-'))
 const server = await createServer({
@@ -80,6 +80,7 @@ try {
   }, seed)
   await page.goto(url)
   await field('选择创建订单').waitFor()
+  await expect(page).toHaveTitle(appName)
   await expect(page.locator('.wordmark > span')).toHaveText(appName)
   const logo = await page.locator('.wordmark img').evaluate(async (image) => {
     await image.decode()
@@ -89,7 +90,9 @@ try {
   await layout('workspace')
   async function checkManual(theme) {
     await btn('使用帮助').click()
-    const guide = page.frameLocator('iframe[title="测翼使用手册正文"]')
+    const guide = page.frameLocator(`iframe[title="${guideTitle}正文"]`)
+    assert.equal(await guide.locator('head title').textContent(), guideTitle)
+    assert.equal(await guide.locator('.brand svg title').textContent(), appName)
     await expect(guide.locator('nav a')).toHaveCount(14)
     await layout('manual-' + theme)
     const link = guide.getByRole('link', { name: '调试接口', exact: true })

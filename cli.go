@@ -148,7 +148,8 @@ func (d *Desktop) cli(args []string) error {
 		}
 
 	}
-	s, err := d.Library()
+	// Source directory grants are exclusive to the desktop editor.
+	s, err := localCall[Workspace](d.client, "library", desktopArgs{})
 	if err != nil {
 		return err
 	}

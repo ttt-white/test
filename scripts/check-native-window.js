@@ -15,6 +15,22 @@ async function testWindow(fresh) {
     el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }))
   }
   await waitFor(() => find(fresh ? '#case-steps' : '.cm-content') && find('.runtime-indicator.needs-install'), 'native bootstrap')
+  if (fresh) {
+    // Exercise the actual MyGo service and bindings without opening a file
+    // chooser or requesting access to the machine's real projects.
+    find('[aria-label="管理项目组默认项目"]').click()
+    await waitFor(() => button('独立配置'), 'source folder editor')
+    button('独立配置').click()
+    await waitFor(() => button('添加源码文件夹') && find('#source-auto'), 'native source controls')
+    button('停用排查').click()
+    await waitFor(() => !button('添加源码文件夹'), 'source permission disabled')
+    button('保存更改').click()
+    await waitFor(() => !find('.project-dialog') && find('.project-toggle[title*="已停用源码排查"]'), 'save source rule')
+    find('[aria-label="在默认项目中新建子组"]').click()
+    await waitFor(() => find('.source-settings')?.textContent.includes('继承「默认项目」 · 已停用'), 'inherited rule')
+    button('取消').click()
+    await waitFor(() => !find('.project-dialog'), 'close source settings')
+  }
   find('.runtime-indicator').click()
   await waitFor(() => button('官方下载') && button('安装缺失组件')?.disabled, 'Node download entry')
   if (fresh) {

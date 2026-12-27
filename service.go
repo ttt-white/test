@@ -541,6 +541,9 @@ func (w *Workbench) desktopCall(op string, a desktopArgs) (any, error) {
 		return w.submit(opts)
 	case "library":
 		s := w.Library()
+		if !a.Enabled {
+			s.Sources = nil
+		}
 		s.Drafts = nil
 		s.Versions = nil
 		return s, nil

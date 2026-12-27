@@ -1,2 +1,2 @@
-export const appName = 'TestWing'
-export const appDisplayName = '测翼'
+export const appName = 'Test'
+export const guideTitle = appName + ' 使用手册'

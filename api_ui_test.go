@@ -117,7 +117,7 @@ func TestAPIFlowWorkbenchUI(t *testing.T) {
 	}
 }
 
-func runAPIUI(t *testing.T, desktop *Desktop, origin, mode string) {
+func runAPIUI(t *testing.T, desktop any, origin, mode string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -139,6 +139,9 @@ func runAPIUI(t *testing.T, desktop *Desktop, origin, mode string) {
 	calls := bufio.NewScanner(output)
 	calls.Buffer(make([]byte, 64<<10), 32<<20)
 	allowed := strings.Fields("Board BoardChanges RuntimeStatus Environment InitializeLimit Library HistoryPage RecentResults RunDetail APIFlow SaveAPIFlow SaveAPIFlowSites CaseVersions PreviewAPIDocument ImportAPICases SaveCase ManageAPISecret PreviewAPIRequest SendAPIRequest CancelAPIRequest PreviewRun StartRun StopRun SaveSuite Diagnose Insights Search")
+	if mode == "sources" {
+		allowed = append(allowed, strings.Fields("SaveProject SaveProjectSources CheckSourceFolders ChooseSourceFolders SourceContext AnalyzeSource PreviewSourceAI ConfirmSourceAI ExportReport")...)
+	}
 	for calls.Scan() {
 		var call struct {
 			ID   int

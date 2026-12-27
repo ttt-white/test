@@ -32,7 +32,7 @@ async function selfCheck(client: Awaited<ReturnType<typeof connectEgo>>) {
     res.setHeader('Content-Type', 'text/html;charset=UTF-8')
     res.end(`<!doctype html><meta charset="UTF-8"><title>ego lite 浏览器自检</title>
        <style>body{display:grid;place-items:center;height:100vh;margin:0;background:#f5f5fc;color:#292953;font:20px system-ui}main{background:white;padding:36px;border-radius:20px}input,button{font:inherit;padding:8px;border:1px solid #ddd;border-radius:6px}button{background:#155ed5;color:white}output{display:block;color:green;margin-top:18px}</style>
-       <main><small>TestWing · ego lite</small><h1>浏览器自检</h1><input aria-label="任务名称"><button>添加</button><output></output></main>
+       <main><small>Test · ego lite</small><h1>浏览器自检</h1><input aria-label="任务名称"><button>添加</button><output></output></main>
        <script>document.querySelector('button').onclick=()=>{document.querySelector('output').textContent='已添加 '+document.querySelector('input').value}</script>`)
   })
   try {
@@ -48,10 +48,10 @@ async function selfCheck(client: Awaited<ReturnType<typeof connectEgo>>) {
       client.call('script', {
         code: `
         await page.snapshot()
-        await page.fill('input','TestWing')
+        await page.fill('input','Test')
         await page.click('button')
-        await page.waitForFunction(()=>document.querySelector('output').textContent==='已添加 TestWing')
-        assert.equal(await page.evaluate(()=>document.querySelector('output').textContent),'已添加 TestWing')`,
+        await page.waitForFunction(()=>document.querySelector('output').textContent==='已添加 Test')
+        assert.equal(await page.evaluate(()=>document.querySelector('output').textContent),'已添加 Test')`,
       }))
     await client.screenshot()
     const png = readFileSync(client.shotPath)

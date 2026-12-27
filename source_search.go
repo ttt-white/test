@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -37,11 +38,39 @@ type sourceQuery struct {
 	method, status, fact, advice, skip string
 }
 
+// Only conventional machine error identifiers are useful here. Never index
+// a response message, arbitrary data, account identifier or numeric value.
+var businessCode = regexp.MustCompile(`^(?:[A-Z][A-Z0-9]{0,15}(?:[_-][A-Z0-9]{2,18}){1,4}|E[0-9]{4,8})$`)
+
+func sourceBusinessCode(data []byte, secret string) string {
+	if len(data) > 64<<10 {
+		return ""
+	}
+	var v struct {
+		Code, ErrorCode, Error json.RawMessage
+		SnakeCode              json.RawMessage `json:"error_code"`
+	}
+	if json.Unmarshal(data, &v) != nil {
+		return ""
+	}
+	var nested struct{ Code json.RawMessage }
+	_ = json.Unmarshal(v.Error, &nested)
+	for _, field := range []json.RawMessage{v.ErrorCode, v.SnakeCode, nested.Code, v.Code, v.Error} {
+		var code string
+		if len(field) > 44 || json.Unmarshal(field, &code) != nil || !businessCode.MatchString(code) || privateName.MatchString(code) || privateLine.MatchString(code) || mask(code) != code || secret != "" && strings.Contains(code, secret) {
+			continue
+		}
+		return code
+	}
+	return ""
+}
+
 var sourceStack = regexp.MustCompile(`(?i)([\pL\d_.$-]+\.(?:[cm]?[jt]sx?|vue|svelte|java|kt|go|rb|php|py|cs|rs|cpp|swift|dart)):(\d{1,7})(?::\d+)?`)
 var sourceQuoted = regexp.MustCompile(`["'“「‘【]([^"'”」’】\r\n]{2,100})["'”」’】]`)
 var sourceWords = regexp.MustCompile(`[A-Za-z_$][A-Za-z0-9_$-]{3,79}|[\p{Han}]{2,40}`)
 var sourceSelector = regexp.MustCompile(`(?:#|\.|testid[\s=:"']+)([a-zA-Z_][\w-]{3,80})`)
 var sourceRoute = regexp.MustCompile(`^(?:/[\pL\d._~-]+)+/?$`)
+var sourceOpaqueSegment = regexp.MustCompile(`(?i)^(?:[a-f0-9]{16,}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$`)
 var sourceStop = strings.Fields("error failed test typeerror referenceerror assertionerror syntaxerror undefined null true false expected received actual timeout waiting wait locator visible hidden element button input value have page click status message http https request response time javascript expect data getbyrole getbytext getbytestid innertext title text locate strict mode violation resolved elements found missing undefined cannot reading read property properties null object function anonymous promise throw script count role name called value tobevisible tohavevalue tohavecount tocontaintext tohavetext 已隐藏 已隐藏敏感内容 失败 超时 页面 验证 检查 打开 点击 断言 输入 定位 请求 接口 脚本 元素 按钮 文本 字段存在 字段值相等 未找到字段 字段的值或类型与预期不符 状态码 返回 实际返回 预期 等待 找不到元素 未找到 发生错误 加载 选择 操作 不是有效 测试失败 请查看报告 运行失败")
 var sourceChineseAction = regexp.MustCompile(`^(?:请|验证|点击|检查|确认|断言|应该|应当|预期|显示|选择|页面|出现|包含|存在|等待|未找到|找不到|元素|按钮|文本|实际)+|(?:按钮|可见|不可见|元素|文本)$`)
 
@@ -84,7 +113,7 @@ func (q *sourceQuery) request(method, path string, status int, elapsed int64) {
 		if part == "" {
 			continue
 		}
-		if !sourceRoute.MatchString("/"+part) || len(part) > 48 || mask(part) != part {
+		if !sourceRoute.MatchString("/"+part) || len(part) > 48 || part == "." || part == ".." || sourceOpaqueSegment.MatchString(part) || mask(part) != part {
 			parts = append(parts, "{参数}")
 			continue
 		}
@@ -97,10 +126,16 @@ func (q *sourceQuery) request(method, path string, status int, elapsed int64) {
 	route := "/" + strings.Join(parts, "/")
 	for segment := range strings.SplitSeq(route, "{参数}") {
 		part := strings.Trim(segment, "/")
-		if part == "" || part == "api" || part == "v1" || part == "v2" {
+		if part == "" || part == "api" || part == "v1" || part == "v2" || part == "api/v1" || part == "api/v2" {
 			continue
 		}
-		q.add("/"+part, "请求路径", 85)
+		weight := 85
+		if status >= 500 || status == 401 || status == 403 {
+			// A failing request plus its exact route is stronger evidence than
+			// the visible button and label for the same user interaction.
+			weight = 128
+		}
+		q.add("/"+part, "请求路径", weight)
 		if p := strings.Split(part, "/"); len(p) > 1 {
 			q.add("/"+strings.Join(p[len(p)-2:], "/"), "路径片段", 54)
 			if len(p[len(p)-1]) >= 4 {
@@ -127,21 +162,25 @@ func sourceEvidence(c CaseResult, batchError string) sourceQuery {
 	if step != nil {
 		q.fact += fmt.Sprintf(" · 第 %d 步", c.FailedStep)
 	}
+	skipCategory := slices.Contains([]string{"模型", "规划上限", "请求配置", "网络异常", "登录", "响应过大"}, kind)
+	missingCredential := kind == "接口认证" && (c.API == nil || c.API.Status == 0) || strings.Contains(c.Error, "钥匙串")
+	runtimeError := strings.Contains(c.Error+batchError, "[RUNTIME_") || strings.Contains(c.Error, "net::ERR_") || c.Error == "测试未正常完成"
 	switch {
-	case kind == "模型" || kind == "规划上限" || kind == "请求配置" || kind == "网络异常" || strings.Contains(c.Error+batchError, "[RUNTIME_") || strings.Contains(c.Error, "钥匙串") || c.Error == "测试未正常完成":
+	case skipCategory || missingCredential || runtimeError:
 		q.skip = "现有证据指向执行环境或测试配置，未检索业务源码。"
 		return q
 	case c.API != nil:
 		q.request(c.API.Method, c.API.URL, c.API.Status, c.API.Elapsed)
+		q.add(c.API.sourceCode, "业务错误码", 110)
 		if step != nil {
-			if _, field, ok := strings.Cut(step.Text, " · "); ok && strings.HasPrefix(step.Text, "字段") {
+			if assertion, field, ok := strings.Cut(step.Text, " · "); ok && (assertion == "字段存在" || assertion == "字段值相等") {
 				field = cleanSourceText(field, 180)
 				q.add(field, "断言字段路径", 78)
 				parts := sourceWords.FindAllString(field, -1)
 				if len(parts) > 0 {
 					q.add(parts[len(parts)-1], "断言字段", 65)
 				}
-				q.fact += " · 字段 " + field
+				q.fact += " · " + assertion + " · " + field
 			}
 		}
 	case c.Capture != nil && step != nil:
@@ -223,7 +262,7 @@ var sourceTestPath = regexp.MustCompile(`(^|[/._-])(tests?|spec|fixtures?|mocks?
 
 func sourceSymbol(lines []string, line int) string {
 	for i := line - 1; i >= 0 && i >= line-20; i-- {
-		if len(lines[i]) > 800 {
+		if len(lines[i]) > 800 || privateLine.MatchString(lines[i]) {
 			continue
 		}
 		m := sourceFunction.FindStringSubmatch(lines[i])
@@ -231,6 +270,11 @@ func sourceSymbol(lines []string, line int) string {
 			continue
 		}
 		name := cmp.Or(m[1], m[2])
+		if strings.HasPrefix(m[0], "const ") || strings.HasPrefix(m[0], "let ") || strings.HasPrefix(m[0], "var ") {
+			if !strings.Contains(lines[i], "=>") && !strings.Contains(lines[i], "function") {
+				continue
+			}
+		}
 		if !slices.Contains([]string{"if", "for", "switch", "catch", "while", "return"}, name) && len(name) <= 90 && mask(name) == name {
 			return name
 		}
@@ -245,6 +289,26 @@ type sourceCandidate struct {
 
 func rankSource(a, b sourceCandidate) int {
 	return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.hit.Alias, b.hit.Alias), strings.Compare(a.hit.Path, b.hit.Path), cmp.Compare(a.hit.Line, b.hit.Line))
+}
+
+// A prefix such as /orders must not count as an exact match for /orders-old
+// or /ordersArchive. Treat a child route as independent unless the original
+// request contained a parameter boundary.
+func (t sourceTerm) onLine(line string) bool {
+	if !strings.HasPrefix(t.value, "/") {
+		return strings.Contains(line, t.value)
+	}
+	for {
+		_, tail, ok := strings.Cut(line, t.value)
+		if !ok {
+			return false
+		}
+		if len(tail) == 0 || strings.ContainsRune(" \t\n\r\"'`?&#),;]}", rune(tail[0])) ||
+			len(tail) > 1 && tail[0] == '/' && strings.ContainsRune(":{$<\"'`", rune(tail[1])) {
+			return true
+		}
+		line = tail
+	}
 }
 func (q sourceQuery) match(file *sourceFile, folder SourceFolder) sourceCandidate {
 	lowerName := strings.ToLower(filepath.Base(file.path))
@@ -274,11 +338,11 @@ func (q sourceQuery) match(file *sourceFile, folder SourceFolder) sourceCandidat
 		score := 0
 		var why []string
 		if n == target {
-			score = 120
+			score = 200
 			why = append(why, "异常堆栈文件名及行号")
 		}
 		for _, t := range terms {
-			if !strings.Contains(line, t.value) || slices.Contains(why, t.kind) {
+			if !t.onLine(line) || slices.Contains(why, t.kind) {
 				continue
 			}
 			if t.kind == "路径片段" && slices.Contains(why, "请求路径") || t.kind == "路由末段" && (slices.Contains(why, "请求路径") || slices.Contains(why, "路径片段")) {
@@ -287,7 +351,9 @@ func (q sourceQuery) match(file *sourceFile, folder SourceFolder) sourceCandidat
 			score += t.weight
 			why = append(why, t.kind)
 		}
-		if score == 0 {
+		// A generic resource name or an isolated English word and HTTP method
+		// cannot independently establish a route match.
+		if score < 28 {
 			continue
 		}
 		if q.method != "" {
@@ -357,6 +423,10 @@ func (q sourceQuery) search(ctx context.Context, scans []sourceScan) ([]SourceHi
 	}
 	results := []SourceHit{}
 	for _, candidate := range candidates {
+		if ctx.Err() != nil {
+			partial = true
+			break
+		}
 		hit := candidate.hit
 		i := slices.IndexFunc(scans, func(s sourceScan) bool { return s.folder.ID == hit.FolderID })
 		root, e := scans[i].folder.open()
@@ -372,7 +442,7 @@ func (q sourceQuery) search(ctx context.Context, scans []sourceScan) ([]SourceHi
 		}
 		lines := strings.Split(string(data), "\n")
 		hit.Symbol = sourceSymbol(lines, hit.Line)
-		if hit.Symbol == "" && hit.Line < len(lines) {
+		if (hit.Symbol == "" || strings.HasPrefix(strings.TrimSpace(lines[hit.Line-1]), "@")) && hit.Line < len(lines) {
 			hit.Symbol = sourceSymbol(lines, hit.Line+1)
 		}
 		results = append(results, hit)

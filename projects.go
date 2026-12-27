@@ -84,7 +84,16 @@ func (w *Workbench) saveProject(p Project, wrapID string, sources *SourceRule) (
 			next.Sources[p.ID] = rule
 		}
 	}
-	return p, w.save(next)
+	if err := w.save(next); err != nil {
+		return Project{}, err
+	}
+	if sources != nil {
+		for _, f := range next.Sources[p.ID].Folders {
+			delete(w.source.choices, f.ID)
+		}
+	}
+	w.refreshSourceAccess()
+	return p, nil
 }
 
 func (w *Workbench) DeleteProject(id string) error {
@@ -102,7 +111,11 @@ func (w *Workbench) DeleteProject(id string) error {
 	next.Sources = maps.Clone(next.Sources)
 	delete(next.Sources, id)
 	next.Agent.Grants = slices.DeleteFunc(slices.Clone(next.Agent.Grants), func(g ProjectGrant) bool { return g.ProjectID == id })
-	return w.save(next)
+	if err := w.save(next); err != nil {
+		return err
+	}
+	w.refreshSourceAccess()
+	return nil
 }
 
 func (w *Workbench) MoveCases(ids []string, projectID string) error {

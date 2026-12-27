@@ -24,6 +24,7 @@ func summarize(r Run) Run {
 	r.Error = ""
 	for i := range r.Cases {
 		r.Cases[i].Steps = []Step{}
+		r.Cases[i].SourceDetails = nil
 		r.Cases[i].API = nil
 		if c := r.Cases[i].Capture; c != nil {
 			summary := *c
@@ -72,6 +73,8 @@ func readHistoryRow(dir string, summary bool) (Run, bool) {
 		r.Cases = []CaseResult{}
 	}
 	for i, c := range r.Cases {
+		// Only the separate desktop diagnosis file may supply these details.
+		r.Cases[i].SourceDetails = nil
 		if c.Steps == nil {
 			r.Cases[i].Steps = []Step{}
 		}

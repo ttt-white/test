@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>TestWing 测翼使用手册</title>
+    <title>Test 使用手册</title>
     <style>
       :root {
         color-scheme: light;
@@ -93,7 +93,7 @@
       @page {
         size: A4;
         margin: 20mm 18mm 19mm;
-        @top-left { content: 'TestWing   /   测翼使用手册'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
+        @top-left { content: 'Test   /   使用手册'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
         @top-right { content: 'macOS    ·    0.1.0'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
         @bottom-left { content: '自动化测试工作台'; font: 9pt 'PingFang SC', sans-serif; color: #516782 }
         @bottom-right { content: counter(page) '   /   ' counter(pages); font: 9pt sans-serif; color: #125bc7 }
@@ -111,6 +111,9 @@
         section { break-before: page; border: 0 }
         h2 { padding-bottom: 12px; border-bottom: 2px solid var(--blue) }
         h3 { margin-top: 1.1em }
+        #workspace, #diagnose { line-height: 1.58 }
+        :is(#workspace, #diagnose) h3 { margin: .75em 0 .35em }
+        :is(#workspace, #diagnose) :is(th, td) { padding-block: .4em }
         section > a { display: none }
         pre { font-size: .86em }
         pre, tr, aside { break-inside: avoid }
@@ -120,49 +123,39 @@
   <body id="top">
     <header>
       <div class="brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
-  <title>TestWing 测翼</title>
+  <title>Test</title>
   <defs>
-    <linearGradient id="blue" x1=".26" y1="0" x2=".64" y2="1">
-      <stop stop-color="#48cfff"/>
-      <stop offset=".35" stop-color="#1383ff"/>
-      <stop offset=".8" stop-color="#1251ef"/>
-      <stop offset="1" stop-color="#133acf"/>
+    <linearGradient id="tile" x1=".2" y1="0" x2=".72" y2="1">
+      <stop stop-color="#409aff"/>
+      <stop offset=".42" stop-color="#285df1"/>
+      <stop offset="1" stop-color="#2026a5"/>
     </linearGradient>
     <linearGradient id="edge" x2="0" y2="1">
-      <stop stop-color="white" stop-opacity=".6"/>
-      <stop offset=".5" stop-color="white" stop-opacity=".05"/>
-      <stop offset="1" stop-color="#0f339a" stop-opacity=".5"/>
+      <stop stop-color="#fff" stop-opacity=".6"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#0b176b" stop-opacity=".6"/>
     </linearGradient>
-    <linearGradient id="cyan" gradientUnits="userSpaceOnUse" x1="32" y1="24" x2="71" y2="76">
-      <stop stop-color="#c0fcff"/>
-      <stop offset=".3" stop-color="#80e8ff"/>
-      <stop offset=".75" stop-color="#59dbff"/>
-      <stop offset="1" stop-color="#3ec1ff"/>
+    <linearGradient id="letter" x2=".15" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".6" stop-color="#f6fbff"/>
+      <stop offset="1" stop-color="#d8eaff"/>
     </linearGradient>
-    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="32" y1="34.5" x2="68.5" y2="64.5">
-      <stop stop-color="#004ba6" stop-opacity="0"/>
-      <stop offset=".38" stop-color="#004ba6" stop-opacity=".55"/>
-      <stop offset=".62" stop-color="#004ba6" stop-opacity=".75"/>
-      <stop offset="1" stop-color="#004ba6" stop-opacity="0"/>
+    <linearGradient id="mint" x1="0" y1="1" x2=".9" y2="0">
+      <stop stop-color="#2de4bf"/>
+      <stop offset="1" stop-color="#93ffbb"/>
     </linearGradient>
-    <linearGradient id="pearl" x1=".68" y1=".5" x2=".8" y2="1">
-      <stop stop-color="white"/>
-      <stop offset="1" stop-color="#def5ff"/>
-    </linearGradient>
-    <path id="wing" d="M90.5 46.6C91.4 45.5 90.7 44 89.3 44H78.5C73.3 44 71 45.8 67.9 49.8L62.8 56.2
-      45.6 34.2C41.6 29.1 37.2 26.8 31.2 26.8H20.6C19.2 26.8 18.4 28.3 19.3 29.4L57 75.1C59.9 78.6 65.3 78.6 68.2 75.1Z"/>
-    <path id="check" d="M9.5 46.6C8.6 45.5 9.3 44 10.7 44H21.5C26.7 44 29 45.8 32.1 49.8L37.2 56.2
-      56.6 31.4C60.6 26.3 65 24 71 24H81.6C83 24 83.8 25.5 82.9 26.6L43 75.1C40.1 78.6 34.7 78.6 31.8 75.1Z"/>
+    <path id="t" d="M23 20H70A7 7 0 0 1 70 34H56Q54 34 54 36V73A7.5 7.5 0 0 1 39 73V36Q39 34 37 34H23A7 7 0 0 1 23 20Z"/>
+    <path id="tick" d="m63 56 7 7 14-16" fill="none" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
   </defs>
-  <path fill="url(#blue)" stroke="url(#edge)" stroke-width=".6" transform="translate(.32 .32) scale(.9936)"
-    d="M35 0H65C76.4 0 82.1 .2 88 3.5A22 22 0 0 1 96.5 12C99.8 17.9 100 23.6 100 35V65C100 76.4 99.8 82.1 96.5 88
-       A22 22 0 0 1 88 96.5C82.1 99.8 76.4 100 65 100H35C23.6 100 17.9 99.8 12 96.5A22 22 0 0 1 3.5 88
-       C.2 82.1 0 76.4 0 65V35C0 23.6 .2 17.9 3.5 12A22 22 0 0 1 12 3.5C17.9 .2 23.6 0 35 0Z"/>
-  <use xlink:href="#wing" fill="url(#cyan)"/>
-  <use xlink:href="#wing" fill="url(#fold)"/>
-  <use xlink:href="#check" fill="#061a78" opacity=".2" y="1.3"/>
-  <use xlink:href="#check" fill="url(#pearl)"/>
-</svg> TestWing 测翼　/　macOS 桌面版</div>
+  <path fill="url(#tile)" stroke="url(#edge)" stroke-width=".8"
+    d="M34 .4H66C78 .4 84 .5 90 5S99.6 15 99.6 34V66C99.6 78 99.5 84 95 90S85 99.6 66 99.6H34C22 99.6 16 99.5 10 95S.4 85 .4 66V34C.4 22 .5 16 5 10S15 .4 34 .4Z"/>
+  <g opacity=".23" transform="translate(0 1.6)">
+    <use xlink:href="#t" fill="#0c1461"/>
+    <use xlink:href="#tick" stroke="#0c1461"/>
+  </g>
+  <use xlink:href="#t" fill="url(#letter)"/>
+  <use xlink:href="#tick" stroke="url(#mint)"/>
+</svg> Test　/　macOS 桌面版</div>
       <h1>自动化测试工作台使用手册</h1>
       <p class="lead">第一次使用，可以从本地自检开始。自检通过后，运行一条网页脚本，或用自己的测试接口验证返回值。两条路线都可以先跳过模型配置。</p>
       <p><a href="#setup">安装与自检</a><a href="#first">跑通网页用例</a><a href="#api">调试接口</a><a href="#faq">排查问题</a></p>
@@ -190,7 +183,7 @@
         <p class="lead">先决定要测什么。只做 HTTP 接口测试，可以装好应用后直接到<a href="#api">第 7 章</a>。执行网页测试时，再安装浏览器和脚本组件。</p>
         <h3>第一次打开</h3>
         <ol>
-        <li>双击磁盘映像，将「测翼」（<strong>TestWing.app</strong>）拖入「应用程序」。从「应用程序」启动，菜单栏应显示「测翼」。从源码启动时显示「测翼（开发版）」。</li>
+        <li>双击磁盘映像，将 <strong>Test.app</strong> 拖入「应用程序」。从「应用程序」打开 Test，确认菜单栏和窗口标题均显示「Test」。</li>
         <li>确认左下角显示「桌面端已连接」。如果显示「浏览器预览」，可以先编辑、导入和导出用例。预览数据保存在当前浏览器中，切换到桌面端前请先导出。</li>
         <li>打开「配置管理 → 运行环境」。若 Node.js 版本低于 24 或未安装，点「官方下载」，安装带 npm 的 Node.js 24 或更高版本，返回点「重新检测」。</li>
         <li>已安装但未识别时点「选择 Node」，进入安装目录并选中名为 <code>node</code> 的可执行文件。若通过终端安装，可用 <code>command -v node</code> 查看位置。路径失效后重新选择或点「恢复自动查找」。</li>
@@ -203,7 +196,7 @@
         <tr><td>录屏</td><td>Chrome 和 Chromium 使用 Playwright FFmpeg。转成 MP4 或使用 ego lite 录屏需要系统 FFmpeg。</td></tr>
         </tbody></table>
         <p>独立版可点「安装缺失组件」一次补齐标准组件，也可逐项安装。下载需要网络，安装中可以离开页面，失败后可重试。源码版使用项目依赖，页面上没有一键安装按钮。</p>
-        <aside><strong>确认安装成功</strong>　点「本地自检」检查各组件状态。再回到「端到端测试」，选「可视化」并点左下角「浏览器自检」。应看到本地页面添加 TestWing、断言通过并生成截图。这一步无需模型密钥。</aside>
+        <aside><strong>确认安装成功</strong>　点「本地自检」检查各组件状态。再回到「端到端测试」，选「可视化」并点左下角「浏览器自检」。应看到本地页面添加 Test、断言通过并生成截图。这一步无需模型密钥。</aside>
         <a href="#top">返回目录 ↑</a>
       </section>
       <section id="first">
@@ -219,7 +212,7 @@
         <h3>没有内置示例时，手动新建</h3>
         <p>点「新建」，用例名称填「表单填写练习」。将下一行填到「目标网址」，在「Playwright 脚本」中粘贴下面的函数体，然后按上面的第 3、4 步操作。</p>
         <pre>https://www.selenium.dev/selenium/web/web-form.html</pre>
-        <pre>await page.locator('#my-text-id').fill('TestWing')
+        <pre>await page.locator('#my-text-id').fill('Test')
 await page.locator('select[name="my-select"]').selectOption({ label: 'Two' })
 await page.getByRole('button', { name: 'Submit' }).click()
 await expect(page.getByRole('heading')).toHaveText('Form submitted')
@@ -245,6 +238,8 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         <li>按 <strong>⌘ F</strong> 筛选当前列表。筛选后勾选项目组只会选中该组及其子组中匹配的用例。先前勾选的隐藏项仍会执行，运行前可查看全部已选或点「清空」。</li>
         <li>按 <strong>⌘ K</strong> 全局搜索，输入「表单 失败」等多个词会同时匹配。用上下键选择，回车定位，Esc 关闭。按 <strong>⌘ S</strong> 保存用例。切换用例前先处理未保存修改。</li>
         </ul>
+        <h3>关联项目源码</h3>
+        <p>在桌面端点组名旁的「…」，选「独立配置 → 添加源码文件夹」，给前端和后端分别命名。子组默认继承最近的上级配置，也可独立设置或停用。取消自动排查后可手动补查。解除关联保留本机文件。</p>
         <h3>在中文文件面板中定位目录</h3>
         <p>从「导入用例 → 选择文件」进入「打开」面板。点左侧「桌面」或「下载」，双击文件夹进入下一层，选中文件后点「打开」。也可按 <strong>⇧ ⌘ G</strong> 输入目录路径。文件变灰时，先核对要求的扩展名。</p>
         <aside>导出时在保存面板中选择位置，按需新建文件夹，核对文件名和扩展名后点「保存」。点「取消」可退出本次选择。已有文件夹和文件保留原名。</aside>
@@ -262,7 +257,7 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         </ol>
         <h3>把第 2 章的表单改为中文操作</h3>
         <p>复制「表单填写」用例，切到「AI 操作」。每行只写一个动作，控件名称沿用页面上的原文，方便模型区分相似输入框。</p>
-        <pre>在 Text input 中输入 TestWing
+        <pre>在 Text input 中输入 Test
 在 Dropdown (select) 中选择 Two
 点击 Submit 提交表单</pre>
         <p>在<strong>预期结果</strong>填写「页面标题为 Form submitted，并且能看到 Received!」。点「保存 → 运行用例」，核对站点和模型后开始。中间步骤也要检查时，可用「可视化步骤」添加等待和断言，按提示转换为 YAML。</p>
@@ -288,7 +283,7 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
 tasks:
   - name: 填表并检查回执
     flow:
-      - aiAct: 在 Text input 中输入 TestWing
+      - aiAct: 在 Text input 中输入 Test
       - aiAct: 在 Dropdown (select) 中选择 Two
       - aiAct: 点击 Submit
       - aiAssert: 页面显示 Form submitted 和 Received!</pre>
@@ -402,7 +397,7 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
         <p>打开「运行历史」，选中已结束的批次，点「导出报告」，选择格式，再点「选择保存位置」。</p>
         <ul>
         <li><strong>脱敏测试摘要 · JSON</strong>　适合汇报数量、状态、批次耗时与失败分类，省略名称、站点、步骤和错误正文。</li>
-        <li><strong>独立测试报告 · HTML</strong>　用浏览器阅读步骤和失败信息。分享前检查用例名、入口站点和业务内容。</li>
+        <li><strong>独立测试报告 · HTML</strong>　本机报告自动显示源码排查摘要。导出时需勾选「附带源码排查结论」才附上最新结论、目录别名、相对路径和行号，省略源码片段和本机目录。分享前核对步骤、站点和业务信息。</li>
         <li><strong>JUnit · XML</strong>　用于接受 JUnit 结果的工程工具。用例名和失败信息仍可能含业务数据。</li>
         </ul>
         <aside>这三种导出文件都不包含截图、录屏和回放。需要查看原始证据时，在本机「运行历史」中打开对应批次。</aside>
@@ -418,6 +413,9 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
         <li>有「失败录屏」时，先看失败步骤结束前约 3 秒。没有精确时间时从头查看。录屏进度条获得焦点后，用左右键每次移动 1 秒。存在 Midscene 回放时，可结合模型执行过程检查定位。</li>
         <li>点「最近通过」或「截图对照」。比较同尺寸截图时可调容差。标记区域也可能是日期、动画或个性化数据。结束截图只代表用例结束时的页面，检查中间状态请看录屏。</li>
         </ol>
+        <h3>核对源码依据</h3>
+        <p>关联目录后，展开「源码排查」，根据运行事实和匹配理由查看高亮代码。请先核对本机版本与部署版本。历史失败可「按当前源码重新排查」，保留历次结论。</p>
+        <p>本机检索免费。「AI 深入分析」会先显示供应商、模型、错误摘要和片段。去掉无关片段，核对敏感信息后再确认发送，可能产生费用。推测原因需结合日志验证。</p>
         <h3>选择修复方法</h3>
         <table><thead><tr><th>现象</th><th>建议先核对</th></tr></thead><tbody>
         <tr><td>点击后找不到文字</td><td>看是否进了预期页面，检查登录状态、按钮名称、加载时机，必要时等待可见条件。</td></tr>
@@ -431,7 +429,7 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
       </section>
       <section id="files">
         <h2><span>12</span>交换用例，备份并恢复工作区</h2>
-        <p class="lead">给同事一组可编辑的用例，使用「导出用例」。迁移项目结构与套件，使用「导出备份」。只想分享运行结论，使用<a href="#runs">导出报告</a>。</p>
+        <p class="lead">用「导出用例」分享可编辑用例，用「导出备份」迁移项目和套件。两者都不包含本机源码关联。只分享结论时，用<a href="#runs">导出报告</a>。</p>
         <h3>在两台电脑之间交换用例</h3>
         <ol>
         <li>先保存当前修改。在「端到端测试」或「接口测试 → 独立接口」点「导出用例」。核对范围，选择当前、已勾选或当前列表全部。已勾选范围包含被筛选隐藏的项。</li>
@@ -472,7 +470,7 @@ await expect(page.locator('#my-text-id')).toHaveValue(data.keyword)</pre>
         <h2><span>14</span>遇到问题，先按现象排查</h2>
         <p class="lead">先记下用例名称、批次时间、运行模式和第一条报错。涉及写入的任务，确定上次执行结果后再决定是否重试。</p>
         <table><thead><tr><th>遇到的情况</th><th>依次检查</th></tr></thead><tbody>
-        <tr><td>菜单或文件面板仍是英文</td><td>保存编辑内容，完全退出旧版，再打开新版。看菜单栏是否为「测翼」或「测翼（开发版）」。从「导入用例 → 选择文件」验证「打开」「取消」。独立的访达窗口与浏览器预览由各自程序控制。</td></tr>
+        <tr><td>菜单或文件面板仍是英文</td><td>保存编辑内容，完全退出旧版，再打开新版。确认菜单栏显示「Test」。从「导入用例 → 选择文件」验证「打开」「取消」。独立的访达窗口与浏览器预览由各自程序控制。</td></tr>
         <tr><td>找不到要导入的文件</td><td>核对目录和文件类型。用例用 JSON 或 CSV，YAML 脚本到编辑器的「YAML → 导入」，接口规范用「导入接口」，整份资产备份用「从备份恢复」。</td></tr>
         <tr><td>运行按钮不可用</td><td>确认处于桌面端，检查名称、网址、步骤和预期，查看是否还在安装组件。接口检查必填参数和认证。套件检查失效项和未映射站点。</td></tr>
         <tr><td>自检失败或找不到浏览器</td><td>到「运行环境」重新检测 Node 和 npm，再检查 Playwright 和对应浏览器。可视化成功而无头失败时检查 Headless Shell。安装失败请核对网络和安装目录写入权限。</td></tr>

@@ -1,9 +1,9 @@
 ---
 name: midscene-workbench
-description: 通过本机 TestWing 测翼工作台的 MCP 或受限 CLI 搜索历史测试记录、项目组、已保存的用例和草稿，按授权运行浏览器测试、查看进度、诊断或重跑失败项，提交用例供人工审核。适用于用户提到 TestWing、测翼、Midscene 工作台、测试批次、工作台用例库或 Agent 接入时的操作。
+description: 通过本机 Test 工作台的 MCP 或受限 CLI 搜索历史测试记录、项目组、已保存的用例和草稿，按授权运行浏览器测试、查看进度、诊断或重跑失败项，提交用例供人工审核。适用于用户提到 Test 工作台、Midscene 工作台、测试批次、工作台用例库或 Agent 接入时的操作。
 ---
 
-# TestWing 测翼 · 自动化测试工作台
+# Test · 自动化测试工作台
 
 优先用已连接的 midscene MCP。没有可用的 MCP 时，在工作台项目根目录使用 `pnpm agent … --json`。两者共享工作区。不要改用桌面内部接口、`pnpm e2e` 或直接访问工作区文件来绕开权限。不要读取配置密钥或网站账号。
 

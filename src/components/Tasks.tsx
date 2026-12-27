@@ -24,6 +24,7 @@ import { Insights } from './Insights'
 import { VisualDiff } from './VisualDiff'
 import { Pagination } from './Pagination'
 import { ReportViewer, Shot } from './ReportViewer'
+import { SourcePanel } from './SourcePanel'
 import { DetailedResults } from './Results'
 import { Elapsed, IconButton, Picker, Status } from './shared'
 import { Button } from './ui/button'
@@ -446,6 +447,7 @@ function Findings({ run, base, onError, onTasks, onRetry, onDraft }: { run: Run;
                 <small>{f.advice}</small>
               </div>
             )}
+            <SourcePanel runID={run.id} item={c} />
             <div className="console-actions">
               <Button variant="outline" size="sm" onClick={() => onTasks(run.id, c.id, failure?.index)}>
                 <LocateFixed />

@@ -1,9 +1,11 @@
 import { errorText } from '@/desktop'
-import { Workbench } from '@/mygo'
+import { Workbench, type Run } from '@/mygo'
 import { Download } from 'lucide-react'
 import { useState } from 'react'
 import { Message, Picker } from './shared'
 import { Button } from './ui/button'
+import { Checkbox } from './ui/checkbox'
+import { Field, FieldLabel } from './ui/field'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
 import { Spinner } from './ui/spinner'
 const formats = [
@@ -11,7 +13,9 @@ const formats = [
   { value: 'html', label: '独立测试报告 · HTML' },
   { value: 'junit', label: 'JUnit · XML' },
 ]
-export function ReportExport({ id }: { id: string }) {
+export function ReportExport({ run }: { run: Run }) {
+  const [include, setInclude] = useState(false)
+  const hasSource = run.cases.some((c) => c.sourceDetails?.records.length)
   const [format, setFormat] = useState('summary')
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -20,7 +24,7 @@ export function ReportExport({ id }: { id: string }) {
     setBusy(true)
     setError('')
     try {
-      if (await Workbench.exportReport(id, format)) setOpen(false)
+      if (await Workbench.exportReport(run.id, format === 'html' && hasSource && include ? 'html-source' : format)) setOpen(false)
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -34,6 +38,7 @@ export function ReportExport({ id }: { id: string }) {
         size="sm"
         onClick={() => {
           setError('')
+          setInclude(false)
           setOpen(true)
         }}
       >
@@ -52,6 +57,17 @@ export function ReportExport({ id }: { id: string }) {
             <DialogDescription>保存到本机文件，不包含截图、录屏或回放。</DialogDescription>
           </DialogHeader>
           <Picker label="报告格式" value={format} options={formats} onChange={setFormat} disabled={busy} />
+          {format === 'html' && hasSource && (
+            <Field>
+              <FieldLabel>
+                <Checkbox checked={include} onCheckedChange={setInclude} disabled={busy} />
+                附带源码排查结论
+              </FieldLabel>
+              <p className="console-hint">
+                包含各失败项的最新结论、目录别名、相对路径和行号。不会附带源码片段、本机绝对路径及 Git 版本。
+              </p>
+            </Field>
+          )}
           {format === 'summary' ? (
             <p className="console-hint">仅包含数量、状态、批次耗时与失败分类。不会导出用例名、站点、步骤、标识或错误正文。</p>
           ) : (

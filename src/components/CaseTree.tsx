@@ -1,10 +1,11 @@
 import { duration, host } from '@/desktop'
 import { apiPending } from '@/lib/api'
 import type { Branch } from '@/lib/projects'
+import { sourceScopeLabel, type SourceScopes } from '@/lib/projectSources'
 import { cn } from '@/lib/utils'
 import type { CaseResult, SearchHit, TestCase } from '@/mygo'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Ellipsis, Play, Plus } from 'lucide-react'
+import { Ellipsis, FolderCode, Play, Plus } from 'lucide-react'
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import type { ProjectAction } from './ProjectDialog'
 import { Status } from './shared'
@@ -12,6 +13,7 @@ import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
 
 interface Props {
+  scopes: SourceScopes
   apiOnly: boolean
   root: Branch
   current: string | undefined
@@ -70,6 +72,7 @@ function whenVisible(el: HTMLElement, callback: () => void) {
   return () => observer.disconnect()
 }
 export const CaseTree = memo(function CaseTree({
+  scopes,
   apiOnly,
   root,
   current,
@@ -204,6 +207,8 @@ export const CaseTree = memo(function CaseTree({
       )
     if (node.type === 'group') {
       const { project: p, ids } = node.branch
+      const scope = scopes.get(p.id)
+      const sourceTitle = sourceScopeLabel(scopes, p.id)
       let count = 0,
         running = 0
       for (const id of ids) {
@@ -220,8 +225,16 @@ export const CaseTree = memo(function CaseTree({
               indeterminate={count > 0 && count < ids.length}
               onCheckedChange={(value) => select(ids, value)}
             />
-            <button className="project-toggle" aria-expanded={node.open} title={p.name} onClick={() => toggle(p.id)}>
+            <button
+              className="project-toggle"
+              aria-expanded={node.open}
+              title={[p.name, sourceTitle].filter(Boolean).join(' · ')}
+              onClick={() => toggle(p.id)}
+            >
               <strong>{p.name}</strong>
+              {scope?.rule.mode === 'own' && (
+                <FolderCode className="size-3.5 shrink-0 text-primary" aria-label={sourceTitle} role="img" />
+              )}
               <span className={cn(running && 'text-primary')}>
                 {running ? running + ' 运行中' : count ? count + '/' + ids.length : ids.length}
               </span>

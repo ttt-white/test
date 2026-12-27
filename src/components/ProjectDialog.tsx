@@ -1,6 +1,8 @@
-import { deleteProject, errorText, moveCases, saveProject } from '@/desktop'
+import { deleteProject, desktop, errorText, moveCases, saveProject } from '@/desktop'
+import { sourceScopeLabel, type SourceScopes, type SourceSettings } from '@/lib/projectSources'
 import { projectOptions } from '@/lib/projects'
-import type { Project, Workspace } from '@/mygo'
+import { Workbench, type Project, type SourceRule, type Workspace } from '@/mygo'
+import { ProjectSources } from './ProjectSources'
 import { useState } from 'react'
 import { Message, Picker } from './shared'
 import { Button } from './ui/button'
@@ -9,9 +11,13 @@ import { Field, FieldLabel } from './ui/field'
 import { Input } from './ui/input'
 
 export type ProjectAction =
-  { type: 'new'; parentID: string } | { type: 'edit' | 'wrap' | 'delete'; project: Project } | { type: 'move'; ids: string[] }
+  | { type: 'new'; parentID: string }
+  | { type: 'edit' | 'wrap' | 'delete'; project: Project }
+  | { type: 'move'; ids: string[] }
 
 interface Props {
+  sources: SourceSettings
+  scopes: SourceScopes
   action: ProjectAction
   projects: Project[]
   setAction: (action: ProjectAction | null) => void
@@ -22,7 +28,17 @@ interface Props {
 }
 
 const titles = { new: '新建项目组', edit: '管理项目组', wrap: '新建父级', move: '移动用例', delete: '删除空组？' }
-export function ProjectDialog({ action, projects, setAction, refresh, onComplete, onNewCase, canDelete }: Props) {
+export function ProjectDialog({
+  action,
+  sources,
+  scopes,
+  projects,
+  setAction,
+  refresh,
+  onComplete,
+  onNewCase,
+  canDelete,
+}: Props) {
   const project = 'project' in action ? action.project : null
   const [name, setName] = useState(action.type === 'edit' ? action.project.name : '')
   const [parent, setParent] = useState(action.type === 'new' ? action.parentID : project?.parentID || '')
@@ -31,6 +47,8 @@ export function ProjectDialog({ action, projects, setAction, refresh, onComplete
   const moving = action.type === 'move'
   const deleting = action.type === 'delete'
   const editing = action.type === 'edit'
+  const original = editing ? sources?.[project!.id] : undefined
+  const [rule, setRule] = useState<SourceRule>(original ?? { mode: 'inherit', auto: true, folders: [] })
   const options = [{ value: 'root', label: moving ? '未分组' : '顶层' }, ...projectOptions(projects, editing ? project!.id : '')]
   async function commit() {
     if (busy || (!moving && !deleting && !name.trim())) return
@@ -40,10 +58,12 @@ export function ProjectDialog({ action, projects, setAction, refresh, onComplete
       if (action.type === 'move') await moveCases(action.ids, parent)
       else if (action.type === 'delete') await deleteProject(action.project.id)
       else {
-        const saved = await saveProject(
-          { id: editing ? project!.id : '', name, parentID: parent },
-          action.type === 'wrap' ? action.project.id : '',
-        )
+        const row = { id: editing ? project!.id : '', name, parentID: parent }
+        const wrap = action.type === 'wrap' ? action.project.id : ''
+        const saved =
+          desktop && (original || rule.mode !== 'inherit')
+            ? await Workbench.saveProjectSources(row, wrap, rule)
+            : await saveProject(row, wrap)
         id = saved.id
       }
       onComplete(id, await refresh())
@@ -106,6 +126,10 @@ export function ProjectDialog({ action, projects, setAction, refresh, onComplete
               />
             </Field>
           )}
+          {desktop && !moving && !deleting && (
+            <ProjectSources rule={rule} onChange={setRule} parent={parent} scopes={scopes} busy={busy} setBusy={setBusy} />
+          )}
+          {desktop && moving && <p className="console-hint">{sourceScopeLabel(scopes, parent) || '目标项目组未关联源码'}</p>}
           {editing && project && (
             <div className="flex flex-wrap gap-1">
               <Button variant="outline" type="button" size="sm" disabled={busy} onClick={() => onNewCase(project.id)}>

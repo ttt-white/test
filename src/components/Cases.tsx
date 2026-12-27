@@ -2,6 +2,7 @@ import { deleteCase, errorText } from '@/desktop'
 import { newAPI } from '@/lib/api'
 import { workerLimit } from '@/lib/concurrency'
 import { batchResults } from '@/lib/evidence'
+import { sourceScopeLabel, sourceScopes, type SourceSettings } from '@/lib/projectSources'
 import { projectOptions, projectPath, projectTree, readCollapsed } from '@/lib/projects'
 import type { CaseResult, LatestCase, LoginChange, Project, Run, SearchHit, TestCase, Workspace } from '@/mygo'
 import {
@@ -69,6 +70,7 @@ interface Props {
   workers: number
   onWorkers: (n: number) => void
   projects: Project[]
+  sources: SourceSettings
   visibleProjects: Project[]
   otherDraftProject: string
   copyVersion: ((row: TestCase) => void) | null
@@ -148,6 +150,7 @@ export function Cases({
   workers,
   onWorkers,
   projects,
+  sources,
   visibleProjects,
   otherDraftProject,
   copyVersion,
@@ -204,6 +207,7 @@ export function Cases({
   const search = useRef<HTMLInputElement>(null)
   const name = useRef<HTMLInputElement>(null)
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
+  const scopes = useMemo(() => sourceScopes(projects, sources), [projects, sources])
   const collapsedKey = apiOnly ? 'midscene.api.collapsedProjects' : 'midscene.collapsedProjects'
   const [collapsed, setCollapsed] = useState(() => {
     const path = projectPath(projects, destination?.projectId ?? '')
@@ -593,6 +597,7 @@ export function Cases({
           </div>
         )}
         <CaseTree
+          scopes={scopes}
           filter={filter}
           destination={destination}
           run={onRunCases}
@@ -683,7 +688,7 @@ export function Cases({
             <FieldGroup className="case-form" key={session}>
               <div className={draft.mode === 'api' ? 'api-meta' : 'case-meta'}>
                 <Field>
-                  <div className="case-target-title project-field">
+                  <div className="case-target-title project-field" title={sourceScopeLabel(scopes, draft.projectID || '') || undefined}>
                     <FieldLabel htmlFor="case-name">用例名称</FieldLabel>
                     <Picker
                       label="所属项目组"
@@ -845,6 +850,8 @@ export function Cases({
       {projectAction && (
         <Suspense fallback={null}>
           <ProjectDialog
+            scopes={scopes}
+            sources={sources}
             key={projectAction.type}
             action={projectAction}
             projects={projects}

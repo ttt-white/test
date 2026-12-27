@@ -1,4 +1,4 @@
-# TestWing 测翼工作台轻量化与 E2E 重构
+# Test 工作台轻量化与 E2E 重构
 
 本文记录从 `31dd411` 迁移到轻量独立版的决策、验收方法与实测结果。开发仍使用 React 19、TypeScript、MyGo、Go、Tailwind CSS 4 和 base-nova。首次安装的操作步骤见 [README](../README.md#使用-macos-独立版)。
 
@@ -18,7 +18,7 @@
 
 ### 发布边界
 
-`pnpm build` 是开发构建，依赖源码目录和项目内的 pnpm 安装。`pnpm build:portable` 在此基础上生成 `build/portable/darwin-<架构>/TestWing.app` 和 `TestWing-<架构>.dmg`。可把独立版复制到没有项目源码的目录。
+`pnpm build` 是开发构建，依赖源码目录和项目内的 pnpm 安装。`pnpm build:portable` 在此基础上生成 `build/portable/darwin-<架构>/Test.app` 和 `Test-<架构>.dmg`。可把独立版复制到没有项目源码的目录。
 
 [scripts/package-desktop.mjs](../scripts/package-desktop.mjs) 只按白名单复制工作台维护的执行代码。`Contents/Resources/runner` 内有 `e2e/`、标记 ESM 的 `package.json` 和 `runtime/`，不复制 Node.js、npm、node_modules、浏览器、FFmpeg、环境文件或工作区。脚本核对 [版本清单](../runtime/manifest.json)、两份独立锁文件和开发依赖，拒绝第二份 Playwright 运行时，重新签名后验证镜像并检查预算。本机临时签名只用于本地验收，对外分发还需 Developer ID 签名及 Apple 公证。
 

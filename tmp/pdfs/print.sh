@@ -1,6 +1,6 @@
 set -e
 node tmp/pdfs/print.mjs
-file=output/pdf/TestWing-测翼使用手册.pdf
+file=output/pdf/Test-使用手册.pdf
 pdfinfo "$file" | head -22
 pdftotext -layout "$file" tmp/pdfs/text.txt
 python3 - <<'PY'

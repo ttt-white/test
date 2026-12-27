@@ -1,5 +1,6 @@
 import '@/styles/report.css'
 import { APIResult } from './APIResult'
+import { SourcePanel } from './SourcePanel'
 import { browserLabel, dateText, duration, errorText, timeText } from '@/desktop'
 import { evidenceOffset, failedStep, separateCaseError } from '@/lib/evidence'
 import { Workbench, type Run } from '@/mygo'
@@ -102,6 +103,7 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
               {item.api ? [item.failureKind, item.error].filter(Boolean).join(' · ') : explainFailure(item.error)}
             </p>
           )}
+          <SourcePanel runID={run.id} item={item} />
           <footer>
             {item.screenshot && (
               <Button size="sm" variant="outline" onClick={() => open({ kind: 'screenshot', index })}>

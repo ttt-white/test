@@ -1,18 +1,17 @@
 import { defineConfig } from 'mygo-cli'
 import { devPort } from './scripts/dev-server.ts'
-import { appDisplayName, appName } from './src/brand.ts'
+import { appName } from './src/brand.ts'
 
-export default defineConfig(({ command }) => ({
+export default defineConfig({
   name: appName,
   // Keep existing macOS preferences and permissions across the rename.
   identifier: 'com.example.apptest',
   // AppKit and WebKit read the bundle language before the Go window opens.
-  // Keep the executable and bundle paths stable for the CLI and installer.
   macos: {
-    dmgTitle: appDisplayName,
+    dmgTitle: appName,
     infoPlist: {
-      CFBundleName: command === 'dev' ? appDisplayName + '（开发版）' : appDisplayName,
-      CFBundleDisplayName: command === 'dev' ? appDisplayName + '（开发版）' : appDisplayName,
+      CFBundleName: appName,
+      CFBundleDisplayName: appName,
       CFBundleDevelopmentRegion: 'zh-Hans',
       CFBundleLocalizations: ['zh-Hans'],
     },
@@ -24,4 +23,4 @@ export default defineConfig(({ command }) => ({
   frontendDist: 'dist',
   bindings: 'src/mygo.ts',
   out: 'build',
-}))
+})

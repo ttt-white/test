@@ -1,8 +1,8 @@
 <img src="public/mark.svg" align="right" width="76" height="76" alt="" />
 
-# TestWing 测翼 · 桌面自动化测试工作台
+# Test · 桌面自动化测试工作台
 
-**[中文使用手册（PDF）](output/pdf/TestWing-测翼使用手册.pdf)** · [离线网页版](public/user-guide.html) · 工作台左下角「使用帮助」
+**[中文使用手册（PDF）](output/pdf/Test-使用手册.pdf)** · [离线网页版](public/user-guide.html) · 工作台左下角「使用帮助」
 
 第一次使用可从第 1 章的本地自检和第 2 章的免模型表单练习开始。只测接口可从第 7 章开始。第 12 章说明如何导入用例、备份和恢复，第 14 章提供常见问题速查。
 
@@ -12,9 +12,9 @@
 
 ### 使用 macOS 独立版
 
-打开 DMG，可先双击「测翼使用手册.html」查看离线说明。将「测翼」（`TestWing.app`）拖入「应用程序」。启动后就可以编辑普通用例、查历史、导入 OpenAPI、调试 HTTP 或运行接口回归。执行网页测试前，在「配置管理 → 运行环境」检测本机组件。也可从「运行设置」、录制窗口、使用帮助或底部状态栏进入。
+打开 DMG，可先双击「Test 使用手册.html」查看离线说明。将 `Test.app` 拖入「应用程序」。启动后就可以编辑普通用例、查历史、导入 OpenAPI、调试 HTTP 或运行接口回归。执行网页测试前，在「配置管理 → 运行环境」检测本机组件。也可从「运行设置」、录制窗口、使用帮助或底部状态栏进入。
 
-macOS 菜单栏显示「测翼」（开发版为「测翼（开发版）」），文件、编辑、显示、窗口菜单及打开和保存面板均使用简体中文。已有文件名、程序路径和工作区保持不变。若仍显示旧菜单，请保存编辑内容并退出旧版，再打开新版。
+macOS 菜单栏和窗口标题均显示「Test」，文件、编辑、显示、窗口菜单及打开和保存面板均使用简体中文。原有工作区和用例保持不变。若配置过命令行或 MCP 启动路径，请更新为 `Test.app/Contents/MacOS/Test`。若仍显示旧菜单，请保存编辑内容并退出旧版，再打开新版。
 
 1. 没有 Node.js 或版本低于 24 时，点「官方下载」打开 [Node.js 安装页](https://nodejs.org/zh-cn/download)。安装 Node.js 24+ 及 npm 后点「重新检测」。支持 Homebrew、NVM、系统路径和「选择 Node」。手选路径优先，文件移动后可重新选择或恢复自动查找。
 2. 点「安装缺失组件」可补齐全部标准执行组件，也可按下面的功能表逐项安装。进度显示当前阶段和百分比。可以回到编辑页，随后再查看进度、取消或重试。首次安装需联网，启动、自检、CLI、MCP 和定时任务均不会触发安装。
@@ -31,7 +31,7 @@ macOS 菜单栏显示「测翼」（开发版为「测翼（开发版）」）�
 | 录屏                                              | Chromium 或 Chrome 需要 Playwright FFmpeg。MP4 转码和 ego lite 录屏需系统 FFmpeg      |
 | 回放                                              | 已生成索引可直接读取，旧版报告首次解析需要 Node.js 和 Midscene                        |
 
-本次 TestWing macOS arm64 构建的 DMG 为 9.55 MiB，安装后应用约 20.31 MiB。按需下载的组件另占磁盘空间。详见[安装、版本策略与验收记录](docs/e2e-workbench-refactor.md)。
+本次 Test macOS arm64 构建的 DMG 为 9.53 MiB，安装后应用约 20.41 MiB。按需下载的组件另占磁盘空间。详见[安装、版本策略与验收记录](docs/e2e-workbench-refactor.md)。
 
 ### 从源码开发
 
@@ -48,7 +48,7 @@ pnpm dev
 
 | 内置 ID       | 目标              | 检查内容                                 |
 | ------------- | ----------------- | ---------------------------------------- |
-| todo-add      | TodoMVC           | 新建 TestWing                            |
+| todo-add      | TodoMVC           | 新建 Test                                |
 | todo-complete | TodoMVC           | 勾选完成状态                             |
 | todo-filter   | TodoMVC           | 只显示未完成任务                         |
 | web-form      | Selenium Web Form | 填写文本、选中 Two、提交并检查 Received! |
@@ -63,6 +63,8 @@ pnpm dev
 - 在侧栏「端到端测试」管理网页用例，在「接口测试」管理 HTTP 请求。已有用例按类型自动显示，项目和历史记录保持原样。⌘ K 全局搜索，⌘ F 筛选当前用例列表，⌘ S 保存，Esc 关闭弹窗。运行会保存本次选中的编辑内容。
 - 旧用例自动归入「默认项目」，用例 ID、脚本和历史保持原样。左侧按项目组单行显示，悬停在用例上可看目标域名，点击组名或聚焦后按空格可展开或折叠。工作台会记住折叠状态。
 - 点击「项目组」可新建顶层组。组名旁的「+」可继续添加子组，「…」可在当前组上方插入父级、改名、更换父级、在组内新建用例或删除空组。只有不含用例和子组的项目组才能删除。
+- 桌面端在「新建项目组」或「管理项目组」中选择「独立配置 → 添加源码文件夹」，可将前端、后端、公共库等最多 16 个本机目录分别命名。通过「检查目录」核对可用性、项目类型及可读取的 Git 版本。需要手动触发时，取消「失败后自动在本机排查」。
+- 子组默认继承最近一个独立配置或停用的上级。独立配置只使用本组目录。「停用排查」会解除本组关联，并阻止继续向上继承。悬停在项目组名称上可查看生效范围。移动用例后，新运行采用目标组配置。取消关联或删除空组会保留磁盘文件和历史结论。目录迁移或被替换后须重新选择。
 - 用例名称右侧可更改所属组，保存后生效。勾选多条后点「移动」可直接批量归组，也可以移到「未分组」。整组勾选只包含当前菜单中该组及子组的用例。搜索时仅勾选匹配项，已有选择会保留，点「清空」可取消全部选择。
 - 不勾选时运行当前用例。勾选多条后，按项目树顺序调度。在端到端测试的顶部工具栏或独立接口列表的「全选」右侧输入正整数设置并行数量，填 1 顺序执行。Chromium 默认 1，ego lite 默认 4，两者分别记住设置。实际并行数同时受批次设置、用例数和全局可用名额限制。每条实际执行的数据和自检各使用一个空间或窗口。并行数量越高，对内存、CPU、录屏编码能力和供应商限流的要求越高。
 - 每条网页用例默认 180 秒，接口请求默认 30 秒，均不自动重试。单条失败时继续其他用例。「停止运行」或 `pnpm e2e` 的 Ctrl+C 会中断当前批次，取消剩余用例。运行中刷新窗口可恢复进度。并行 AI 测试可能同时消耗多份模型额度。
@@ -73,7 +75,7 @@ pnpm dev
 | 无头     | Playwright Chromium，视口与屏幕均为 1920 × 1080，DPR 为 1，原始截图同尺寸。                                                                                                            |
 | ego lite | 需安装 ego lite 并启用 ego-browser。每条并行用例独占一个任务空间（TaskSpace），使用该空间的初始页 p1。批次结束或停止后自动关闭本批测试空间，用户已接管的空间会保留。视口跟随实际窗口。 |
 
-**ego lite 并行执行**支持 AI 操作、ego lite 脚本和 YAML 混合编排。在顶部选择「ego lite」，勾选 4 条用例，点击「并行运行 4 条」，即可在 ego lite 中看到 4 个独立空间。空间名为「TestWing · 空间 1 · 批次 ID」等，编号与执行日志和报告对应。全局并行数至少为 5 时，批次并行数填 5 且勾选 5 条会创建 5 个空间。超过并行数的用例会复用最先空出的空间。填 1 时整个批次共用一个空间。截图、录屏和回放按用例保存。运行中刷新可以恢复浏览器模式、选中项和进度。
+**ego lite 并行执行**支持 AI 操作、ego lite 脚本和 YAML 混合编排。在顶部选择「ego lite」，勾选 4 条用例，点击「并行运行 4 条」，即可在 ego lite 中看到 4 个独立空间。空间名为「Test · 空间 1 · 批次 ID」等，编号与执行日志和报告对应。全局并行数至少为 5 时，批次并行数填 5 且勾选 5 条会创建 5 个空间。超过并行数的用例会复用最先空出的空间。填 1 时整个批次共用一个空间。截图、录屏和回放按用例保存。运行中刷新可以恢复浏览器模式、选中项和进度。
 
 **ego lite 使用本机浏览器环境**。不同空间使用同一浏览器配置时，访问同一站点仍可能共享 Cookie、登录状态和本地存储。请使用专门的测试账号和无敏感信息的页面，避免并发修改同一份数据。需要独立浏览器上下文时请选择可视化或无头 Chromium。三个内置 TodoMVC 示例在原网址运行时，每条用例使用各自的临时待办列表，保留个人浏览器里已有的待办。复制出的用例、自建用例、外部 YAML 和改过目标网址的用例仍使用站点原有存储。
 
@@ -162,6 +164,15 @@ pnpm dev
 
 运行历史、任务中心的已结束批次、诊断基准和统计结果按每页 30 条加载。活动任务实时显示，历史详情在选中后读取。`summary.json` 是按批次生成的摘要缓存，损坏或与原始结果不同步时会从 `result.json` 重新生成。旧报告没有的步骤状态、录屏或站点不会被推测补齐。
 
+### 源码排查
+
+1. 桌面端和定时任务在保存原始结果后，对已启用自动排查的分组失败项执行本地检索。按用例实际运行行分别记录结果。扫描独立于执行名额，排查本身不消耗模型额度。浏览器预览没有这项文件访问能力，Agent、MCP、CLI 不提供源码排查数据，也不会触发自动扫描。
+2. 在「执行结果」「失败诊断」或「测试报告」展开「源码排查」。先核对失败步骤、HTTP 状态和请求耗时，再看最多 5 个相关位置。排序依据包括路由与请求方法、控件文案、选择器、异常堆栈、字段路径和可识别的业务错误码。命中只代表关联，需核实实际部署版本和日志。证据不足、目录不可用、检索截断或执行环境问题会单独说明。
+3. 点「查看关联源码」在本机只读查看高亮行。文件内容或目录关联发生变化后，点「按当前源码重新排查」，用原项目组目前的配置补查并保留旧记录。补查只用已保存的运行证据，无法恢复当时的工作区或响应正文。新接口失败可依据小型 JSON 响应中的规范错误码做一次本机匹配，响应正文和该临时线索均不写入运行记录。
+4. 可选「AI 深入分析」。先检查当前模型、供应商地址、错误摘要和待发送的代码，取消勾选无关片段。仅点击「确认发送并分析」才会发送本次预览的摘要和选中片段，可能产生费用。更换模型或修改源码后需再次预览。分析失败保留本机结果。AI 的根因推测、修复方案和复测建议需人工确认，工作台不会修改源码。
+
+目录配置仅存在本机工作区的独立配置项中，用例文件和资产备份不包含这些目录。每个批次的排查记录单独存入 `runs/<批次 ID>/source-diagnosis.json`，保留分析时间、可用版本、工作区状态及命中文件摘要。清理录屏不删除排查记录。索引仅驻留内存，跳过符号链接、隐藏文件、常见凭据、依赖和构建产物。单文件上限 512 KiB，单次扫描最多 64 MiB、12,000 个候选文件、60,000 个目录项，检索预算 20 秒。大型仓库建议只关联相关模块。自动脱敏无法识别所有业务信息，请在外发前人工核对。
+
 ### 失败诊断
 
 - 先看「新增失败」，再看「持续失败」「恢复通过」「首次执行」或「全部」。自动基准采用本次执行之前最近一次可比结果，也可选定基准批次。只匹配用例 ID、实际站点、浏览器和执行模式，单独提示用例版本或模型变化。缺站点的旧结果只与缺站点记录互比。临时 YAML 以绝对路径的摘要标识，旧的顺序编号不参与比较。
@@ -180,7 +191,7 @@ pnpm dev
 1. 在桌面端把「目标网址」设为实际登录页。YAML 声明的 web.url 优先。点击网址旁的「网站账号」，同时填写授权测试账号和密码，点「应用」并保存用例。留空时沿用原有流程。
 2. 工作台在执行 AI 操作、浏览器脚本或 YAML 前，先在本机查找同源、单步、可唯一识别的账号密码表单并尝试提交一次。用例从登录后的操作开始写，建议在预期结果中核对目标页面或当前测试身份。密码框消失只代表流程可以继续，实际登录结果要用断言验证。需要验证码、二次验证、跨站单点登录或多步表单时请勿使用此选项。
 3. 保存后只显示配置状态，再次打开可替换或移除。账号和密码保存在本机钥匙串，按工作区、用例与网站来源（协议、主机、端口）绑定。切换来源须重新输入或移除。移动项目组保留配置，复制用例、导出 YAML 和独立 --yaml 文件均不携带登录信息。删除用例时清理对应条目。CLI 使用 --case 执行已保存的用例时自动读取同一配置。
-4. 开发版、构建版和命令行程序的签名可能不同。切换程序时，macOS 可能再次请求钥匙串授权。请核对请求来源。等待约 30 秒仍无法读取时，该条用例会停止，其他用例可继续运行。使用构建版时也可以直接运行同一程序的命令行入口 `build/darwin-arm64/TestWing.app/Contents/MacOS/TestWing e2e --case 用例ID`。
+4. 开发版、构建版和命令行程序的签名可能不同。切换程序时，macOS 可能再次请求钥匙串授权。请核对请求来源。等待约 30 秒仍无法读取时，该条用例会停止，其他用例可继续运行。使用构建版时也可以直接运行同一程序的命令行入口 `build/darwin-arm64/Test.app/Contents/MacOS/Test e2e --case 用例ID`。
 
 登录阶段不录像、不调用模型，提交失败会停止当前用例。密码不会作为命令行参数、环境变量或提示词传入。登录后网页呈现的账号名称和业务数据可能出现在截图、报告或模型请求中。请只在受信任的网站与脚本上使用专用测试账号，优先选择 HTTPS。ego lite 各空间仍可能共享同站点登录状态，多个不同账号同时测试时请选 Chromium。网页预览不接收账号密码。
 
@@ -191,7 +202,7 @@ pnpm dev
 每个非空行执行一次 Midscene act，最后执行一次预期断言。用具体控件名称和可见选项，尽量每行一个动作。
 
 ```text
-在 Text input 中输入 TestWing
+在 Text input 中输入 Test
 在 Dropdown (select) 中选择 Two
 点击 Submit 提交表单
 ```
@@ -208,7 +219,7 @@ pnpm dev
 - ego lite 脚本独立保存，可使用 ego-browser 的 page 及 Node assert，不能直接使用 Playwright 定位器。切换浏览器会切换对应脚本。
 
 ```ts
-await page.locator('#my-text-id').fill('TestWing')
+await page.locator('#my-text-id').fill('Test')
 await page.locator('select[name="my-select"]').selectOption({ label: 'Two' })
 await page.getByRole('button', { name: 'Submit' }).click()
 await expect(page.getByText('Received!', { exact: true })).toBeVisible()
@@ -224,7 +235,7 @@ web:
 tasks:
   - name: 表单填写
     flow:
-      - aiAct: 在 Text input 中输入 TestWing
+      - aiAct: 在 Text input 中输入 Test
       - aiAct: 在 Dropdown (select) 中选择 Two
       - aiAct: 点击 Submit 提交表单
       - aiAssert: 页面显示 Form submitted 和 Received!
@@ -299,7 +310,7 @@ pnpm e2e --case web-form --mode yaml --browser ego
 
 ### CLI 与 MCP 对照
 
-根目录运行 `pnpm agent --help`。`--json` 供程序读取。构建版也可直接执行 `build/darwin-arm64/TestWing.app/Contents/MacOS/TestWing agent doctor --json`。项目附有 [midscene-workbench 技能](.agents/skills/midscene-workbench/SKILL.md)。
+根目录运行 `pnpm agent --help`。`--json` 供程序读取。构建版也可直接执行 `build/darwin-arm64/Test.app/Contents/MacOS/Test agent doctor --json`。项目附有 [midscene-workbench 技能](.agents/skills/midscene-workbench/SKILL.md)。
 
 | Agent CLI（省略 `pnpm agent`）                    | MCP 工具           | 用途                                         |
 | ------------------------------------------------- | ------------------ | -------------------------------------------- |
@@ -339,18 +350,18 @@ pnpm agent smoke --headless --async --request-id "smoke-$(uuidgen)" --json
 先运行 `pnpm build`。在项目根目录按使用的客户端选择一条命令，或从桌面「Agent 接入」复制。自定义工作区建议用桌面生成的命令，确保 `MIDSCENE_WORKBENCH_HOME` 一致。不要在 MCP 参数里写模型密钥。
 
 ```sh
-APP="$PWD/build/darwin-arm64/TestWing.app/Contents/MacOS/TestWing"
+APP="$PWD/build/darwin-arm64/Test.app/Contents/MacOS/Test"
 codex mcp add midscene -- "$APP" mcp
 claude mcp add --transport stdio midscene -- "$APP" mcp
 ```
 
-通用客户端将以下配置合并到现有 MCP 设置，把路径换成本机绝对路径。可执行文件以 `mcp` 子命令启动，标准输出只传输协议消息。连接后应能列出上表的 17 个工具。普通构建需要从应用所在项目找到 `e2e`、`node_modules` 和本机 Node.js。独立版可将命令改为已安装应用的 `Contents/MacOS/TestWing` 绝对路径。
+通用客户端将以下配置合并到现有 MCP 设置，把路径换成本机绝对路径。可执行文件以 `mcp` 子命令启动，标准输出只传输协议消息。连接后应能列出上表的 17 个工具。普通构建需要从应用所在项目找到 `e2e`、`node_modules` 和本机 Node.js。独立版可将命令改为已安装应用的 `Contents/MacOS/Test` 绝对路径。
 
 ```json
 {
   "mcpServers": {
     "midscene": {
-      "command": "/项目绝对路径/build/darwin-arm64/TestWing.app/Contents/MacOS/TestWing",
+      "command": "/项目绝对路径/build/darwin-arm64/Test.app/Contents/MacOS/Test",
       "args": ["mcp"]
     }
   }
@@ -379,11 +390,13 @@ claude mcp add --transport stdio midscene -- "$APP" mcp
 
 「执行结果」和「运行历史」可以打开应用内报告、截图、生成脚本、Midscene 原版回放和连续录屏。回放保留原版时间轴、步骤详情与播放控制，并将常用界面文字译为中文。网页原文、模型输出和部分技术字段保持原样。连续录屏支持拖动进度、跳转步骤、切换用例与倍速。旧记录只会显示当时实际生成的内容。
 
-TestWing 沿用原数据目录 `~/Library/Application Support/Midscene Workbench`，升级后可以继续使用已有用例和历史记录。可用 `MIDSCENE_WORKBENCH_HOME` 指定独立目录。workspace.json 保存项目组、用例与非敏感配置，runs 下按批次保存 result.json、index.html、截图、录屏及可用的 midscene.html。回放在隔离页面中打开，原文件不改写。截图、脚本、模型回复和视频可能包含页面业务数据，分享或归档前请检查内容。Playwright 录屏在本机转为 MP4，缺少 FFmpeg 时保留 WebM。ego lite 的连续录屏需要 FFmpeg，录制从打开目标页面后开始。
+Test 沿用原数据目录 `~/Library/Application Support/Midscene Workbench`，升级后可以继续使用已有用例和历史记录。可用 `MIDSCENE_WORKBENCH_HOME` 指定独立目录。workspace.json 保存项目组、用例与非敏感配置，runs 下按批次保存 result.json、index.html、截图、录屏及可用的 midscene.html。回放在隔离页面中打开，原文件不改写。截图、脚本、模型回复和视频可能包含页面业务数据，分享或归档前请检查内容。Playwright 录屏在本机转为 MP4，缺少 FFmpeg 时保留 WebM。ego lite 的连续录屏需要 FFmpeg，录制从打开目标页面后开始。
 
 在「运行设置」选择保留全部录屏（默认）、仅保留失败录屏或关闭录屏，对新批次生效。可按开始时间与通过状态预览可释放的空间，确认清单后永久删除对应录屏，保留截图、日志和 Midscene 回放。录屏清单变动时需要重新确认。
 
 在已结束批次的「执行结果」点击「导出报告」。脱敏 JSON 摘要仅包含状态、数量、耗时和失败分类。独立 HTML 及 JUnit XML 包含用例名和失败信息，HTML 还包含站点和步骤，分享前请检查。三种格式都不附带截图、视频或回放。
+
+本机 `index.html` 随源码排查更新。导出 HTML 时「附带源码排查结论」默认关闭，勾选后附带最新排查的脱敏结论、目录别名、相对路径和行号，省略源码片段、绝对目录、方法名和 Git 信息。脱敏 JSON 与 JUnit 均不附带排查内容。原有用例名、步骤和错误信息仍可能涉及业务数据。
 
 ## 测试资产备份与恢复
 
@@ -393,7 +406,7 @@ TestWing 沿用原数据目录 `~/Library/Application Support/Midscene Workbench
 
 ## macOS 独立安装包
 
-在 macOS 项目根目录执行 `pnpm build:portable`。命令先构建 MyGo 应用，再将自有执行脚本、版本清单与两份 npm 项目及锁文件放进签名资源目录，在 `build/portable/darwin-<架构>/` 生成 `TestWing.app` 和 `TestWing-<架构>.dmg`。构建时无需本机浏览器缓存。应用与 DMG 的预算分别为 25 MiB 和 10 MiB。此构建使用本机临时签名，分发给其他机器前还需 Developer ID 签名与 Apple 公证。
+在 macOS 项目根目录执行 `pnpm build:portable`。命令先构建 MyGo 应用，再将自有执行脚本、版本清单与两份 npm 项目及锁文件放进签名资源目录，在 `build/portable/darwin-<架构>/` 生成 `Test.app` 和 `Test-<架构>.dmg`。构建时无需本机浏览器缓存。应用与 DMG 的预算分别为 25 MiB 和 10 MiB。此构建使用本机临时签名，分发给其他机器前还需 Developer ID 签名与 Apple 公证。
 
 - 应用不含 Node.js、Playwright、Midscene、浏览器或第三方执行依赖。开发目录的环境文件、用户数据、历史与凭据不会被复制。
 - 独立版用 `npm root -g` 查找全局 Playwright。用户点击安装或升级时执行 `npm install -g playwright@1.66.1`。更高版本先做兼容检查，通过则沿用，失败时提示手动处理。系统 Chrome 可用于可视化测试与录制，Playwright 的浏览器缓存按实际启用版本复用。

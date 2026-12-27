@@ -72,7 +72,7 @@ func sourceGit(ctx context.Context, root *os.Root) (string, string) {
 	if err != nil {
 		return head, unknown
 	}
-	dir, err := os.MkdirTemp("", "testwing-git-")
+	dir, err := os.MkdirTemp("", "test-git-")
 	if err != nil {
 		return head, unknown
 	}
