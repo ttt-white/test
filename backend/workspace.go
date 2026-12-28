@@ -82,6 +82,7 @@ type keyStore interface {
 }
 
 type Workbench struct {
+	work *workSession // only present in the isolated Work runner
 	source       sourceService
 	installer    runtimeInstaller
 	boardEpoch   string

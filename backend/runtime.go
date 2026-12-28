@@ -35,7 +35,7 @@ var errRuntimeBusy = errors.New("[RUNTIME_BUSY] 正在安装组件或使用执�
 // A shared lease also covers the desktop's recorder and legacy report parser,
 // which live outside the service. No install or Node switch during those calls.
 func (w *Workbench) runtimeLease(exclusive bool) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(w.home, "runtime.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	f, err := os.OpenFile(filepath.Join(w.runtimeHome(), "runtime.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -44,6 +44,9 @@ func (w *Workbench) runtimeLease(exclusive bool) (*os.File, error) {
 		return nil, errRuntimeBusy
 	}
 	return f, nil
+}
+func (w *Workbench) runtimeHome() string {
+ if w.work != nil {return w.work.server.home}; return w.home
 }
 func (w *Workbench) external() bool {
 	return filepath.Base(w.root) == "runner" && fileExists(filepath.Join(w.root, "runtime", "manifest.json"))
@@ -114,7 +117,7 @@ func toolOutput(ctx context.Context, dir, node, program string, args ...string) 
 	return strings.TrimSpace(string(data))
 }
 func (w *Workbench) selectNode(ctx context.Context) (path, version string, manual bool) {
-	paths := nodeCandidates()
+	if w.work != nil { path = filepath.Join(w.root, "tools", nodeName); if executable(path) {version = strings.TrimPrefix(toolOutput(ctx,w.home,path,path,"--version"),"v")}; return }; paths := nodeCandidates()
 	if raw, err := os.ReadFile(filepath.Join(w.home, "node-path")); err == nil && len(raw) > 0 {
 		path = string(raw)
 		manual = true
@@ -210,7 +213,7 @@ func (w *Workbench) runtimeDir(component string) string {
 	return filepath.Join(w.home, "runtime", component, version)
 }
 func (w *Workbench) activeDir(component string) string {
-	if !w.external() {
+	if w.work != nil {return filepath.Join(w.root, "tools", component)}; if !w.external() {
 		return w.root
 	}
 	dir := w.runtimeDir(component)
@@ -282,7 +285,7 @@ func (w *Workbench) paths(node string) runtimePaths {
 	return p
 }
 func (p *runtimePaths) locateNPM(ctx context.Context, home string) {
-	p.npm = npmPath(p.node)
+	if p.loader != "" && filepath.Dir(p.node)==filepath.Join(filepath.Dir(filepath.Dir(p.loader)), "tools") {p.playwright=filepath.Join(filepath.Dir(p.node),"node_modules","playwright");return}; p.npm = npmPath(p.node)
 	if p.loader != "" {
 		p.playwright = ""
 	}

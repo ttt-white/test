@@ -26,7 +26,12 @@ type ticket struct {
 	ready         chan struct{}
 }
 
-func (w *Workbench) dispatch() {
+func (w *Workbench) dispatch() { w.dispatchSlot(false) }
+
+// Never block runMu on another project's slot. A pending request competes
+// once per workspace, then the existing round robin chooses the next batch.
+func (w *Workbench) dispatchSlot(reserved bool) {
+ defer func(){ if reserved { <-w.work.server.slots } }()
 	for w.slots.used < w.slots.limit && len(w.tasks) > 0 {
 		start := slices.IndexFunc(w.tasks, func(t *task) bool { return t.run.ID == w.slots.last }) + 1
 		var next *task
@@ -40,7 +45,23 @@ func (w *Workbench) dispatch() {
 		if next == nil {
 			return
 		}
-		q := next.queue[0]
+		if w.work != nil {
+ if !reserved {
+ if !w.work.waiting {
+ w.work.waiting=true
+ go func(){
+ w.work.server.slots<-struct{}{}
+ w.runMu.Lock()
+ defer w.runMu.Unlock()
+ w.work.waiting=false
+ w.dispatchSlot(true)
+ }()
+ }
+ return
+ }
+ reserved=false
+ }
+ q := next.queue[0]
 		next.queue = next.queue[1:]
 		w.slots.last = next.run.ID
 		w.slots.used++
@@ -59,6 +80,7 @@ func (w *Workbench) release(t *task, index int) {
 	if t.held[index] {
 		delete(t.held, index)
 		w.slots.used--
+ if w.work!=nil {<-w.work.server.slots}
 	}
 	t.queue = slices.DeleteFunc(t.queue, func(q *ticket) bool { return q.index == index })
 	w.dispatch()
@@ -128,6 +150,7 @@ func (w *Workbench) gate(ctx context.Context, t *task) (string, func(), error) {
 		t.queue = nil
 		w.boardVersion++
 		w.slots.used -= len(t.held)
+ if w.work!=nil { for range t.held {<-w.work.server.slots} }
 		clear(t.held)
 		w.dispatch()
 		w.runMu.Unlock()
