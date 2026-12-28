@@ -214,9 +214,9 @@ func replaceOrigin(raw, target string) (string, error) {
 	return origin, nil
 }
 
-// LaunchRequest can only select saved content. The backend resolves every
-// case, login flag, destination and retry snapshot again at submission.
+// The desktop resolves saved selections and temporary trials separately.
 type LaunchRequest struct {
+	Trial   *PromptTrial `json:"trial,omitempty"`
 	Flows   []APIFlowRef `json:"flows,omitempty"`
 	SuiteID string       `json:"suiteID,omitempty"`
 	CaseIDs []string     `json:"caseIDs,omitempty"`
@@ -248,6 +248,7 @@ type PreviewCase struct {
 	Issue         string       `json:"issue,omitempty"`
 }
 type RunPreview struct {
+	ReplanningLimit   *int64        `json:"replanningLimit,omitempty"`
 	Budget            *TokenBudget  `json:"budget,omitempty"`
 	BudgetUnavailable bool          `json:"budgetUnavailable,omitempty"`
 	MockCount         int           `json:"mockCount,omitempty"`
@@ -267,6 +268,9 @@ type RunPreview struct {
 }
 
 func (w *Workbench) requestOptions(in LaunchRequest) (launchOptions, error) {
+	if in.Trial != nil {
+		return trialOptions(in, w.findRun)
+	}
 	if len(in.Flows) > 0 && (in.SuiteID != "" || in.RetryID != "" || len(in.CaseIDs) > 0) {
 		return launchOptions{}, errors.New("请单独选择调用动线运行")
 	}
@@ -295,8 +299,11 @@ func (w *Workbench) preview(in LaunchRequest) (RunPreview, error) {
 	if err != nil {
 		return RunPreview{}, err
 	}
-	s := w.Library()
-	p, err := w.prepareLaunch(s, &opts)
+	return w.previewOptions(w.Library(), opts, nil)
+}
+
+func (w *Workbench) previewOptions(s Workspace, opts launchOptions, environment func() (EnvInfo, error)) (RunPreview, error) {
+	p, err := w.planLaunch(s, &opts, environment)
 	// Informational usage changes must not invalidate an approved schedule.
 	if err == nil && p.needsModel && s.MonthlyTokens > 0 {
 		if runs, e := w.summaries(); e == nil {
@@ -317,6 +324,10 @@ type launchPlan struct {
 }
 
 func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan, error) {
+	return w.planLaunch(s, opts, nil)
+}
+
+func (w *Workbench) planLaunch(s Workspace, opts *launchOptions, environment func() (EnvInfo, error)) (launchPlan, error) {
 	var plan launchPlan
 	p := &plan.preview
 	p.Unmapped = []string{}
@@ -455,6 +466,12 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 	}
 	plan.requirements = reqs
 	plan.needsModel = need
+	if need {
+		p.ReplanningLimit = opts.replanningLimit(s)
+		if err = validateReplanning(p.ReplanningLimit); err != nil {
+			return plan, err
+		}
+	}
 	plan.cases = rows
 	p.Browser = opts.Browser
 	p.Workers = min(opts.Workers, len(rows), s.Agent.limit())
@@ -550,9 +567,14 @@ func (w *Workbench) prepareLaunch(s Workspace, opts *launchOptions) (launchPlan,
 		p.Cases = append(p.Cases, pc)
 	}
 	// Reading the public model name for a preview never requires a Keychain prompt.
-	if need && (opts.Source == "desktop" || opts.Source == "timed") {
+	if need && (opts.Source == "desktop" || opts.Source == "timed" || opts.Source == "trial") {
 		if s.Selected == "env" {
-			env := w.Environment()
+			var env EnvInfo
+			if environment == nil {
+				env = w.Environment()
+			} else if env, err = environment(); err != nil {
+				return plan, err
+			}
 			p.Model = env.Name
 			if !env.Ready {
 				p.ModelIssue = "当前模型尚未就绪，请先在「模型配置」检查接入信息"

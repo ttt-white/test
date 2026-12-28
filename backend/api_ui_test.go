@@ -185,6 +185,9 @@ func runAPIUI(t *testing.T, desktop any, origin, mode string) {
 	calls := bufio.NewScanner(output)
 	calls.Buffer(make([]byte, 64<<10), 32<<20)
 	allowed := strings.Fields("Board BoardChanges RuntimeStatus Environment InitializeLimit Library HistoryPage RecentResults RunDetail APIFlow SaveAPIFlow SaveAPIFlowSites CaseVersions PreviewAPIDocument ImportAPICases SaveCase ManageAPISecret PreviewAPIRequest SendAPIRequest CancelAPIRequest PreviewRun StartRun StopRun SaveSuite Diagnose Insights Quality Coverage Search")
+	if mode == "trial" || mode == "trial-goal" {
+		allowed = append(allowed, "GeneratedScript", "ExportPlaywright", "ExportYAML", "VideoUsage", "SaveRunSettings")
+	}
 	if mode == "quality" {
 		allowed = append(allowed, strings.Fields("SaveDataset DeleteDataset SaveSharedStep UpdateSharedStep UpdateCaseMetadata Screenshot VisualImage ApproveVisual VideoUsage SaveRunSettings")...)
 	}

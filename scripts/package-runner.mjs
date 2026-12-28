@@ -14,7 +14,7 @@ function copy(src, dest) {
 export function prepareRunner(root) {
   // Copy just the runner source, excluding manual or user-created test files.
   const files =
-    'agent.ts api-flow.ts capture.mjs cases.spec.ts ego-runtime.mjs ego-video.ts ego.spec.ts ego.ts environment.mjs failures.ts families.json login.ts manual-recorder.mjs native-select.ts page-checks.ts playwright.config.ts record.ts replay.mjs reporter.ts runtime-check.mjs runtime-loader.mjs scheduled.ts settings.ts smoke.spec.ts todo.ts verify.mjs yaml-check.mjs yaml.ts'.split(
+    'agent.ts api-flow.ts capture.mjs cases.spec.ts ego-runtime.mjs ego-video.ts ego.spec.ts ego.ts environment.mjs failures.ts families.json login.ts manual-recorder.mjs menu-visibility.ts native-select.ts page-checks.ts playwright.config.ts record.ts replay.mjs reporter.ts runtime-check.mjs runtime-loader.mjs scheduled.ts settings.ts smoke.spec.ts todo.ts verify.mjs yaml-check.mjs yaml.ts'.split(
       ' ',
     )
   for (const name of files) copy(join(repo, 'e2e', name), join(root, 'e2e', name))

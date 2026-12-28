@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -72,6 +73,7 @@ func (c CaseResult) subject() string {
 }
 
 type Run struct {
+	ReplanningLimit *int64       `json:"replanningLimit,omitempty"`
 	ChecksHash      string       `json:"checksHash,omitempty"`
 	HasError        bool         `json:"hasError,omitempty"`
 	ModelKey        string       `json:"modelKey,omitempty"`
@@ -201,6 +203,7 @@ func (w *Workbench) Start(ids []string, browser string, smoke bool, workers int)
 // Only trusted local clients can supply temporary overrides. Agent requests
 // always resolve a fresh, authorized snapshot of saved cases on the server.
 type launchOptions struct {
+	ReplanningLimit                                                               *int64
 	Checks                                                                        *PageChecks
 	Profiles                                                                      []RunProfile
 	RetryOrder                                                                    []string
@@ -219,6 +222,38 @@ type launchOptions struct {
 	Smoke                                                                         bool
 	RequestHash, InputHash                                                        string
 	SmokeProject                                                                  string
+}
+
+// nil preserves the existing environment / model setting. Zero deliberately
+// removes the per-action cap. The runner translates it to the SDK's Infinity.
+func validateReplanning(limit *int64) error {
+	if limit != nil && (*limit < 0 || *limit > 9007199254740991) {
+		return errors.New("Midscene 重新规划上限须为正整数，或选择不限轮次")
+	}
+	return nil
+}
+
+func (o launchOptions) replanningLimit(s Workspace) *int64 {
+	if o.Source == "trial" {
+		if o.ReplanningLimit != nil {
+			return o.ReplanningLimit
+		}
+		if s.ReplanningLimit == nil {
+			return new(int64)
+		}
+	}
+	// Preserve an explicit per-command e2e override, including an empty one.
+	if _, ok := o.CLIEnv[planningKey]; ok {
+		return nil
+	}
+	return s.ReplanningLimit
+}
+
+func planningValue(limit int64) string {
+	if limit == 0 {
+		return "unlimited"
+	}
+	return strconv.FormatInt(limit, 10)
 }
 
 func (w *Workbench) submit(opts launchOptions) (Run, error) {
@@ -370,6 +405,7 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	}
 	workers = min(workers, w.slots.limit)
 	r := Run{ChecksHash: opts.Checks.hash(), ModelKey: identity, VideoPolicy: state.Video, SuiteID: opts.SuiteID, SuiteName: plan.preview.Suite, EnvironmentID: opts.EnvironmentID, EnvironmentName: plan.preview.Environment, Source: opts.Source, ParentID: opts.ParentID, RequestHash: opts.RequestHash, InputHash: opts.InputHash, Workers: workers, ID: rand.Text(), Status: "running", Started: time.Now().UnixMilli(), Model: model.Name, Headless: browser == "headless", Browser: browser, Smoke: smoke}
+	r.ReplanningLimit = plan.preview.ReplanningLimit
 	for i, c := range cases {
 		pc := plan.preview.Cases[i]
 		r.Cases = append(r.Cases, CaseResult{Tags: c.Tags, Owner: c.Owner, Priority: c.Priority, Profile: pc.Profile, Flow: pc.Flow, Origin: loginSite(c.URL), SourceOrigin: pc.Source, ID: pc.ID, BaseID: pc.BaseID, ProjectID: c.ProjectID, Version: pc.Version, HasLogin: c.HasLogin, UsesAI: requirements[c.ID].model, UsesScript: requirements[c.ID].script, Name: c.Name, Mode: c.Mode, Status: "pending", Steps: []Step{}})
@@ -402,7 +438,9 @@ func (w *Workbench) launchWith(opts launchOptions, logLine func(string)) (*task,
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &task{checks: opts.Checks, runtime: paths, captureFlows: captureFlows, run: r, cancel: cancel, done: make(chan struct{}), dir: dir, held: map[int]bool{}, logLine: logLine}
 	limit, ok := os.LookupEnv(planningKey)
-	if opts.CLIEnv != nil {
+	if r.ReplanningLimit != nil {
+		limit, ok = planningValue(*r.ReplanningLimit), true
+	} else if opts.CLIEnv != nil {
 		limit, ok = opts.CLIEnv[planningKey]
 	}
 	if ok && model.Name != "" {
@@ -758,6 +796,11 @@ func (w *Workbench) finish(t *task, err error, canceled bool) bool {
 			r.Status = "failed"
 		}
 		r.Error = strings.TrimSpace(r.Error + " " + t.cleanupErr.Error())
+	}
+	if r.Source == "trial" && r.Status != "passed" {
+		for i := range r.Cases {
+			r.Cases[i].Generated = false
+		}
 	}
 	if err := makeReport(t.dir, *r); err != nil {
 		r.Error += " 无法生成 HTML 报告"

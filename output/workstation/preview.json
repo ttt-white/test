@@ -1,0 +1,18 @@
+{
+  "format": "midscene-workbench-cases/1",
+  "cases": [
+    {
+      "id": "station-preview",
+      "name": "工位表单演练（填写后取消）",
+      "url": "http://192.168.20.247/#/mdm/machine/workstation/index",
+      "mode": "script",
+      "steps": "",
+      "expected": "",
+      "script": "const wait = { timeout: 15_000 }\nconst button = (name) => page.getByRole('button', { name })\nconst title = page.getByRole('heading', { name: '新建工位', exact: true })\n\nawait test.step('进入基础数据 → 工位', async () => {\n  if (!page.url().includes('#/mdm/machine/workstation/index')) {\n    const entry = page.getByText('基础数据', { exact: true }).filter({ visible: true })\n    await entry.scrollIntoViewIfNeeded({ timeout: 20_000 })\n    await entry.click(wait)\n    // 顶部可能保留同名标签页，只点「机器」分组里的工位。\n    const machines = page\n      .locator('ul, ol, [role=\"list\"], [role=\"menu\"]')\n      .filter({ has: page.getByText('机器台账', { exact: true }) })\n    await machines.getByText('工位', { exact: true }).filter({ visible: true }).click(wait)\n  }\n  await expect(button(/新建工位$/)).toBeVisible(wait)\n})\n\nawait test.step('打开新建工位表单', async () => {\n  await button(/新建工位$/).click()\n  await expect(title).toBeVisible(wait)\n})\n\nasync function choose(label, value) {\n  const box = page.getByRole('combobox', { name: label })\n  await box.press('ArrowDown')\n  // 限定在展开的下拉框中，避免点到左侧同名工位组。\n  const popup = page.locator('[class*=\"select-dropdown\"]:visible, [class*=\"select-tree-dropdown\"]:visible')\n  await popup.getByText(value, { exact: true }).last().click(wait)\n  await expect(box).toHaveAttribute('aria-expanded', 'false', wait)\n}\n\nawait test.step('选择人工工位、默认工位组和通用工种', async () => {\n  await choose('工位类型', '人工')\n  await expect(button(/请选择关联机器/)).toBeHidden()\n  await choose('所属工位组', '默认')\n  await choose('工种', '通用')\n})\n\n// 编号和名称是表单必填项，每次运行即时生成，供本次提交和回查使用。\nconst suffix = Date.now()\nconst code = 'GW' + suffix\nconst name = '测试工位' + suffix\nawait test.step('填写必填信息，核对工位顺序', async () => {\n  const numberField = page.getByRole('textbox', { name: /工位编号/ })\n  const nameField = page.getByRole('textbox', { name: /工位名称$/ })\n  await numberField.fill(code)\n  await nameField.fill(name)\n  await expect(numberField).toHaveValue(code)\n  await expect(nameField).toHaveValue(name)\n  await expect(page.getByRole('spinbutton', { name: /工位顺序/ })).toHaveValue('0')\n})\n\nawait test.step('取消填写并确认回到工位列表', async () => {\n  await button(/^取\\s*消$/).click(wait)\n  await expect(title).toBeHidden(wait)\n  await expect(button(/新建工位$/)).toBeVisible(wait)\n})\n",
+      "egoScript": "",
+      "yaml": ""
+    }
+  ],
+  "projects": [],
+  "sharedSteps": []
+}

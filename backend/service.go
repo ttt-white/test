@@ -32,7 +32,9 @@ const idleTimeout = 60 * time.Second
 // Revision 7 adds desktop runtime management and conditional activity snapshots.
 // Revision 8 adds private source-folder grants and desktop-only diagnosis.
 // Revision 9 adds test matrices, data bindings, and response contracts.
-const serviceRevision = 9
+// Revision 10 adds isolated desktop prompt trials.
+// Revision 11 adds per-action replanning limits and uncapped prompt trials.
+const serviceRevision = 11
 
 var errServiceUpgrade = errors.New("当前后台版本不支持此操作。请等任务结束，关闭旧工作台及 MCP 连接，约 60 秒后重新打开工作台")
 
@@ -164,6 +166,7 @@ type localClient struct {
 	preRuntime    atomic.Bool
 	preSource     atomic.Bool
 	preMatrix     atomic.Bool
+	prePlanning   atomic.Bool
 	root, home    string
 	mu            sync.Mutex
 	client        *rpc.Client
@@ -202,6 +205,7 @@ func (c *localClient) dial() (*rpc.Client, error) {
 	c.preRuntime.Store(reply.Revision < 7)
 	c.preSource.Store(reply.Revision < 8)
 	c.preMatrix.Store(reply.Revision < 9)
+	c.prePlanning.Store(reply.Revision < 11)
 	return client, nil
 }
 func (c *localClient) connect() (*rpc.Client, error) {
@@ -305,6 +309,13 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	if err != nil {
 		return err
 	}
+	if c.prePlanning.Load() {
+		args, _ := in.(desktopArgs)
+		trial := (op == "previewRun" || op == "startRun") && args.Request.Trial != nil
+		if trial || (op == "runSettings" && args.RunSettings.ReplanningLimit != nil) {
+			return errServiceUpgrade
+		}
+	}
 	if c.preMatrix.Load() {
 		// An old service silently discards unfamiliar case/suite fields. Do not let
 		// it run without a requested assertion/profile or save incomplete edits.
@@ -374,7 +385,10 @@ func (c *localClient) call(ctx context.Context, op string, in, out any) error {
 	if out == nil {
 		return nil
 	}
-	return json.Unmarshal(reply.Data, out)
+	if err = json.Unmarshal(reply.Data, out); err == nil && c.prePlanning.Load() && !c.preMatrix.Load() {
+		restoreTrialV9Reply(out)
+	}
+	return err
 }
 func localCall[T any](c *localClient, op string, input any) (T, error) {
 	var out T

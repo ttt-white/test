@@ -84,7 +84,7 @@ function Result({ hit, pattern }: { hit: SearchHit; pattern: RegExp | null }) {
     hit.project,
     hit.at && dateText(hit.at),
     hit.browser && browserNames[hit.browser],
-    hit.source && ({ desktop: '桌面端' }[hit.source] ?? hit.source.toUpperCase()),
+    hit.source && ({ desktop: '桌面端', trial: '提示词试跑' }[hit.source] ?? hit.source.toUpperCase()),
     hit.runId?.slice(0, 8),
   ]
     .filter(Boolean)

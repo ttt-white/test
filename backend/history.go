@@ -79,6 +79,7 @@ func readHistoryRow(dir string, summary bool) (Run, bool) {
 		if fileExists(path) {
 			var cached diskSummary
 			if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &cached) == nil && cached.Schema == summarySchema && cached.Size == info.Size() && cached.Modified == info.ModTime().UnixNano() && cached.Row.ID == filepath.Base(dir) {
+				cached.Row.restoreTrialV9()
 				return summarize(cached.Row), true
 			}
 		}
@@ -88,6 +89,7 @@ func readHistoryRow(dir string, summary bool) (Run, bool) {
 	if err != nil || json.Unmarshal(b, &r) != nil || r.ID != filepath.Base(dir) {
 		return Run{}, false
 	}
+	r.restoreTrialV9()
 	if r.Cases == nil {
 		r.Cases = []CaseResult{}
 	}
@@ -224,9 +226,7 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 		return RecentResults{}, err
 	}
 	recent := RecentResults{Flows: w.Library().flowSources(rows), Cases: []LatestCase{}, Suites: []Run{}}
-	if len(rows) > 0 {
-		recent.LatestID = rows[0].ID
-	}
+
 	subjects := map[string]int{}
 	latestBatch := map[string]string{}
 	suites := map[string]bool{}
@@ -235,6 +235,12 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 		flows[recent.Flows[i].Ref] = &recent.Flows[i]
 	}
 	for _, r := range rows {
+		if r.Source == "trial" {
+			continue
+		}
+		if recent.LatestID == "" {
+			recent.LatestID = r.ID
+		}
 		if !r.Smoke && r.SuiteID != "" && r.ParentID == "" && !suites[r.SuiteID] {
 			recent.Suites = append(recent.Suites, r)
 			suites[r.SuiteID] = true
@@ -290,12 +296,16 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 }
 
 type RunSettings struct {
-	MonthlyTokens int64  `json:"monthlyTokens,omitempty"`
-	Workers       int    `json:"workers"`
-	Video         string `json:"video"`
+	ReplanningLimit *int64 `json:"replanningLimit,omitempty"`
+	MonthlyTokens   int64  `json:"monthlyTokens,omitempty"`
+	Workers         int    `json:"workers"`
+	Video           string `json:"video"`
 }
 
 func (w *Workbench) saveRunSettings(settings RunSettings) error {
+	if err := validateReplanning(settings.ReplanningLimit); err != nil {
+		return err
+	}
 	if settings.MonthlyTokens < 0 || settings.MonthlyTokens > 9007199254740991 {
 		return errors.New("请填写有效的每月 Token 提醒额度")
 	}
@@ -311,6 +321,7 @@ func (w *Workbench) saveRunSettings(settings RunSettings) error {
 	next.Agent.Workers = settings.Workers
 	next.Video = settings.Video
 	next.MonthlyTokens = settings.MonthlyTokens
+	next.ReplanningLimit = settings.ReplanningLimit
 	if err := w.save(next); err != nil {
 		return err
 	}

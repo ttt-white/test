@@ -503,11 +503,9 @@ export interface LatestCase {
   scriptIndex: number;
 }
 
-/**
- * LaunchRequest can only select saved content. The backend resolves every
- * case, login flag, destination and retry snapshot again at submission.
- */
+/** The desktop resolves saved selections and temporary trials separately. */
 export interface LaunchRequest {
+  trial?: PromptTrial;
   flows?: APIFlowRef[];
   suiteID?: string;
   caseIDs?: string[];
@@ -621,6 +619,19 @@ export interface ProjectGrant {
   screenshot: boolean;
 }
 
+/**
+ * PromptTrial is a desktop-only, single-use input. It cannot select a saved
+ * case, inherit a login, expand a shared step or override a site's mapping.
+ */
+export interface PromptTrial {
+  replanningLimit?: number;
+  url: string;
+  steps: string;
+  expected: string;
+  script?: string;
+  trialRunID?: string;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -711,6 +722,7 @@ export interface ReviewItem {
 }
 
 export interface Run {
+  replanningLimit?: number;
   checksHash?: string;
   hasError?: boolean;
   modelKey?: string;
@@ -739,6 +751,7 @@ export interface Run {
 }
 
 export interface RunPreview {
+  replanningLimit?: number;
   budget?: TokenBudget;
   budgetUnavailable?: boolean;
   mockCount?: number;
@@ -766,6 +779,7 @@ export interface RunProfile {
 }
 
 export interface RunSettings {
+  replanningLimit?: number;
   monthlyTokens?: number;
   workers: number;
   video: string;
@@ -1075,6 +1089,9 @@ export interface VisualResult {
 }
 
 export interface Workspace {
+  replanningLimit?: number;
+  /** desktop capability, never stored */
+  legacyPlanning?: boolean;
   monthlyTokens?: number;
   datasets?: Dataset[];
   catalogs?: APICatalog[];
@@ -1150,6 +1167,7 @@ export const Workbench = {
   environment: bind<[], EnvInfo>("Workbench.Environment", () => []),
   /** The same encoder prepares the file for a browser download and a native save. */
   exportCases: bind<[string, string], boolean>("Workbench.ExportCases", (format: string, content: string) => [format, content]),
+  exportPlaywright: bind<[string, string], boolean>("Workbench.ExportPlaywright", (name: string, source: string) => [name, source]),
   exportReport: bind<[string, string], boolean>("Workbench.ExportReport", (id: string, format: string) => [id, format]),
   exportYAML: bind<[string, string], boolean>("Workbench.ExportYAML", (name: string, source: string) => [name, source]),
   fetchModels: bind<[Provider, string], string[]>("Workbench.FetchModels", (p: Provider, key: string) => [p, key]),

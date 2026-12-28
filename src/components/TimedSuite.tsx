@@ -1,4 +1,5 @@
 import { errorText } from '@/desktop'
+import { replanningLabel } from '@/lib/replanning'
 import { Workbench, type TimedSuite, type RunPreview, type Suite, type Workspace } from '@/mygo'
 import { CalendarClock } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -145,6 +146,7 @@ function TimedEditor({ suite, config, refresh, onNotice, close }: Props & { clos
             <p className="console-hint">
               {preview.environment || '用例原址'} · {preview.cases.length} 条 · 并行 {preview.workers} 条 ·{' '}
               {preview.model || (preview.modelIssue ? '需配置模型' : '免模型')}
+              {preview.replanningLimit != null && ' · 每步重新规划上限 ' + replanningLabel(preview.replanningLimit)}
             </p>
             <div className="target-list timed-targets">
               {preview.cases.map((c) => (

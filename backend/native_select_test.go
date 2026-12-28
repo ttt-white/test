@@ -135,7 +135,7 @@ func TestNativeSelectIntegration(t *testing.T) {
 
 func TestPlanningConfigurationError(t *testing.T) {
 	var batch task
-	const diagnostic = "MIDSCENE_REPLANNING_CYCLE_LIMIT 应为正整数，留空使用模型默认上限"
+	const diagnostic = "MIDSCENE_REPLANNING_CYCLE_LIMIT 应为正整数或 unlimited，留空使用模型默认上限"
 	batch.apply(event{Type: "error", Text: diagnostic})
 	if msg := batch.apply(event{Type: "error", Text: "Error: No tests found"}); msg != "" || batch.run.Error != diagnostic {
 		t.Fatal("lost configuration error", batch.run.Error, msg)

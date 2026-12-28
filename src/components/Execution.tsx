@@ -571,7 +571,7 @@ function Execution({
             <Button size="xs" variant="ghost" onClick={() => onAnalyze(run.id)}>
               失败诊断
             </Button>
-            {item.status === 'failed' && (
+            {run.source !== 'trial' && item.status === 'failed' && (
               <>
                 <Button size="xs" variant="outline" onClick={() => setDialog('repair')}>
                   <WandSparkles /> 修复建议

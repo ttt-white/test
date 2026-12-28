@@ -7,6 +7,7 @@ import { Script } from 'node:vm'
 import { configureAgent } from './agent'
 import { observeCalls } from './api-flow'
 import { credentialStore, loginToSite } from './login'
+import { revealMenuEntry } from './menu-visibility'
 import { findNativeChoice, isChoiceSelected, type SelectRequest } from './native-select'
 import { finalShot, monitorPage, readChecks, verifyPage } from './page-checks'
 import { observeTargets } from './record'
@@ -187,6 +188,9 @@ for (const [index, row] of cases.entries()) {
             .map((s) => s.trim())
             .filter(Boolean)) {
             await ai.step(step, async () => {
+              if (await revealMenuEntry(page, step)) {
+                await ai.step('菜单滚动 · 已定位目标项', async () => {})
+              }
               await act(step)
             })
           }

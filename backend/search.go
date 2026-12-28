@@ -116,7 +116,7 @@ func (s Workspace) document(h SearchHit, mode string, agent bool) searchDocument
 		d.add("浏览器", h.Browser+" "+map[string]string{"headless": "无头 Chromium", "headed": "可视化 Chromium", "ego": "ego lite"}[h.Browser])
 	}
 	if h.Source != "" {
-		d.add("来源", h.Source+" "+map[string]string{"desktop": "桌面端"}[h.Source])
+		d.add("来源", h.Source+" "+map[string]string{"desktop": "桌面端", "trial": "提示词试跑"}[h.Source])
 	}
 	if h.At > 0 {
 		local := time.UnixMilli(h.At)

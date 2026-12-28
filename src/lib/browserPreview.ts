@@ -5,6 +5,25 @@ import { checkDataLinks } from './sharedAssets.ts'
 
 // The browser can preview local data without starting a runner or accessing credentials.
 export function browserPreview(data: Workspace, request: LaunchRequest): RunPreview {
+  if (request.trial) {
+    const { url, steps, expected, script } = request.trial
+    const row = {
+      id: 'trial',
+      name: script ? '脚本复跑' : '提示词试跑',
+      url,
+      steps,
+      expected,
+      mode: script ? 'script' : 'ai',
+      script: script || '',
+      egoScript: '',
+      yaml: '',
+    }
+    const replanningLimit = request.trial.replanningLimit ?? data.replanningLimit ?? 0
+    return browserPreview(
+      { ...data, cases: [row], replanningLimit },
+      { caseIDs: [row.id], browser: request.browser || 'headed', workers: 1 },
+    )
+  }
   const suite = data.suites?.find((s) => s.id === request.suiteID)
   if (request.suiteID && !suite) throw Error('套件已不存在')
   if (suite?.flow || request.flows?.length) throw Error('请在桌面端生成并预览调用动线')
@@ -67,6 +86,7 @@ export function browserPreview(data: Workspace, request: LaunchRequest): RunPrev
   if (hasAPI && !cases.every((c) => c.mode === 'api')) throw Error(mixedMessage)
   return {
     cases,
+    ...(cases.some((c) => c.usesAI) && data.replanningLimit != null ? { replanningLimit: data.replanningLimit } : {}),
     unmapped: [...unmapped],
     mockCount: suite?.checks?.mocks?.length ?? 0,
     visual: !!suite?.checks?.visual,

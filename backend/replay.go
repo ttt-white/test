@@ -36,6 +36,9 @@ type replayData struct {
 
 func (r replayData) script(index int) string { return r.Scripts[index] }
 func (w *Workbench) readReplay(ctx context.Context, id string) (replayData, error) {
+	return w.cachedReplay(ctx, id, "timeline.json")
+}
+func (w *Workbench) cachedReplay(ctx context.Context, id, cacheName string) (replayData, error) {
 	var result replayData
 	path, err := w.artifact(id, "replay", 0)
 	if err != nil {
@@ -43,7 +46,7 @@ func (w *Workbench) readReplay(ctx context.Context, id string) (replayData, erro
 	}
 	w.replayMu.Lock()
 	defer w.replayMu.Unlock()
-	cache := filepath.Join(filepath.Dir(path), "timeline.json")
+	cache := filepath.Join(filepath.Dir(path), cacheName)
 	if fileExists(cache) {
 		if b, err := os.ReadFile(cache); err == nil && json.Unmarshal(b, &result) == nil {
 			return result, nil
@@ -75,7 +78,22 @@ func (w *Workbench) Replay(ctx context.Context, id string) ([]Frame, error) {
 	return r.Frames, err
 }
 func (w *Workbench) GeneratedScript(ctx context.Context, id string, index int) (string, error) {
-	r, err := w.readReplay(ctx, id)
+	run, err := w.findRun(id)
+	if err != nil {
+		return "", err
+	}
+	cache := "timeline.json"
+	if run.Source == "trial" {
+		if run.Status != "passed" || index != 0 || len(run.Cases) != 1 || run.Cases[0].Status != "passed" || run.Cases[0].Mode != "ai" {
+			return "", errors.New("仅通过的 AI 试跑可以生成脚本")
+		}
+		// A v9 service may treat quoted controls in the goal as proof of
+		// success. Derive trial assertions with the current desktop parser.
+		if run.InputHash != "" {
+			cache = "timeline-trial.json"
+		}
+	}
+	r, err := w.cachedReplay(ctx, id, cache)
 	if err != nil {
 		return "", err
 	}

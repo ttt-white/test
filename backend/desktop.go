@@ -26,7 +26,9 @@ func (d *Desktop) invoke(op string, in desktopArgs) error {
 	return d.client.call(context.Background(), op, in, nil)
 }
 func (d *Desktop) Library() (Workspace, error) {
-	return localCall[Workspace](d.client, "library", desktopArgs{Enabled: true})
+	s, err := localCall[Workspace](d.client, "library", desktopArgs{Enabled: true})
+	s.LegacyPlanning = d.client.prePlanning.Load()
+	return s, err
 }
 func (d *Desktop) Environment() (EnvInfo, error) {
 	return localCall[EnvInfo](d.client, "environment", desktopArgs{})
@@ -210,10 +212,18 @@ func (d *Desktop) DeleteEnvironment(id string) error {
 	return d.invoke("deleteEnvironment", desktopArgs{ID: id})
 }
 func (d *Desktop) PreviewRun(in LaunchRequest) (RunPreview, error) {
-	return localCall[RunPreview](d.client, "previewRun", desktopArgs{Request: in})
+	preview, err := localCall[RunPreview](d.client, "previewRun", desktopArgs{Request: in})
+	if d.useTrialV9(in, err) {
+		return d.previewTrialV9(in)
+	}
+	return preview, err
 }
 func (d *Desktop) StartRun(in LaunchRequest) (Run, error) {
-	return localCall[Run](d.client, "startRun", desktopArgs{Request: in})
+	run, err := localCall[Run](d.client, "startRun", desktopArgs{Request: in})
+	if d.useTrialV9(in, err) {
+		return d.startTrialV9(in)
+	}
+	return run, err
 }
 func (d *Desktop) RunDetail(id string) (Run, error) {
 	return localCall[Run](d.client, "run", desktopArgs{ID: id, Enabled: true})
@@ -228,6 +238,9 @@ func (d *Desktop) HistoryPage(q HistoryQuery) (HistoryPage, error) {
 }
 func (d *Desktop) RecentResults() (RecentResults, error) {
 	recent, err := localCall[RecentResults](d.client, "recentResults", desktopArgs{})
+	if err == nil && d.client.prePlanning.Load() && !d.client.preMatrix.Load() {
+		return d.filterTrialsV9(recent)
+	}
 	if errors.Is(err, errServiceUpgrade) && d.media != nil {
 		d.media.invalidateSummaries()
 		return d.media.recentResults()

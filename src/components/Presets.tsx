@@ -1,6 +1,7 @@
 import { dateText, deletePreset, desktop, errorText, previewMessage, previewRun, saveEnvironment, saveSuite } from '@/desktop'
 import { mixedMessage } from '@/lib/api'
 import { workerLimit } from '@/lib/concurrency'
+import { replanningLabel } from '@/lib/replanning'
 import { projectOptions, projectTree } from '@/lib/projects'
 import {
   Workbench,
@@ -602,6 +603,7 @@ export function LaunchPreview(props: PreviewProps) {
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
   const [result, setResult] = useState<{ plan?: RunPreview; error?: string }>()
+  const trial = request.trial
   const retry = !!request.retryID
   const plan = result?.plan
   const api = plan?.browser === 'api'
@@ -658,27 +660,41 @@ export function LaunchPreview(props: PreviewProps) {
       <DialogContent className="preset-dialog launch-dialog" showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>
-            {retry ? '重跑失败用例' : props.generating ? '运行来源用例并生成动线' : '运行前检查'}
+            {trial
+              ? trial.script
+                ? '确认复跑 Playwright 脚本'
+                : '确认提示词试跑'
+              : retry
+                ? '重跑失败用例'
+                : props.generating
+                  ? '运行来源用例并生成动线'
+                  : '运行前检查'}
             {plan?.suite ? ' · ' + plan.suite : ''}
           </DialogTitle>
           <DialogDescription>
-            {props.generating
-              ? '将按已保存的内容执行网页操作，可能修改业务数据。数据驱动用例会执行全部数据行。运行结束后自动更新动线。'
-              : api
-                ? retry
-                  ? flow
-                    ? '仅重跑失败的调用，沿用原批次实际站点。请核对写入操作能否重复执行。'
-                    : '沿用原批次实际站点，使用当前保存的接口配置。请确认操作可以重复执行。'
-                  : flow
-                    ? '同一动线按调用顺序执行，遇到失败会跳过后续调用。请核对实际站点、顺序和写入操作。'
-                    : '按实际目标站点匹配认证配置。请核对请求方法和完整地址。'
-                : retry
-                  ? '沿用原批次浏览器和已记录的实际站点，使用当前保存的用例与模型。请确认操作可重复执行。'
-                  : '仅替换工作台打开的入口网址。脚本内的固定跳转地址保持原样。'}
+            {trial
+              ? trial.script
+                ? '脚本会以本机权限再次操作网站，请确认代码可信且业务操作可以重复。'
+                : '将真实操作目标网站并验证结果。试跑会留下历史记录，不会写入用例库。'
+              : props.generating
+                ? '将按已保存的内容执行网页操作，可能修改业务数据。数据驱动用例会执行全部数据行。运行结束后自动更新动线。'
+                : api
+                  ? retry
+                    ? flow
+                      ? '仅重跑失败的调用，沿用原批次实际站点。请核对写入操作能否重复执行。'
+                      : '沿用原批次实际站点，使用当前保存的接口配置。请确认操作可以重复执行。'
+                    : flow
+                      ? '同一动线按调用顺序执行，遇到失败会跳过后续调用。请核对实际站点、顺序和写入操作。'
+                      : '按实际目标站点匹配认证配置。请核对请求方法和完整地址。'
+                  : retry
+                    ? '沿用原批次浏览器和已记录的实际站点，使用当前保存的用例与模型。请确认操作可重复执行。'
+                    : '仅替换工作台打开的入口网址。脚本内的固定跳转地址保持原样。'}
           </DialogDescription>
         </DialogHeader>
         <div className="console-actions">
-          {retry ? (
+          {trial ? (
+            <strong>按输入网址执行</strong>
+          ) : retry ? (
             <strong>
               原环境 · {plan?.environment || (plan?.cases.some((c) => c.unknownOrigin) ? '历史站点未知' : '用例原址')}
             </strong>
@@ -717,6 +733,20 @@ export function LaunchPreview(props: PreviewProps) {
             </span>
           )}
         </div>
+        {plan?.replanningLimit != null && (
+          <p className="console-hint">
+            Midscene 每步重新规划上限 · {replanningLabel(plan.replanningLimit)}。单条限时 180
+            秒，可随时停止。更多轮次可能增加费用。
+          </p>
+        )}
+        {trial && !trial.script && (
+          <div className="trial-summary" role="region" aria-label="核对步骤和通过条件" tabIndex={0}>
+            <strong>执行步骤</strong>
+            <p>{trial.steps}</p>
+            <strong>通过条件</strong>
+            <p>{trial.expected}</p>
+          </div>
+        )}
         {!result && <Spinner />}
         {plan && (
           <>
@@ -753,7 +783,7 @@ export function LaunchPreview(props: PreviewProps) {
                 部分来源用例未通过，动线只包含当时实际发起的调用。请检查执行顺序和完整性。
               </p>
             )}
-            {!api && plan.cases.some((c) => c.profile || c.baseID) && (
+            {!trial && !api && plan.cases.some((c) => c.profile || c.baseID) && (
               <p className="console-hint">
                 每组数据和配置独立执行，共 {plan.cases.length} 次页面操作，其中 {plan.cases.filter((c) => c.usesAI).length}{' '}
                 条使用模型。{lib.video !== 'off' ? '每条执行都会录屏，按运行设置保留。' : ''}请确认业务操作可以重复。

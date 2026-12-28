@@ -13,11 +13,13 @@ import {
   Network,
   PackageCheck,
   Settings2,
+  Sparkles,
 } from 'lucide-react'
 export const sections = [
   {
     name: '测试开发',
     items: [
+      { label: '提示词试跑', icon: Sparkles, id: 'trial' },
       { label: '端到端测试', icon: ClipboardList, id: 'cases' },
       { label: '接口测试', icon: Braces, id: 'api' },
       { label: '测试套件', icon: Layers, id: 'suites' },

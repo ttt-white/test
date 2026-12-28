@@ -217,7 +217,7 @@ func classify(c CaseResult, batchError string) (string, string) {
 	}
 	switch {
 	case matches("planning cycle limit", "规划上限", "replanningcyclelimit"):
-		return "规划上限", "把当前步骤拆成独立动作，检查页面是否反复回到同一状态。"
+		return "规划上限", "检查是否反复操作同一控件。可以拆分步骤，也可以在「运行设置」或「提示词试跑」调整每步重新规划上限。"
 	case matches("登录", "钥匙串", "凭据管理器", "login"):
 		return "登录", "检查登录页、账号配置和同源跳转，避免重复提交。"
 	case matches("页面加载", "页面返回 http", "net::err_", "page.goto", "navigation failed"):

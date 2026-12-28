@@ -109,13 +109,26 @@ function actionCode(task, events) {
 function assertion(expected, tasks) {
   // Prefer a verifiable assertion over an always-passing placeholder. A natural
   // language assertion cannot always be represented by a DOM matcher.
+  // A goal-only trial asks the model to judge the entire operation. Quoted
+  // controls in that operation are not evidence that the goal was reached.
+  if (expected.startsWith('根据页面上的可见结果，确认以下目标已达成'))
+    return "throw new Error('请把上面的中文预期补充为 expect 断言')"
+  const visible = expected.match(
+    /^(?:页面|列表|结果|弹窗)?(?:上)?(?:应当|应该|应)?(不再|没有|未|不)?(?:显示|出现|包含|看到|可见)\s*[:：]?\s*([\p{Script=Han}a-z\d.!_-]{1,64})。?$/iu,
+  )
+  if (visible && /\p{Script=Han}/u.test(visible[2]) && !/并且|同时|或者/.test(visible[2])) {
+    const target = `page.getByText(` + q(visible[2]) + `).filter({ visible: true }).first()`
+    return 'await expect(' + target + ').' + (visible[1] ? 'toBeHidden' : 'toBeVisible') + '()'
+  }
   const input = tasks.findLast((t) => t.subType === 'Input' && nonempty(t.param?.value) && expected.includes(t.param.value))
     ?.param.value
   const phrase = expected.match(/[“"「]([^”"」]+)[”"」]/)?.[1]
   const want = phrase || input
   if (want) {
     const target = `page.getByText(${q(want)}, { exact: true }).first()`
-    const lines = [`await expect(${target}).${/(不出现|不显示|不可见|已消失)/.test(expected) ? 'toBeHidden' : 'toBeVisible'}()`]
+    const lines = [
+      `await expect(${target}).${/(不出现|不显示|不再显示|不包含|不可见|已消失)/.test(expected) ? 'toBeHidden' : 'toBeVisible'}()`,
+    ]
     if (/待办/.test(expected) && /未完成|已完成|标记为完成/.test(expected)) {
       lines.push(
         `await expect(page.getByRole('listitem').filter({ hasText: ${q(want)} }).getByRole('checkbox')).${expected.includes('未完成') ? 'not.' : ''}toBeChecked()`,

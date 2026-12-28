@@ -12,7 +12,8 @@ export function planningLimit() {
   if (!process.env.MIDSCENE_MODEL_NAME) return undefined
   const value = settings().MIDSCENE_REPLANNING_CYCLE_LIMIT?.trim()
   if (!value) return undefined
+  if (value === 'unlimited') return Number.POSITIVE_INFINITY
   if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))
-    throw Error('MIDSCENE_REPLANNING_CYCLE_LIMIT 应为正整数，留空使用模型默认上限')
+    throw Error('MIDSCENE_REPLANNING_CYCLE_LIMIT 应为正整数或 unlimited，留空使用模型默认上限')
   return Number(value)
 }

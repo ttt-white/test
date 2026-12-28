@@ -64,11 +64,16 @@ await test('planning limits use the same override order as model configuration',
   assert.equal(planningLimit(), 25)
   process.env.MIDSCENE_REPLANNING_CYCLE_LIMIT = '3'
   assert.equal(planningLimit(), 3)
+  process.env.MIDSCENE_REPLANNING_CYCLE_LIMIT = 'unlimited'
+  assert.equal(planningLimit(), Number.POSITIVE_INFINITY)
   for (const value of ['0', '1.5', '-2', 'NaN', '9007199254740992']) {
     process.env.MIDSCENE_REPLANNING_CYCLE_LIMIT = value
     assert.throws(planningLimit, /正整数/)
   }
   process.env.MIDSCENE_REPLANNING_CYCLE_LIMIT = ''
+  assert.equal(planningLimit(), undefined)
+  process.env.MIDSCENE_REPLANNING_CYCLE_LIMIT = 'unlimited'
+  delete process.env.MIDSCENE_MODEL_NAME
   assert.equal(planningLimit(), undefined)
 })
 

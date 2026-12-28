@@ -30,6 +30,7 @@ const LaunchPreview = lazy(() => import('@/components/Presets').then((m) => ({ d
 const Settings = lazy(() => import('@/components/Settings'))
 const AgentAccess = lazy(() => import('@/components/AgentAccess'))
 const GlobalSearch = lazy(() => import('@/components/GlobalSearch'))
+const TrialPage = lazy(() => import('@/components/PromptTrial'))
 const Drafts = lazy(() => import('@/components/Drafts'))
 const TaskCenter = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TaskCenter })))
 const Quality = lazy(() => import('@/components/Quality'))
@@ -52,6 +53,7 @@ export default function App() {
   const [jump, setJump] = useState(0)
   const [pendingCase, setPendingCase] = useState<SearchHit>()
   const [editedDrafts, setEditedDrafts] = useState<Record<string, TestCase>>({})
+  const [trialOpened, setTrialOpened] = useState(false)
   const [modelsOpened, setModelsOpened] = useState(false)
   const [browser, setBrowser] = useState('headed')
   const ego = browser === 'ego'
@@ -96,7 +98,8 @@ export default function App() {
   const history = page.rows
   const fits = (r: Run) => (r.browser === 'api') === apiOnly && !!r.cases[0]?.flow === flowPage
   const sectionRuns = useMemo(
-    () => board.active.filter((r) => (r.browser === 'api') === apiOnly && !!r.cases[0]?.flow === flowPage),
+    () =>
+      board.active.filter((r) => r.source !== 'trial' && (r.browser === 'api') === apiOnly && !!r.cases[0]?.flow === flowPage),
     [board.active, apiOnly, flowPage],
   )
   const pinnedID = flowPage ? flowPinned : pinned
@@ -169,7 +172,7 @@ export default function App() {
         setLib(data)
         setBoard(initial)
         const runs = initial.active.filter((r) => running(r.status))
-        const webRun = runs.find((r) => r.browser !== 'api')
+        const webRun = runs.find((r) => r.browser !== 'api' && r.source !== 'trial')
         const apiRun = runs.find((r) => r.browser === 'api')
         restoreWeb(data, webRun)
         restoreAPI(
@@ -212,6 +215,7 @@ export default function App() {
       setSelectedRun(anchor)
     }
     if (next === 'runtime' && runtime.job?.status !== 'running') void runtime.refresh()
+    if (next === 'trial') setTrialOpened(true)
     if (next === 'models') setModelsOpened(true)
     if (['models', 'agent', 'settings', 'environments', 'suites'].includes(next)) void refresh().catch(showError)
   }
@@ -319,6 +323,25 @@ export default function App() {
     setLaunch(undefined)
     setSuiteEditor(undefined)
     changeTab('runtime')
+  })
+  const openTrialCase = useAction((row: TestCase, trialBrowser: string) => {
+    if (tab !== 'trial' || web.dirty) return
+
+    web.openDraft(row)
+    web.setChecked([])
+    web.setPinned(null)
+    setBrowser(trialBrowser)
+    toolbar.setWebEnvironment('original')
+    changeTab('cases')
+    setDestination({
+      kind: 'case',
+      caseId: row.id,
+      projectId: row.projectID || '',
+      title: row.name,
+      field: '名称',
+      snippet: '',
+    })
+    setJump((n) => n + 1)
   })
   const selectModel = useAction((ref: string) => void chooseModel(ref))
   const refreshHistory = useAction(
@@ -571,6 +594,22 @@ export default function App() {
                   />
                 )}
               </Suspense>
+              {trialOpened && (
+                <Suspense fallback={tab === 'trial' ? <Spinner /> : null}>
+                  <TrialPage
+                    {...presetProps}
+                    active={tab === 'trial'}
+                    board={board}
+                    dirty={web.dirty}
+                    onModels={() => changeTab('models')}
+                    onTrack={(run) =>
+                      setBoard((old) => ({ ...old, active: [run, ...old.active.filter((r) => r.id !== run.id)] }))
+                    }
+                    onHistory={(id) => changeTab('history', id)}
+                    onOpen={openTrialCase}
+                  />
+                </Suspense>
+              )}
               {modelsOpened && (
                 <div hidden={tab !== 'models'} className="models-host">
                   <Suspense fallback={<Spinner />}>

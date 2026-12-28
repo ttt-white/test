@@ -699,7 +699,7 @@
   }
   .app-shell .rail {
     grid-auto-flow: row;
-    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-columns: repeat(11, minmax(0, 1fr));
     grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   .test-toolbar {

@@ -1,5 +1,6 @@
 import { desktop, errorText } from '@/desktop'
 import { credentialStore } from '@/lib/platform'
+import { replanningLabel } from '@/lib/replanning'
 import { Workbench, type BackupPreview, type RunSettings } from '@/mygo'
 import { Archive, Download, FileInput } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -122,9 +123,9 @@ export function AssetBackup({ onRestored, onNotice }: Props) {
             {p.missing > 0 && <Message>套件中有 {p.missing} 条失效引用，恢复后需要手动处理。</Message>}
             <label className="console-actions">
               <Checkbox disabled={pending} checked={settings} onCheckedChange={setSettings} />
-              同时替换全局并行数、录屏和 Token 提醒设置（并行 {p.settings.workers} 条 ·{' '}
+              同时替换运行设置（并行 {p.settings.workers} 条 ·{' '}
               {p.settings.video === 'off' ? '关闭录屏' : p.settings.video === 'failed' ? '仅保留失败录屏' : '保留全部录屏'} · 每月
-              Token 提醒 {p.settings.monthlyTokens || '关闭'}）
+              Token 提醒 {p.settings.monthlyTokens || '关闭'} · 重新规划上限 {replanningLabel(p.settings.replanningLimit)}）
             </label>
             <label className="console-actions">
               <Checkbox disabled={pending} checked={trusted} onCheckedChange={setTrusted} />

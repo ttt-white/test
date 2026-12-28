@@ -1,5 +1,6 @@
 import { desktop, previewMessage } from '@/desktop'
 import { workerLimit } from '@/lib/concurrency'
+import { legacyTrialLimit, readReplanning, replanningInput, saveLegacyTrialLimit } from '@/lib/replanning'
 import { ManageRuntime } from '@/lib/runtime'
 import { Workbench, type TaskBoard, type VideoUsage, type Workspace } from '@/mygo'
 import '@/styles/agent.css'
@@ -8,6 +9,7 @@ import { HardDrive, Save, Settings2, Trash2 } from 'lucide-react'
 import { useContext, useEffect, useState } from 'react'
 import { Appearance } from './Appearance'
 import { AssetBackup } from './AssetBackup'
+import { ReplanningField } from './ReplanningField'
 import { Confirm, Picker } from './shared'
 import { Button } from './ui/button'
 import { Checkbox } from './ui/checkbox'
@@ -47,6 +49,10 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
   const [workers, setWorkers] = useState(String(library.agent?.workers || board.limit))
   const [video, setVideo] = useState(library.video || 'all')
   const [tokens, setTokens] = useState(String(library.monthlyTokens ?? 0))
+  const [planning, setPlanning] = useState(() =>
+    replanningInput(library.legacyPlanning ? legacyTrialLimit(localStorage) : library.replanningLimit),
+  )
+  const limit = readReplanning(planning)
   const validTokens = /^\d+$/.test(tokens) && Number.isSafeInteger(Number(tokens))
   const [days, setDays] = useState('30')
   const [passedOnly, setPassedOnly] = useState(true)
@@ -79,10 +85,16 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
     }
   }, [board.revision, days, passedOnly, onError, scan])
   async function save() {
-    if (!n || !desktop || !validTokens) return
+    if (!n || !desktop || !validTokens || limit === null) return
     setPending(true)
     try {
-      await Workbench.saveRunSettings({ workers: n, video, monthlyTokens: Number(tokens) })
+      await Workbench.saveRunSettings({
+        workers: n,
+        video,
+        monthlyTokens: Number(tokens),
+        ...(library.legacyPlanning || limit == null ? {} : { replanningLimit: limit }),
+      })
+      if (library.legacyPlanning) saveLegacyTrialLimit(localStorage, limit)
       await refresh()
       onNotice('已保存运行设置')
     } catch (e) {
@@ -121,7 +133,7 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
             <Settings2 />
             执行与录屏
           </h2>
-          <Button size="sm" disabled={!desktop || !n || !validTokens || pending} onClick={() => void save()}>
+          <Button size="sm" disabled={!desktop || !n || !validTokens || limit === null || pending} onClick={() => void save()}>
             <Save />
             保存设置
           </Button>
@@ -143,6 +155,13 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
         </div>
         <p className="console-hint">
           桌面端、CLI 和 MCP 共享并行上限。调低上限后，正在执行的用例会继续完成。录屏策略仅对新批次生效。
+        </p>
+        <ReplanningField value={planning} onChange={setPlanning} disabled={!desktop || pending} />
+        <p className="console-hint">
+          {library.legacyPlanning
+            ? '当前连接的是旧版后台，此设置仅保存在本机并用于提示词试跑。切换到新版后台后可设置所有 AI 用例的默认上限。'
+            : '自动模式下，提示词试跑不限轮次，常规用例沿用环境配置或模型默认值。修改后对新批次生效，试跑时可单独调整。受影响的定时套件需重新确认。'}
+          每个 AI 操作独立计数，首次规划不计入。轮次越多，耗时和费用可能越高。单条用例仍限时 180 秒。
         </p>
         <label className="preset-field">
           每月 Token 提醒额度
@@ -215,6 +234,7 @@ export default function Settings({ library, board, refresh, onError, onNotice }:
             setWorkers(String(settings.workers))
             setVideo(settings.video)
             setTokens(String(settings.monthlyTokens ?? 0))
+            if (!library.legacyPlanning) setPlanning(replanningInput(settings.replanningLimit))
           }
           await refresh()
           onNotice('已恢复到「' + group + '」')

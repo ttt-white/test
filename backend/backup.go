@@ -51,7 +51,8 @@ func (s Workspace) assetBackup() assetBackup {
 	if video == "" {
 		video = "all"
 	}
-	return assetBackup{Format: backupFormat, Catalogs: s.Catalogs, Projects: s.Projects, Cases: rows, Steps: s.SharedSteps, Datasets: s.Datasets, Suites: s.Suites, Environments: s.Environments, Settings: RunSettings{Workers: s.Agent.limit(), Video: video, MonthlyTokens: s.MonthlyTokens}}
+	settings := RunSettings{Workers: s.Agent.limit(), Video: video, MonthlyTokens: s.MonthlyTokens, ReplanningLimit: s.ReplanningLimit}
+	return assetBackup{Format: backupFormat, Catalogs: s.Catalogs, Projects: s.Projects, Cases: rows, Steps: s.SharedSteps, Datasets: s.Datasets, Suites: s.Suites, Environments: s.Environments, Settings: settings}
 }
 func (d *Desktop) BackupAssets() (bool, error) {
 	s, err := d.Library()
@@ -80,7 +81,7 @@ func readBackup(source string) (assetBackup, error) {
 	if decoder.Decode(&b) != nil || decoder.Decode(new(any)) != io.EOF || b.Format != backupFormat {
 		return b, errors.New("请使用工作台导出的测试资产 JSON 备份")
 	}
-	if b.Settings.MonthlyTokens < 0 || b.Settings.MonthlyTokens > 9007199254740991 || b.Settings.Workers < 1 || !slices.Contains([]string{"all", "failed", "off"}, b.Settings.Video) {
+	if validateReplanning(b.Settings.ReplanningLimit) != nil || b.Settings.MonthlyTokens < 0 || b.Settings.MonthlyTokens > 9007199254740991 || b.Settings.Workers < 1 || !slices.Contains([]string{"all", "failed", "off"}, b.Settings.Video) {
 		return b, errors.New("备份的运行设置无效")
 	}
 	return b, nil
@@ -355,6 +356,7 @@ func (w *Workbench) restoreAssets(source, key string, apply, settings bool) (Bac
 		next.Agent.Workers = b.Settings.Workers
 		next.Video = b.Settings.Video
 		next.MonthlyTokens = b.Settings.MonthlyTokens
+		next.ReplanningLimit = b.Settings.ReplanningLimit
 	}
 	if err = w.save(next); err != nil {
 		return p, err

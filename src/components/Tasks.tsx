@@ -3,6 +3,7 @@ import '@/styles/agent.css'
 import { APIResult } from './APIResult'
 import { browserLabel, dateText, desktop, duration, previewMessage, running } from '@/desktop'
 import { failedStep } from '@/lib/evidence'
+import { replanningLabel } from '@/lib/replanning'
 import { useHistoryPage, useRunDetail, type Paging } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import { Workbench, type Finding, type Run, type SearchHit, type TaskBoard } from '@/mygo'
@@ -32,7 +33,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './ui/empty'
 import { Spinner } from './ui/spinner'
 
-const sources: Record<string, string> = { timed: '定时执行', desktop: '桌面端', e2e: 'E2E', cli: 'CLI', mcp: 'MCP' }
+const sources: Record<string, string> = {
+  trial: '提示词试跑',
+  timed: '定时执行',
+  desktop: '桌面端',
+  e2e: 'E2E',
+  cli: 'CLI',
+  mcp: 'MCP',
+}
 function title(r: Run) {
   if (r.suiteName) return r.suiteName + (r.parentID ? ' · 重跑' : '')
   return r.smoke
@@ -56,7 +64,7 @@ interface Props extends Paging {
 }
 function Retry({ run, onRetry }: Pick<Props, 'onRetry'> & { run: Run }) {
   const count = run.cases.filter((c) => c.status === 'failed').length
-  if (!count || running(run.status) || run.smoke) return null
+  if (!count || running(run.status) || run.smoke || run.source === 'trial') return null
   return (
     <Button size="sm" onClick={() => onRetry(run)}>
       <RotateCcw />
@@ -205,6 +213,7 @@ export function TaskCenter({
               </div>
               <div className="batch-meta">
                 <span>{sources[run.source ?? 'desktop']}</span>
+                {run.replanningLimit != null && <span>每步重新规划上限 · {replanningLabel(run.replanningLimit)}</span>}
                 <span>{dateText(run.started)}</span>
                 {run.environmentName && <span>{run.environmentName}</span>}
                 <code>{run.id}</code>
@@ -375,6 +384,7 @@ function Findings({ run, base, onError, onTasks, onRetry, onDraft }: { run: Run;
         </span>
         <span>{duration(run.duration)}</span>
         <span>{run.model || '免模型'}</span>
+        {run.replanningLimit != null && <span>每步重新规划上限 · {replanningLabel(run.replanningLimit)}</span>}
       </div>
       <div className="console-actions" role="group" aria-label="按变化筛选">
         {filters.map((change) => (
@@ -480,12 +490,16 @@ function Findings({ run, base, onError, onTasks, onRetry, onDraft }: { run: Run;
                   {base ? '基准截图对照' : '截图对照'}
                 </Button>
               )}
-              {c.status === 'failed' && c.mode !== 'api' && !c.id.startsWith('yaml-path-') && !c.id.startsWith('yaml-file-') && (
-                <Button size="sm" variant="ghost" onClick={() => setRepair(index)}>
-                  修复建议
-                </Button>
-              )}
-              {c.status === 'failed' && (
+              {run.source !== 'trial' &&
+                c.status === 'failed' &&
+                c.mode !== 'api' &&
+                !c.id.startsWith('yaml-path-') &&
+                !c.id.startsWith('yaml-file-') && (
+                  <Button size="sm" variant="ghost" onClick={() => setRepair(index)}>
+                    修复建议
+                  </Button>
+                )}
+              {run.source !== 'trial' && c.status === 'failed' && (
                 <Button size="sm" variant="ghost" onClick={() => onRetry(run, c.id)}>
                   <RotateCcw />
                   重跑

@@ -17,6 +17,10 @@ import (
 
 // A local page and model only. Shared with the packaged Windows check.
 func localModelFixture(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.Int32) {
+	return planningModelFixture(t, 1)
+}
+
+func planningModelFixture(t *testing.T, taps int32) (*httptest.Server, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
 	clicks, plans := new(atomic.Int32), new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
@@ -73,7 +77,7 @@ func localModelFixture(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.I
 		case strings.Contains(body, "GUI click grounding"):
 			content = "<|point|>[500,500]<|/point|>"
 		case strings.Contains(body, "<action-type>"):
-			if plans.Add(1) == 1 {
+			if plans.Add(1) <= taps {
 				content = `<planning>Click</planning><log>Tap</log><action-type>Tap</action-type><action-param-json>{"locate":{"prompt":"Click me","point":[500,500]}}</action-param-json>`
 			} else {
 				content = `<planning>Done</planning><complete success="true">Done</complete>`
