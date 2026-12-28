@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { macIdentity, matchesMacIdentity } from './macos-signing.ts'
 import { releaseNotes } from './release-notes.mjs'
+
+test('自签名证书按指纹匹配，忽略同名证书和有效身份统计', () => {
+  const label = '"Test Local Code Signing (com.example.apptest)"'
+  const other = '  1) ' + 'A'.repeat(40) + ' ' + label
+  const match = '  2) ' + macIdentity.toLowerCase() + ' ' + label + ' (CSSMERR_TP_NOT_TRUSTED)'
+  assert(matchesMacIdentity([other, match, '  0 valid identities found'].join('\n')))
+  assert(!matchesMacIdentity(other))
+  assert(!matchesMacIdentity('  1) ' + macIdentity + '1 ' + label))
+  assert(!matchesMacIdentity('  0 valid identities found'))
+})
 
 const title = '## [1.2.0] - 2026-12-27'
 const notes = '### 新增\n\n- 可在客户端检查更新。'

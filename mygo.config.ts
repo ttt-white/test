@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import project from './package.json' with { type: 'json' }
 import { devPort } from './scripts/dev-server.ts'
 import { identifier, updates } from './scripts/distribution.ts'
+import { hasMacIdentity, macIdentity } from './scripts/macos-signing.ts'
 import { appName, guideTitle } from './src/brand.ts'
 
 const stage = process.env.MYGO_DESKTOP_STAGE
@@ -22,6 +23,7 @@ export default defineConfig({
   identifier,
   // AppKit and WebKit read the bundle language before the Go window opens.
   macos: {
+    signingIdentity: hasMacIdentity() ? macIdentity : '-',
     dmgTitle: appName,
     infoPlist: {
       CFBundleName: appName,

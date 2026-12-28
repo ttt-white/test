@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { appName, guideTitle } from '../src/brand.ts'
+import { hasMacIdentity, macIdentity, verifyMacApp, verifyMacImage } from './macos-signing.ts'
 
 if (process.platform !== 'darwin') throw Error('独立应用打包需要 macOS')
 const repo = resolve(import.meta.dirname, '..')
@@ -41,12 +42,18 @@ function copy(src, dest) {
 try {
   copy(source, app)
   if (!existsSync(join(resources, 'runner', 'runtime', 'manifest.json'))) throw Error('缺少独立版执行资源')
-  run('/usr/bin/codesign', ['--verify', '--strict', app])
+  const signed = hasMacIdentity()
+  if (signed) verifyMacApp(app)
+  else run('/usr/bin/codesign', ['--verify', '--strict', app])
   copy(join(resources, guideTitle + '.html'), join(contents, guideTitle + '.html'))
   symlinkSync('/Applications', join(contents, 'Applications'))
   const filename = appName + '-' + arch + '.dmg'
   const image = join(stage, filename)
   run('/usr/bin/hdiutil', ['create', '-volname', appName, '-srcfolder', contents, '-format', 'ULMO', '-fs', 'HFS+', image])
+  if (signed) {
+    run('/usr/bin/codesign', ['--sign', macIdentity, '--timestamp=none', image])
+    verifyMacImage(image)
+  }
   run('/usr/bin/hdiutil', ['verify', image])
   const appKiB = Number(execFileSync('/usr/bin/du', ['-sk', app], { encoding: 'utf8' }).split('\t')[0])
   const imageMiB = statSync(image).size / 1048576

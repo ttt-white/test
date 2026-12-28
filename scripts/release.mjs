@@ -15,6 +15,7 @@ import {
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { updates } from './distribution.ts'
+import { hasMacIdentity, verifyMacArchive, verifyMacImage } from './macos-signing.ts'
 import { readRelease } from './release-notes.mjs'
 import { hash, verifyUpdateFile } from './release-signature.mjs'
 
@@ -41,7 +42,7 @@ const body = [
   '首次安装请选择上面的安装包。客户端会自动选择对应平台的更新文件。可用 [SHA-256 校验清单](' +
     root +
     'SHA256SUMS.txt) 核对下载内容。',
-  'macOS 版使用临时签名，尚未通过 Apple 公证。Windows 安装程序没有发布者代码签名。',
+  'macOS 版使用项目自签名证书，尚未通过 Apple 公证。Windows 安装程序没有发布者代码签名。',
 ].join('\n\n')
 
 // Recheck MyGo's signed file statement before publishing. Never upload a directory glob.
@@ -55,7 +56,10 @@ function collect(dir, copy = false) {
     files.push(name)
     return output
   }
-  for (const [, name, source] of installers) add(name, source)
+  for (const [, name, source] of installers) {
+    const output = add(name, source)
+    if (name.endsWith('.dmg')) verifyMacImage(output)
+  }
   for (const target of targets) {
     const name = 'update-' + target + '.json'
     const manifest = json(add(name, join(target, name)))
@@ -68,6 +72,7 @@ function collect(dir, copy = false) {
       assert.equal(file.url, root + name)
       const output = add(name, join(target, name))
       verifyUpdateFile(output, file, { target, version, kind, from })
+      if (kind === 'archive' && target.startsWith('darwin-')) verifyMacArchive(output)
     }
     checkFile(manifest, 'archive')
     for (const delta of manifest.deltas ?? []) {
@@ -84,6 +89,7 @@ function collect(dir, copy = false) {
 
 function build() {
   assert.equal(process.platform, 'darwin', '整套发布包需要在 macOS 构建')
+  assert(hasMacIdentity(), '钥匙串中缺少 Test 的固定代码签名证书或私钥，不能使用临时签名发布')
   clean()
   const commit = sha()
   const env = { ...process.env }

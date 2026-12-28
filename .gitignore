@@ -45,6 +45,8 @@ coverage
 /.mygo/
 mygo_windows_*.syso
 mygo-update*.key
+*.p12
+*.pfx
 
 # Browser tests
 /midscene_run/

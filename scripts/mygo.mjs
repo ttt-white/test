@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { guideTitle } from '../src/brand.ts'
+import { hasMacIdentity, macIdentity } from './macos-signing.ts'
 import { prepareRunner } from './package-runner.mjs'
 import { readRelease } from './release-notes.mjs'
 
@@ -22,6 +23,10 @@ if (existsSync('.git') && spawnSync('git', ['rev-parse', '--verify', '--quiet', 
 // MyGo must sign exactly what we distribute, including the portable runner.
 const platform = args.join(' ').match(/(?:^| )--?platform[= ]([^ ]+)/)?.[1] ?? process.platform
 const windows = args[0] === 'build' && /^(?:windows|win32)(?:\/|$)/.test(platform)
+// MyGo dev chooses its own identity unless explicitly given -sign.
+if (args[0] === 'dev' && platform === 'darwin' && !args.some((arg) => /^--?(sign|web)(=|$)/.test(arg)) && hasMacIdentity()) {
+  args.splice(1, 0, '-sign', macIdentity)
+}
 if (portable) {
   if (process.platform !== 'darwin' || !/^darwin(?:\/(?:amd64|arm64))?$/.test(platform)) throw Error('请在 macOS 上打包独立版')
   args.push('-skip-dmg')
