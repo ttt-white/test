@@ -1,4 +1,13 @@
-import type { CaseResult } from '../mygo'
+import type { CaseResult, Run } from '../mygo'
+
+// Older services can have a usable replay without a generated flag.
+export function canReadDraft(run: Run, item: CaseResult) {
+  if (run.smoke || run.browser === 'api' || item.mode === 'script') return false
+  if (run.source === 'trial' && (run.status !== 'passed' || item.status !== 'passed' || item.mode !== 'ai')) return false
+  return (
+    !!item.generated || (run.replay && item.status === 'passed' && (!item.mode || item.mode === 'ai' || item.mode === 'yaml'))
+  )
+}
 
 export function failedStep(item: CaseResult) {
   if (item.status !== 'failed' || !item.failedStep) return undefined

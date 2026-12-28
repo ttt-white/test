@@ -28,6 +28,10 @@ func planningModelFixture(t *testing.T, taps int32) (*httptest.Server, *atomic.I
 		case "/broken":
 			rw.WriteHeader(404)
 			return
+		case "/below-fold":
+			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprint(rw, `<!doctype html><style>body{margin:0;height:4000px}button{position:absolute;top:2000px;width:100%;height:140px}</style><button id="submit" onclick="this.innerText='Done';fetch('/clicked')">Submit</button>`)
+			return
 		case "/test":
 			rw.Header().Set("Content-Type", "text/html")
 			fmt.Fprint(rw, `<button style="position:absolute;inset:0;width:100%;height:100%" onclick="this.innerText='Done';fetch('/clicked')">Click me</button>`)

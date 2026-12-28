@@ -385,7 +385,7 @@ function TrialScripts({
 }) {
   const [script, setScript] = useState('')
   const [text, setText] = useState('')
-  const [format, setFormat] = useState(run.cases[0]?.generated ? 'script' : 'yaml')
+  const [format, setFormat] = useState('script')
   const [name, setName] = useState(trialName(trial.steps))
   const [project, setProject] = useState('root')
   const [error, setError] = useState('')
@@ -393,12 +393,11 @@ function TrialScripts({
   const [loaded, setLoaded] = useState(false)
   const [generationError, setGenerationError] = useState('')
   const fail = (e: unknown) => setError(errorText(e))
-  const generated = run.cases[0]?.generated
   useEffect(() => {
-    if (!generated) return
     let stale = false
     void Workbench.generatedScript(run.id, 0)
       .then((code) => {
+        if (!code.trim()) throw Error('未找到可转换的操作记录')
         if (!stale) {
           setScript(code)
           setLoaded(true)
@@ -410,7 +409,7 @@ function TrialScripts({
     return () => {
       stale = true
     }
-  }, [run.id, generated, attempt])
+  }, [run.id, attempt])
   const yaml = 'web:\n  url: ' + JSON.stringify(trial.url) + '\n' + fromSteps({ ...trial, name })
   const isYaml = format === 'yaml'
   const body = isYaml ? yaml : script
@@ -470,9 +469,8 @@ function TrialScripts({
           <FileCode />
           生成脚本
         </h2>
-        {generated && <Segment label="脚本格式" value={format} options={formats} onChange={setFormat} />}
+        <Segment label="脚本格式" value={format} options={formats} onChange={setFormat} />
       </div>
-      {!generated && <p className="trial-warning">没有可转换的浏览器操作，已根据通过的步骤生成 Midscene YAML。</p>}
       {isYaml ? (
         <p>YAML 保留原操作和断言，运行时仍会使用模型。</p>
       ) : (
@@ -480,7 +478,7 @@ function TrialScripts({
           <p>{verified ? '当前脚本复跑通过。' : '工作台会自动打开网址。请检查定位和断言，复跑无需模型。'}</p>
           {generationError && (
             <Message>
-              {generationError}
+              未能读取 Playwright 草稿。{generationError}。可重新读取、手动补写，或切换到 Midscene YAML 保留原步骤。
               <Button
                 variant="outline"
                 size="xs"
@@ -490,6 +488,20 @@ function TrialScripts({
                 }}
               >
                 重新读取
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  setGenerationError('')
+                  setScript(
+                    "// 原操作记录不可用，请按提示词补写实际步骤。\nthrow new Error('请补充操作步骤')\n\n// 预期 · 请核对本次试跑的通过条件。\n" +
+                      missingAssertion,
+                  )
+                  setLoaded(true)
+                }}
+              >
+                手动补写
               </Button>
             </Message>
           )}

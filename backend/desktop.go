@@ -16,6 +16,7 @@ import (
 // Only this explicitly typed facade is bound to the desktop. Dialogs and
 // media stay in the UI process. All mutable workspace state lives in service.
 type Desktop struct {
+	computer computerSession
 	captures sync.Map
 	client   *localClient
 	media    *Workbench

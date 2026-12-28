@@ -1,7 +1,10 @@
+import { installScrollRecorder, sameGesture, scrollCode, scrollPosition } from './scroll.ts'
+
 // A disposable Chromium context records user-initiated actions on the entry
 // origin only. Input values, text content and credentials never cross the bridge.
 export async function recordActions(page, origin) {
   const rows = []
+  let truncated = false
   const install = (origin) => {
     if (location.origin !== origin) return
     // A child must share the entry origin and have a stable frame selector.
@@ -43,6 +46,7 @@ export async function recordActions(page, origin) {
     }
     function capture(event) {
       if (!event.isTrusted || !(event.target instanceof Element)) return
+      if (event.type === 'click') window.__workbenchFlushScroll?.(event.target)
       const node = event.target.closest('input,button,select,textarea,a,[role="button"],[contenteditable="true"]') ?? event.target
       if (
         node.closest(
@@ -83,8 +87,24 @@ export async function recordActions(page, origin) {
     }
     for (const name of ['click', 'input', 'change', 'keydown']) window.addEventListener(name, capture, true)
   }
+  let previousScroll
+  await page.exposeBinding('__workbenchScroll', ({ frame }, event) => {
+    if (!URL.canParse(frame.url()) || new URL(frame.url()).origin !== origin) return
+    const child = frame !== page.mainFrame()
+    if (child && (frame.parentFrame() !== page.mainFrame() || !URL.canParse(page.url()) || new URL(page.url()).origin !== origin))
+      return
+    const pos = scrollPosition(event, child)
+    if (!pos) return
+    if (sameGesture(previousScroll, pos)) rows[rows.length - 1] = scrollCode(pos)
+    else if (rows.length < 1000) rows.push(scrollCode(pos))
+    else {
+      truncated = true
+      return
+    }
+    previousScroll = pos
+  })
   await page.exposeBinding('__workbenchManual', ({ frame }, event) => {
-    if (rows.length >= 1000 || !event || typeof event !== 'object') return
+    if (!event || typeof event !== 'object') return
     if (!URL.canParse(frame.url()) || new URL(frame.url()).origin !== origin) return
     const { kind, target, action, frameTarget } = event
     let root = 'page'
@@ -101,6 +121,11 @@ export async function recordActions(page, origin) {
       root += '.frameLocator(' + JSON.stringify(frameTarget) + ')'
     }
     if (typeof target !== 'string' || !target || target.length > 512 || !['test', 'css', 'role'].includes(kind)) return
+    if (rows.length >= 1000) {
+      truncated = true
+      return
+    }
+    previousScroll = undefined
     const locator =
       root +
       '.' +
@@ -149,5 +174,6 @@ export async function recordActions(page, origin) {
     rows.push(line)
   })
   await page.addInitScript(install, origin)
-  return () => rows.join('\n')
+  await page.addInitScript(installScrollRecorder, origin)
+  return () => (truncated ? "throw new Error('请补齐后续操作。手动录制已达到 1000 条上限')\n" : '') + rows.join('\n')
 }

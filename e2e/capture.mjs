@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline'
 import { chromium } from 'playwright'
 import { recordActions } from './manual-recorder.mjs'
+import { flushScrollEvents } from './scroll.ts'
 
 const input = createInterface({ input: process.stdin })
 const read = input[Symbol.asyncIterator]()
@@ -19,6 +20,7 @@ try {
   ])
   await Promise.race([page.goto(url, { waitUntil: 'domcontentloaded', timeout: 35000 }), done])
   await done
+  if (!page.isClosed()) await flushScrollEvents(page)
   process.stdout.write(JSON.stringify({ script: script() }))
 } finally {
   input.close()

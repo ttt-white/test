@@ -72,7 +72,7 @@ func (w *Workbench) walkHistory(summary bool, visit func(Run)) error {
 	}
 	return nil
 }
-func (w *Workbench) artifact(id, kind string, index int) (string, error) {
+func (w *Workbench) runDirectory(id string) (string, error) {
 	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
 		return "", errors.New("无效的运行记录")
 	}
@@ -81,12 +81,21 @@ func (w *Workbench) artifact(id, kind string, index int) (string, error) {
 	if err != nil || !f.IsDir() {
 		return "", errors.New("运行目录不存在")
 	}
+	return dir, nil
+}
+func (w *Workbench) artifact(id, kind string, index int) (string, error) {
+	dir, err := w.runDirectory(id)
+	if err != nil {
+		return "", err
+	}
 	var name string
 	switch kind {
 	case "report":
 		name = "index.html"
 	case "replay":
 		name = "midscene.html"
+	case "draft":
+		name = fmt.Sprintf("playwright-%d.json", index)
 	case "video":
 		name = videoName(index, "mp4")
 		if !fileExists(filepath.Join(dir, name)) {

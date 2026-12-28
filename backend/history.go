@@ -286,7 +286,7 @@ func (w *Workbench) recentResults() (RecentResults, error) {
 				}
 			}
 			row := &recent.Cases[pos]
-			if row.ScriptRun == "" && r.Replay && c.Status == "passed" && (c.Generated || c.Mode == "") {
+			if row.ScriptRun == "" && c.Status == "passed" && (c.Generated || r.Replay && c.Mode == "") {
 				row.ScriptRun = r.ID
 				row.ScriptIndex = i
 			}

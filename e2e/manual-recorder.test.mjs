@@ -80,3 +80,82 @@ test('same origin frame, assertions and cross origin exclusion', async () => {
     await browser.close()
   }
 })
+
+test('manual page, nested horizontal and iframe scrolls replay in order, without recording other origins', async (t) => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 800, height: 480 } })
+  await page.route('**/*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body:
+        new URL(route.request().url()).pathname === '/'
+          ? '<body style="height:2100px;margin:0"><div style="height:1000px"></div><div id="grid" style="overflow:auto;width:300px;height:130px"><div style="width:1500px;height:650px"><button id="go" style="margin:320px 0 0 520px" onclick="this.dataset.done=1">Go</button></div></div><iframe id="inner" src="/frame"></iframe><iframe id="outside" src="https://other.invalid/frame"></iframe></body>'
+          : '<body style="height:3200px"></body>',
+    }),
+  )
+  const read = await recordActions(page, 'https://fixture.invalid')
+  await page.goto('https://fixture.invalid/')
+  await page.evaluate(() => window.scrollTo(0, 955))
+  await expect.poll(read).toContain('top: 955')
+  await page.locator('#grid').evaluate(async (grid) => {
+    for (const pos of [150, 225, 278]) {
+      grid.scrollTo(405, pos)
+      await new Promise(requestAnimationFrame)
+    }
+  })
+  await expect.poll(read).toContain('top: 278')
+  await page.locator('#go').click()
+  await page
+    .frameLocator('#outside')
+    .locator('body')
+    .evaluate(() => window.scrollTo(0, 2026))
+  await page
+    .frameLocator('#inner')
+    .locator('body')
+    .evaluate(() => window.scrollTo(0, 684))
+  await expect.poll(read).toContain('top: 684')
+  const body = read()
+  assert.match(body, /window.scrollTo[\s\S]+#grid.*left: 405, top: 278[\s\S]+#go.*click\(\)[\s\S]+iframe#inner.*top: 684/)
+  assert.doesNotMatch(body, /2026|outside|top: (150|225)/)
+  await page.goto('https://fixture.invalid/?rerun')
+  await Function('page', 'return (async()=>{' + body + '})()')(page)
+  assert.equal(await page.locator('#go').getAttribute('data-done'), '1')
+  assert.equal(await page.evaluate(() => window.scrollY), 955)
+  assert.deepEqual(await page.locator('#grid').evaluate((el) => [el.scrollLeft, el.scrollTop]), [405, 278])
+  assert.equal(
+    await page
+      .frameLocator('#inner')
+      .locator('body')
+      .evaluate(() => window.scrollY),
+    684,
+  )
+})
+
+test('real wheel and keyboard scrolls retain both axes, reversals and a final position without clicks', async (t) => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 640, height: 400 } })
+  await page.route('**/*', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><style>body{margin:0; height:4000px}section{width:400px;height:180px;overflow:auto}</style><section id="grid"><div style="height:1600px;width:1200px"></div></section>',
+    }),
+  )
+  const read = await recordActions(page, 'https://local.invalid')
+  await page.goto('https://local.invalid/')
+  await page.mouse.move(120, 60)
+  await page.mouse.wheel(200, 350)
+  await expect.poll(read).toContain('left: 200, top: 350')
+  await page.mouse.wheel(-110, -100)
+  await expect.poll(read).toContain('left: 90, top: 250')
+  await page.mouse.move(520, 280)
+  await page.keyboard.press('End')
+  await expect.poll(read).toContain('top: 3600')
+  const script = read()
+  assert.match(script, /#grid.*left: 200, top: 350[\s\S]+#grid.*left: 90, top: 250[\s\S]+window.scrollTo.*top: 3600/)
+  assert.doesNotMatch(script, /click|fill/)
+  await page.goto('https://local.invalid/replay')
+  await Function('page', 'return (async()=>{' + script + '})()')(page)
+  assert.deepEqual(await page.locator('#grid').evaluate((el) => [el.scrollLeft, el.scrollTop, window.scrollY]), [90, 250, 3600])
+})

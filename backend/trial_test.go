@@ -283,6 +283,24 @@ func TestPromptTrialPastTwenty(t *testing.T) {
 	if !progress {
 		t.Fatal("missing progress", r.Cases[0].Steps)
 	}
+	script, err := d.GeneratedScript(t.Context(), r.ID, 0)
+	if err != nil || strings.Count(script, ".click(") != taps || strings.Contains(script, "throw new Error") {
+		t.Fatalf("expected exactly %d clicks in draft, got %d: %v", taps, strings.Count(script, ".click("), err)
+	}
+	in.Trial.Script, in.Trial.TrialRunID = script, r.ID
+	preview, err = d.PreviewRun(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.PreviewKey = preview.PreviewKey
+	verified, err := d.StartRun(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified = waitForTrial(t, d, verified)
+	if verified.Status != "passed" || clicks.Load() != 2*taps || plans.Load() != taps+1 {
+		t.Fatalf("long draft replay failed, clicks %d plans %d: %+v", clicks.Load(), plans.Load(), verified)
+	}
 	t.Logf("%d actions, %d planning calls, %d re-plans, status=%s", clicks.Load(), plans.Load(), r.Cases[0].Replans, r.Status)
 }
 

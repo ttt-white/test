@@ -1,0 +1,48 @@
+.computer-target .picker {
+  flex: 1;
+  min-width: 128px;
+  max-width: 100%;
+}
+.computer-page h2 {
+  overflow-wrap: anywhere;
+}
+.computer-page h2 svg {
+  flex: none;
+}
+#computer-steps {
+  min-height: 160px;
+}
+.computer-controls {
+  overflow: auto;
+  max-height: 64dvh;
+}
+.computer-controls li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 4px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.computer-controls li > div {
+  flex: 1 1 110px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.computer-preview {
+  overflow: auto;
+  max-height: min(30dvh, 220px);
+  padding: 8px 12px 8px 32px;
+  list-style: decimal;
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+[data-slot='alert-dialog-content']:has(.computer-preview) {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

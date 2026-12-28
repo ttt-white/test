@@ -113,6 +113,9 @@
         h3 { margin-top: 1.1em }
         :is(#data, #flow, #suite, #runs, #api) { line-height: 1.55 }
         :is(#data, #flow, #suite, #runs, #api) :is(p, ul, ol, table, aside, pre) { margin-block: .5em }
+        :is(#models, #scripts) { line-height: 1.48; font-size: 10.6pt }
+        :is(#models, #scripts) :is(p, ul, ol, aside, pre) { margin-block: .45em }
+        :is(#models, #scripts) h3 { margin: .75em 0 .35em }
         #api :is(th, td) { padding-block: .3em }
         #setup, #workspace, #diagnose { line-height: 1.58 }
         :is(#setup, #workspace, #diagnose, #data, #flow, #suite, #runs, #api) h3 { margin: .75em 0 .35em }
@@ -264,16 +267,17 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         <li>点「保存供应商」。回到「端到端测试」，选「AI 操作」，在顶部「运行模型」中选刚才的模型。供应商密钥存于 Windows 凭据管理器或 macOS 钥匙串，更换接口地址时要重新填写。</li>
         </ol>
         <h3>先用提示词试跑</h3>
-        <p>点「提示词试跑 → 填入示例」，核对网址、业务目标和通过条件后开始。失败可修改再试。通过后可编辑、复跑和导出 Playwright，或导出 Midscene YAML。复跑会再次操作网站。「另存为新用例」才会写入用例库。</p>
+        <p>点「提示词试跑 → 填入示例」，核对网址、业务目标和通过条件后开始。失败可修改再试。通过后可编辑、复跑和导出 Playwright，或导出 Midscene YAML。读取失败可点「重新读取」或「手动补写」。复跑会再次操作网站。「另存为新用例」才会写入用例库。</p>
         <h3>调整 Midscene 重新规划上限</h3>
-        <p>在「运行设置」选择「自动」「不限轮次」或「自定义」，点「保存设置」后对新批次生效。自动模式下，提示词试跑不限轮次，常规用例沿用环境配置或模型默认值。连接旧版后台时，此设置仅用于本机试跑。</p>
-        <p>在「提示词试跑」可以单独改为「不限轮次」，也可以选「自定义」并填写正整数。每步独立计数，首次规划不计入。填 50 表示每步最多重新规划 50 轮。整次试跑限时 180 秒。更多轮次可能增加模型费用，发现重复操作时请点「停止」。</p>
+        <p>在「运行设置」选择「自动」「不限轮次」或「自定义」，保存后对新批次生效。自动模式下，试跑不限轮次，常规用例沿用环境配置或模型默认值。旧版后台只支持本机试跑设置。</p>
+        <p>试跑可单独调整上限。自定义填 50，表示每步首次规划后最多再规划 50 轮。整次试跑限时 180 秒。轮次越多，模型费用可能越高，遇到重复操作请点「停止」。</p>
         <h3>把第 2 章的表单改为中文操作</h3>
         <p>复制「表单填写」用例，切到「AI 操作」，每行写一个动作。</p>
         <pre>在 Text input 中输入 Test
 在 Dropdown (select) 中选择 Two
 点击 Submit 提交表单</pre>
-        <p>在<strong>预期结果</strong>填写「页面标题为 Form submitted，并且能看到 Received!」。点「保存 → 运行用例」，核对站点和模型后开始。中间步骤也要检查时，可用「可视化步骤」添加等待和断言，按提示转换为 YAML。</p>
+        <p><strong>预期结果</strong>填「页面显示 Form submitted 和 Received!」。点「保存 → 运行用例」，核对站点和模型。用「可视化步骤」添加等待和断言，可转换为 YAML。</p>
+        <p>写「点击『提交』按钮」时，工作台会先尝试滚动页面、弹窗或列表，找到唯一目标后交给模型。懒加载内容会分段查找。请在执行步骤查看滚动范围和方向。</p>
         <h3>登录后才能操作的页面</h3>
         <p>目标网址填登录页，点「网站账号」，填写专用测试账号和密码，点「应用」后再保存用例。工作台尝试提交一次同站点、可唯一识别的单步表单。步骤从登录后开始，第一项检查可以核对页面身份。验证码、多步登录和跨站单点登录不适用。</p>
         <aside><strong>保护账号</strong>　登录阶段不录屏、不调用模型。登录后显示的内容仍可能进入截图和报告。账号绑定到工作区、用例和站点，复制用例后需重新配置。请勿在指令、网址、脚本或测试数据中写密码。</aside>
@@ -285,11 +289,11 @@ await expect(page.getByText('Received!', { exact: true })).toBeVisible()</pre>
         <h3>从一次手动操作生成 Playwright 脚本</h3>
         <ol>
         <li>在未绑定网站账号的网页用例中填好目标网址。顶部选择「可视化」，点「录制操作 → 开始录制」。在打开的 Chrome、Edge 或 Chromium 窗口操作测试页面。</li>
-        <li>回工作台点「结束录制」，或关闭录制窗口。录制最长 30 分钟，实际点击会提交到网站。支持主页面和带唯一 ID 或 data-testid 的同源一级内嵌页面。</li>
+        <li>回工作台点「结束录制」，或关闭录制窗口。录制最长 30 分钟，实际点击会提交到网站。支持主页面和带唯一 ID 或 data-testid 的同源一级内嵌页面，也记录整页和局部区域的横向、纵向滚动。</li>
         <li>检查「录制脚本」，点「应用到编辑区」。补全输入值、下拉选项 value 和预期文本，检查跨站跳转、弹窗和内嵌页面中遗漏的动作。保存后点「运行脚本」，确认无人工干预也能通过。</li>
         </ol>
         <p>录制时按 Alt 点击可添加可见或勾选断言。按 Alt + Shift 点击添加文本断言，按 Alt + Ctrl 点击检查元素数量。看到「依赖元素顺序」时，优先换成稳定的标识。</p>
-        <p>AI 运行后出现「使用生成脚本」时，也可以载入草稿。先复核定位和断言。Playwright 脚本可使用 <code>page</code>、<code>expect</code>、<code>test</code> 和 <code>context</code>。切到 ego lite 会使用另一份脚本，采用其页面操作接口和 Node 的 <code>assert</code>。</p>
+        <p>AI 和 YAML 按用例独立保存草稿。点「使用生成脚本」载入，旧记录可尝试「从回放恢复脚本」。复核定位、断言并补齐未转换的操作。Playwright 脚本可使用 <code>page</code>、<code>expect</code>、<code>test</code> 和 <code>context</code>。切到 ego lite 会使用另一份脚本，采用其页面操作接口和 Node 的 <code>assert</code>。</p>
         <h3>用 YAML 描述同一次表单测试</h3>
         <p>切到「YAML」，点「从中文步骤生成」或「导入」。下面的例子使用 AI 操作和断言。保留缩进，核对 <code>web.url</code>，它优先于编辑区的目标网址。</p>
         <pre>web:
@@ -302,6 +306,8 @@ tasks:
       - aiAct: 点击 Submit
       - aiAssert: 页面显示 Form submitted 和 Received!</pre>
         <p>保存后点「运行 YAML」。导入文件应为 .yaml 或 .yml，最大 512 KB，不支持 YAML 引用和环境变量插值。只用本地步骤时可免密钥。导出前确认已处理工作台专用变量。</p>
+        <h3>在 macOS 上操作本机应用</h3>
+        <p>在系统设置的「隐私与安全性 → 辅助功能」允许 Test。点「本机应用 → 获取应用列表」，选择测试应用并读取窗口。按控件名逐行加入步骤，如 <code>向下滚动</code>、<code>点击「提交」</code>。核对后运行，切换窗口或离开页面会停止后续操作。只支持辅助功能控件，不截图或生成网页脚本。请勿输入密码。</p>
         <aside><strong>运行前审查</strong>　浏览器脚本可以使用本机进程权限。导入他人脚本或含 JavaScript 的 YAML 后，先检查文件读写、访问地址和提交动作。</aside>
         <a href="#top">返回目录 ↑</a>
       </section>

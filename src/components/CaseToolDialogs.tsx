@@ -69,8 +69,9 @@ function Recorder({ draft, edit, close, loginPending }: ToolProps) {
         </DialogDescription>
       </DialogHeader>
       <p className="console-hint">
-        记录入口站点主页面和有稳定标识的同源一级 iframe。按 Alt 点击添加可见或勾选断言，Alt + Shift 点击断言文本，Alt + Ctrl
-        点击断言数量。请补充输入值、下拉选项 value 和预期文本。操作会真实影响目标站点。
+        记录入口站点主页面和有唯一 ID 或 data-testid 的同源一级 iframe，支持整页、弹窗和列表的横向与纵向滚动。 按 Alt
+        点击添加可见或勾选断言，Alt + Shift 点击断言文本，Alt + Ctrl 点击断言数量。请补充输入值、下拉选项 value
+        和预期文本。操作会真实影响目标站点。
       </p>
       {!valid ? <Message>请先填写不含账号密码的 HTTP(S) 入口网址。</Message> : <code className="setup-code">{draft.url}</code>}
       {blocked && <Message>录制窗口不使用已绑定的网站账号。请在未绑定账号的用例中录制公开页面操作。</Message>}

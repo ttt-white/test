@@ -128,7 +128,7 @@ func main() {
 		// Also cover the sandboxed replay frame, whose events don't reach the page.
 		win.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
 	})
-	mygo.App.OnQuit(func() { app.closeCaptures(); client.close(); app.media.shutdown() })
+	mygo.App.OnQuit(func() { app.ComputerClose(""); app.closeCaptures(); client.close(); app.media.shutdown() })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

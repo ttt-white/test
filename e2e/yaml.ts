@@ -207,15 +207,41 @@ export function resolvedYaml(source: string, raw?: string) {
     }
   return { ...parseYaml(dump({ tasks: resolve(plan.tasks) }, { lineWidth: -1, noRefs: true })), url: plan.url }
 }
+export interface CompletedYamlStep {
+  kind: string
+  start: number
+  end: number
+  ms?: number
+  check?: string
+}
+
 export async function runYamlSteps(
   source: string,
   data: string | undefined,
   step: (label: string, run: () => Promise<void>) => Promise<void>,
   execute: (source: string) => Promise<unknown>,
+  completed?: CompletedYamlStep[],
 ) {
   const plan = resolvedYaml(source, data)
   const run = async (tasks: typeof plan.tasks) => {
+    const start = Date.now()
     await execute(dump({ tasks }, { lineWidth: -1, noRefs: true }))
+    if (!completed) return
+    // Local steps such as sleep may leave no SDK dump. Retain only the
+    // completed step's kind, delay or assertion, never JavaScript source.
+    const flow = tasks.flatMap((t) => t.flow) as Fields[]
+    const item = flow[0]!
+    const kind =
+      flow.length === 1
+        ? Object.keys(item).find((k) => actions.has(k))!
+        : flow.some((a) => 'javascript' in a)
+          ? 'javascript'
+          : 'group'
+    const check = item[kind]
+    const record: CompletedYamlStep = { kind, start, end: Date.now() }
+    if (kind === 'sleep' && typeof check === 'number') record.ms = check
+    if ((kind === 'aiAssert' || kind === 'aiWaitFor') && typeof check === 'string') record.check = check
+    completed.push(record)
   }
   // Keep the SDK's task-level continuation and named result semantics intact.
   if (plan.tasks.some((task) => task.continueOnError || task.flow.some((item: Fields) => Object.hasOwn(item, 'name')))) {

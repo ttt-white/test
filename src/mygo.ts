@@ -349,6 +349,28 @@ export interface Check {
   duration: number;
 }
 
+/**
+ * Native control is deliberately scoped to this desktop window. The service,
+ * CLI, Agent endpoints and web runners never receive a desktop capability.
+ */
+export interface ComputerApp {
+  id: string;
+  name: string;
+}
+
+export interface ComputerControl {
+  name: string;
+  role: string;
+  kind: string;
+}
+
+export interface ComputerView {
+  id: string;
+  window: string;
+  controls: ComputerControl[];
+  truncated: boolean;
+}
+
 export interface CoverageItem {
   method: string;
   url: string;
@@ -1149,6 +1171,14 @@ export const Workbench = {
   chooseSourceFolders: bind<[boolean], SourceFolder[]>("Workbench.ChooseSourceFolders", (multiple: boolean) => [multiple]),
   chooseUpload: bind<[string], APIUpload>("Workbench.ChooseUpload", (origin: string) => [origin]),
   cleanVideos: bind<[number, boolean, string], VideoUsage>("Workbench.CleanVideos", (before: number, passedOnly: boolean, previewKey: string) => [before, passedOnly, previewKey]),
+  /**
+   * Single-use view IDs prevent a delayed callback, double submission or old
+   * selection from acting on a different control. No global keyboard/mouse.
+   */
+  computerAct: bind<[string, number, string, string], void>("Workbench.ComputerAct", (viewID: string, index: number, action: string, value: string) => [viewID, index, action, value]),
+  computerApps: bind<[], ComputerApp[]>("Workbench.ComputerApps", () => []),
+  computerClose: bind<[string], void>("Workbench.ComputerClose", (appID: string) => [appID]),
+  computerRead: bind<[string], ComputerView>("Workbench.ComputerRead", (appID: string) => [appID]),
   configure: bind<[AgentSettings], void>("Workbench.Configure", (settings: AgentSettings) => [settings]),
   confirmSourceAI: bind<[SourceRef, string, number[]], void>("Workbench.ConfirmSourceAI", (ref: SourceRef, previewKey: string, numbers: number[]) => [ref, previewKey, numbers]),
   coverage: bind<[string], CoverageItem[]>("Workbench.Coverage", (environment: string) => [environment]),

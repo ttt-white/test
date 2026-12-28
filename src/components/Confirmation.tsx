@@ -8,15 +8,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import type { ReactNode } from 'react'
 export default function Confirmation({
   title,
   description,
+  children,
   action = '删除',
   onClose,
   onConfirm,
 }: {
   title: string
   description: string
+  children?: ReactNode
   action?: string
   onClose: () => void
   onConfirm: () => void
@@ -33,6 +36,7 @@ export default function Confirmation({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         <AlertDialogFooter>
           <AlertDialogCancel>取消</AlertDialogCancel>
           <AlertDialogAction

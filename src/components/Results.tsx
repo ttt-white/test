@@ -2,7 +2,7 @@ import '@/styles/results.css'
 import '@/styles/regression.css'
 import '@/styles/agent.css'
 import { browserLabel, dateText, duration, runLabel, running, timeText } from '@/desktop'
-import { failedStep, separateCaseError } from '@/lib/evidence'
+import { canReadDraft, failedStep, separateCaseError } from '@/lib/evidence'
 import { useRunDetail, type Paging } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import type { Run, SearchHit } from '@/mygo'
@@ -213,10 +213,10 @@ export function Results({ run, onHistory, onSmoke, headless, destination, api }:
                       {failedStep(c) ? '失败录屏' : '查看录屏'}
                     </Button>
                   )}
-                  {c.generated && (
+                  {canReadDraft(run, c) && (
                     <Button variant="link" size="sm" onClick={() => open('script', i)}>
                       <CodeXml data-icon="inline-start" />
-                      查看生成脚本
+                      {c.generated ? '查看生成脚本' : '从回放恢复脚本'}
                     </Button>
                   )}
                   {c.screenshot && (

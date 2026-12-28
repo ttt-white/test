@@ -5,7 +5,7 @@ import { shortcutKey } from '@/lib/platform'
 import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { CircleArrowDown, CircleHelp, MonitorCheck, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-react'
-import { memo } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { IconButton } from './shared'
 import { Button } from './ui/button'
 
@@ -40,6 +40,13 @@ export const Navigation = memo(function Navigation({
   loaded,
 }: Props) {
   const dark = useTheme().resolved === 'dark'
+  const navigation = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const nav = navigation.current
+    if (nav && nav.scrollHeight > nav.clientHeight) {
+      nav.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [tab, collapsed])
   const updateLabel =
     updateStatus === 'ready'
       ? '重启更新'
@@ -76,7 +83,7 @@ export const Navigation = memo(function Navigation({
         <span>全局搜索</span>
         <kbd>{shortcutKey} K</kbd>
       </Button>
-      <nav aria-label="工作空间">
+      <nav aria-label="工作空间" ref={navigation}>
         {sections.map(({ name, items }) => (
           <div key={name} role="group" aria-label={name} className="nav-section">
             <div className="rail-caption">{name}</div>

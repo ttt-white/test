@@ -57,6 +57,9 @@ function operation(title: string) {
     Fill: '填写输入框',
     Press: '按键',
     Click: '点击',
+    'Mouse wheel': '滚动',
+    Wheel: '滚动',
+    'Scroll into view if needed': '滚动到目标',
     Hover: '悬停',
     Check: '勾选',
     Uncheck: '取消勾选',
@@ -94,7 +97,7 @@ function phaseOf(step: TestStep, mode: string): Phase {
     if (step.title.endsWith(' · sleep')) return 'browser'
   }
   if (step.category === 'expect') return 'assertion'
-  if (step.category === 'pw:api' || step.title === '菜单滚动 · 已定位目标项') return 'browser'
+  if (step.category === 'pw:api' || /^(?:菜单滚动|滚动|自动定位) · /.test(step.title)) return 'browser'
   if (step.title.startsWith('网站登录 · ')) return 'login'
   if (/^(使用独立待办列表打开 |打开 )/.test(step.title)) return 'navigation'
   if (mode === 'script') return 'script'
@@ -156,7 +159,8 @@ export default class WorkbenchReporter implements Reporter {
       )
   }
   onStepBegin(test: TestCase, result: TestResult, step: TestStep) {
-    if (step.parent && !/^(?:原生下拉选择|AI 重新规划|菜单滚动) · /.test(step.title)) return
+    if (step.title === 'workbench:flush-scroll') return
+    if (step.parent && !/^(?:原生下拉选择|AI 重新规划|菜单滚动|滚动|自动定位) · /.test(step.title)) return
     const index = Number(test.title.split(' · ')[0]) - 1
     if (step.category === 'test.step') this.emitStep(test, result, step.title, step)
     else if (inputs[index]?.mode === 'script' && ['pw:api', 'expect'].includes(step.category))

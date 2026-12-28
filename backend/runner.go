@@ -519,6 +519,12 @@ func (w *Workbench) collectBrowserResults(ctx context.Context, t *task, state Wo
 	if replay && ctx.Err() == nil {
 		recorded, _ = w.readReplay(ctx, t.run.ID)
 	}
+	generated := make([]bool, len(t.run.Cases))
+	for i, c := range t.run.Cases {
+		if c.Mode == "ai" || c.Mode == "yaml" {
+			generated[i] = recorded.script(i) != "" || w.caseDraft(t.run.ID, i) != ""
+		}
+	}
 	w.runMu.Lock()
 	t.changes++
 	t.run.Replay = replay
@@ -529,7 +535,7 @@ func (w *Workbench) collectBrowserResults(ctx context.Context, t *task, state Wo
 	}
 	for i := range t.run.Cases {
 		t.run.Cases[i].Capture = captures[i]
-		t.run.Cases[i].Generated = recorded.script(i) != ""
+		t.run.Cases[i].Generated = generated[i]
 		t.run.Cases[i].Video = videos[i]
 	}
 	w.runMu.Unlock()

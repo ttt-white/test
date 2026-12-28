@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -35,22 +36,44 @@ type replayData struct {
 }
 
 func (r replayData) script(index int) string { return r.Scripts[index] }
+
+// The worker writes this before the SDK's report teardown. A missing or
+// interrupted write can still be recovered from the merged report.
+func (w *Workbench) caseDraft(id string, index int) string {
+	path, err := w.artifact(id, "draft", index)
+	if err != nil {
+		return ""
+	}
+	var draft struct{ Script string }
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &draft) != nil || strings.TrimSpace(draft.Script) == "" {
+		return ""
+	}
+	return draft.Script
+}
 func (w *Workbench) readReplay(ctx context.Context, id string) (replayData, error) {
 	return w.cachedReplay(ctx, id, "timeline.json")
 }
 func (w *Workbench) cachedReplay(ctx context.Context, id, cacheName string) (replayData, error) {
 	var result replayData
-	path, err := w.artifact(id, "replay", 0)
+	dir, err := w.runDirectory(id)
 	if err != nil {
 		return result, err
 	}
 	w.replayMu.Lock()
 	defer w.replayMu.Unlock()
-	cache := filepath.Join(filepath.Dir(path), cacheName)
+	// A valid legacy index already contains its scripts, even if the HTML
+	// attachment was cleaned up after the run.
+	cache := filepath.Join(dir, cacheName)
 	if fileExists(cache) {
-		if b, err := os.ReadFile(cache); err == nil && json.Unmarshal(b, &result) == nil {
+		if b, err := os.ReadFile(cache); err == nil && json.Unmarshal(b, &result) == nil && (len(result.Frames) > 0 || len(result.Scripts) > 0) {
 			return result, nil
 		}
+		result = replayData{}
+	}
+	path, err := w.artifact(id, "replay", 0)
+	if err != nil {
+		return result, err
 	}
 	// Older runs have only the original Midscene HTML. Build their index on demand.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -82,6 +105,9 @@ func (w *Workbench) GeneratedScript(ctx context.Context, id string, index int) (
 	if err != nil {
 		return "", err
 	}
+	if index < 0 || index >= len(run.Cases) || run.Smoke || run.Browser == "api" || run.Cases[index].Mode == "script" {
+		return "", errors.New("请选择包含 AI 或 YAML 操作的用例")
+	}
 	cache := "timeline.json"
 	if run.Source == "trial" {
 		if run.Status != "passed" || index != 0 || len(run.Cases) != 1 || run.Cases[0].Status != "passed" || run.Cases[0].Mode != "ai" {
@@ -93,12 +119,20 @@ func (w *Workbench) GeneratedScript(ctx context.Context, id string, index int) (
 			cache = "timeline-trial.json"
 		}
 	}
+	if script := w.caseDraft(id, index); script != "" {
+		return script, nil
+	}
+	// Older caches dropped assertion-only cases and split reports. Rebuild
+	// the script on demand without modifying the original timeline.
 	r, err := w.cachedReplay(ctx, id, cache)
+	if err == nil && strings.TrimSpace(r.script(index)) == "" && cache == "timeline.json" {
+		r, err = w.cachedReplay(ctx, id, "timeline-draft.json")
+	}
 	if err != nil {
 		return "", err
 	}
 	script := r.script(index)
-	if script == "" {
+	if strings.TrimSpace(script) == "" {
 		return "", errors.New("此用例没有可转换的 AI 操作记录")
 	}
 	return script, nil

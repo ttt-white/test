@@ -31,6 +31,7 @@ const Settings = lazy(() => import('@/components/Settings'))
 const AgentAccess = lazy(() => import('@/components/AgentAccess'))
 const GlobalSearch = lazy(() => import('@/components/GlobalSearch'))
 const TrialPage = lazy(() => import('@/components/PromptTrial'))
+const Computer = lazy(() => import('@/components/Computer'))
 const Drafts = lazy(() => import('@/components/Drafts'))
 const TaskCenter = lazy(() => import('@/components/Tasks').then((m) => ({ default: m.TaskCenter })))
 const Quality = lazy(() => import('@/components/Quality'))
@@ -569,6 +570,7 @@ export default function App() {
                     onError={showError}
                   />
                 )}
+                {tab === 'computer' && <Computer />}
                 {tab === 'runtime' && <Runtime runtime={runtime} onChange={afterRuntime} />}
                 {tab === 'settings' && <Settings {...presetProps} board={board} onError={showError} />}
                 {tab === 'tasks' && <TaskCenter {...taskProps} />}

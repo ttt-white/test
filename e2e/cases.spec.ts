@@ -1,3 +1,4 @@
+import type { Agent } from '@midscene/core'
 import type { PlayWrightAiFixtureType } from '@midscene/web/playwright'
 import { expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
@@ -7,13 +8,14 @@ import { Script } from 'node:vm'
 import { configureAgent } from './agent'
 import { observeCalls } from './api-flow'
 import { credentialStore, loginToSite } from './login'
-import { revealMenuEntry } from './menu-visibility'
+import { revealTarget } from './menu-visibility'
 import { findNativeChoice, isChoiceSelected, type SelectRequest } from './native-select'
 import { finalShot, monitorPage, readChecks, verifyPage } from './page-checks'
-import { observeTargets } from './record'
+import { observeTargets, saveDraft, scrollTitle } from './record'
 import { test as base } from './scheduled'
+import { flushScrollEvents } from './scroll'
 import { planningLimit } from './settings'
-import { runYamlSteps } from './yaml'
+import { runYamlSteps, type CompletedYamlStep } from './yaml'
 
 const dir = process.env.WB_DIR!
 type Case = {
@@ -79,12 +81,28 @@ async function open(page: Page, url: string) {
     if (response && !response.ok()) throw new Error(`页面返回 HTTP ${response.status()}`)
   })
 }
-async function runCase(page: Page, index: number, row: Case, execute: () => Promise<void>) {
+async function runCase(
+  page: Page,
+  index: number,
+  row: Case,
+  execute: (yaml: CompletedYamlStep[]) => Promise<void>,
+  agent?: Agent,
+) {
+  const yaml: CompletedYamlStep[] = []
   const socket = process.env.WB_LOGIN_SOCKET
   let capture = !row.hasLogin
   const monitor = () => monitorPage(page, row.url, checks)
   let watched = capture ? await monitor() : undefined
-  let save: (() => void) | undefined
+  let observations: Awaited<ReturnType<typeof observeTargets>> | undefined
+  const watchActions = (current: boolean) =>
+    observeTargets(
+      page,
+      current,
+      async (pos) => {
+        await base.step(scrollTitle(pos), async () => {})
+      },
+      !!agent,
+    )
   const observe = () => (process.env.WB_API_FLOW === '1' ? observeCalls(page, row.url, dir, index, row.sites) : undefined)
   let finishFlow = capture ? observe() : undefined
   let completed = false
@@ -99,7 +117,7 @@ async function runCase(page: Page, index: number, row: Case, execute: () => Prom
   }
   try {
     if (capture) await record()
-    if (row.mode !== 'script' && capture) save = await observeTargets(page, join(dir, 'targets-' + index + '.json'))
+    if (capture) observations = await watchActions(false)
     await open(page, row.url)
     if (row.hasLogin) {
       await base.step('网站登录 · 使用本机' + credentialStore, () =>
@@ -109,16 +127,33 @@ async function runCase(page: Page, index: number, row: Case, execute: () => Prom
       watched = await monitor()
       finishFlow = observe()
       await record()
-      if (row.mode !== 'script') save = await observeTargets(page, join(dir, 'targets-' + index + '.json'), true)
+      observations = await watchActions(true)
     }
-    await execute()
+    if (agent && observations) {
+      const { search } = observations
+      configureAgent(
+        agent,
+        (request) => selectOption(page, request),
+        (request) => search(() => revealTarget(page, request)),
+      )
+    }
+    await execute(yaml)
+    // Keep the network observer active through the last rendered scroll.
+    // Infinite lists can issue their final request inside this frame.
+    if (!page.isClosed()) await base.step('workbench:flush-scroll', () => flushScrollEvents(page))
     if (checks.mocks?.length || checks.accessibility) await base.step('验证 · 页面检查', () => verifyPage(page, checks, watched))
     completed = true
   } finally {
     if (watched && (checks.evidence || checks.mocks?.length))
       base.info().annotations.push({ type: 'workbench:evidence', description: JSON.stringify(watched.counters) })
     finishFlow?.()
-    save?.()
+    if (agent && capture) {
+      try {
+        saveDraft(dir, index, agent, observations?.events ?? [], completed && row.mode === 'ai' ? row.expected : '', yaml)
+      } catch {
+        await base.step('脚本草稿保存失败，将尝试从回放恢复', async () => {})
+      }
+    }
     if (!capture) await page.close().catch(() => {})
     try {
       if (capture && !page.isClosed()) {
@@ -169,35 +204,43 @@ for (const [index, row] of cases.entries()) {
       })
     } else if (ai && row.mode === 'yaml') {
       ai(title, detail, async ({ page, runYaml, agentForPage }) => {
-        configureAgent(await agentForPage(), (request) => selectOption(page, request))
-        await runCase(page, index, row, async () => {
-          await runYamlSteps(
-            row.yaml,
-            row.data,
-            (text, run) => ai.step(text, run),
-            (source) => runYaml(source),
-          )
-        })
+        const agent = await agentForPage()
+        await runCase(
+          page,
+          index,
+          row,
+          async (yaml) => {
+            await runYamlSteps(
+              row.yaml,
+              row.data,
+              (text, run) => ai.step(text, run),
+              (source) => runYaml(source),
+              yaml,
+            )
+          },
+          agent,
+        )
       })
     } else if (ai) {
       ai(title, detail, async ({ page, act, assert, agentForPage }) => {
-        configureAgent(await agentForPage(), (request) => selectOption(page, request))
-        await runCase(page, index, row, async () => {
-          for (const step of row.steps
-            .split(/\r?\n/)
-            .map((s) => s.trim())
-            .filter(Boolean)) {
-            await ai.step(step, async () => {
-              if (await revealMenuEntry(page, step)) {
-                await ai.step('菜单滚动 · 已定位目标项', async () => {})
-              }
-              await act(step)
+        const agent = await agentForPage()
+        await runCase(
+          page,
+          index,
+          row,
+          async () => {
+            for (const step of row.steps
+              .split(/\r?\n/)
+              .map((s) => s.trim())
+              .filter(Boolean)) {
+              await ai.step(step, () => act(step))
+            }
+            await ai.step(`验证 · ${row.expected}`, async () => {
+              await assert(row.expected)
             })
-          }
-          await ai.step(`验证 · ${row.expected}`, async () => {
-            await assert(row.expected)
-          })
-        })
+          },
+          agent,
+        )
       })
     }
   })

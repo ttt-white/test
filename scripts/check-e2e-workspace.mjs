@@ -117,6 +117,13 @@ function bridge() {
       )
         window.calls.push([method, id])
       switch (method) {
+        case 'GeneratedScript':
+          if (id !== result.id || args[1] !== 0) throw Error('草稿用例索引错误')
+          if (!window.firstDraftRead) {
+            window.firstDraftRead = true
+            return ''
+          }
+          return 'await page.evaluate(() => window.scrollTo(0, 680))\nawait expect(page.getByText("已完成")).toBeVisible()'
         case 'MediaURL':
           return args[1] === 'replay' ? location.origin + '/fixture/replay/' + args[2] : call(method, ...args)
         case 'BoardChanges':
@@ -377,6 +384,12 @@ try {
   await btn('运行报告').click()
   await btn('测试报告', panel).click()
   await expect(dialog).toContainText('每日回归 0')
+  await btn('从回放恢复脚本', dialog).click()
+  await expect(dialog).toContainText('未找到可转换的操作记录')
+  await btn('重新读取', dialog).click()
+  await expect(dialog.locator('.cm-content')).toContainText('scrollTo(0, 680)')
+  await expect(dialog.locator('.cm-content')).toContainText('toBeVisible')
+  await expect(btn('复制脚本', dialog)).toBeEnabled()
   await page.keyboard.press('Escape')
   await btn('执行步骤').click()
   const tree = page.locator('.project-tree')

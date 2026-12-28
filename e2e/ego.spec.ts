@@ -6,11 +6,13 @@ import { stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
 import { saveTraffic, type Traffic } from './api-flow'
 import { configureAgent } from './agent'
+import type { Observation } from './draft'
 import { connectEgo, egoAgent } from './ego'
 import { credentialStore } from './login'
 import { type NativeChoice } from './native-select'
+import { saveDraft } from './record'
 import { isTodoExample } from './todo'
-import { runYamlSteps } from './yaml'
+import { runYamlSteps, type CompletedYamlStep } from './yaml'
 
 const dir = process.env.WB_DIR!
 type Case = {
@@ -72,9 +74,14 @@ for (const [index, row] of rows.entries()) {
   const title = String(index + 1) + ' · ' + row.name
   test(title, async () => {
     const info = test.info()
-    const client = await connectEgo(info.parallelIndex, join(dir, 'case-' + index))
+    const client = await connectEgo(info.parallelIndex, join(dir, 'case-' + index), (title) => {
+      void test.step(title, async () => {}).catch(() => {})
+    })
+    let completed = false
     let opened = false
     let observing = false
+    let observingActions = false
+    const yaml: CompletedYamlStep[] = []
     async function watch() {
       return (
         process.env.WB_API_FLOW === '1' &&
@@ -88,7 +95,11 @@ for (const [index, row] of rows.entries()) {
       // otherwise blocks frame handling on every worker at once.
       if (row.mode !== 'script') {
         agent = egoAgent(client, index, title)
-        configureAgent(agent, (request) => client.call<NativeChoice | null>('select', request))
+        configureAgent(
+          agent,
+          (request) => client.call<NativeChoice | null>('select', request),
+          (request) => client.call<boolean>('reveal', request),
+        )
       }
       if (!row.hasLogin) observing = await watch()
       const isolated = isTodoExample(row)
@@ -96,10 +107,13 @@ for (const [index, row] of rows.entries()) {
       await test.step(titlePrefix + row.url, () => client.call('open', { url: row.url, isolated }))
       if (row.hasLogin) {
         await test.step('网站登录 · 使用本机' + credentialStore, () =>
-          client.call('login', { socket: process.env.WB_LOGIN_SOCKET, id: row.id, url: row.url, index }))
+          client.call('login', { socket: process.env.WB_LOGIN_SOCKET, id: row.id, url: row.url, index }),
+        )
         observing = await watch()
       }
       opened = true
+      observingActions = await client.call<boolean>('watchActions', { captureTargets: !!agent }).catch(() => false)
+      if (!observingActions) await test.step('当前 ego lite 无法监听实际滚动，将保留 SDK 记录', async () => {})
       if (process.env.WB_VIDEO !== 'off') await client.call('record').catch(() => {})
       if (!agent) {
         const code = stripTypeScriptTypes(row.egoScript)
@@ -114,6 +128,7 @@ for (const [index, row] of rows.entries()) {
           row.data,
           (text, run) => test.step(text, run),
           (source) => activeAgent.runYaml(source),
+          yaml,
         )
       } else {
         for (const step of row.steps
@@ -123,9 +138,18 @@ for (const [index, row] of rows.entries()) {
           await test.step(step, () => activeAgent.act(step))
         await test.step('验证 · ' + row.expected, () => activeAgent.assert(row.expected))
       }
+      completed = true
     } finally {
       try {
+        const events = observingActions ? await client.call<Observation[]>('finishActions').catch(() => []) : []
         if (agent) {
+          if (opened) {
+            try {
+              saveDraft(dir, index, agent, events, completed && row.mode === 'ai' ? row.expected : '', yaml)
+            } catch {
+              await test.step('脚本草稿保存失败，将尝试从回放恢复', async () => {})
+            }
+          }
           await agent.destroy()
           if (agent.reportFile) info.annotations.push({ type: 'MIDSCENE_DUMP_ANNOTATION', description: agent.reportFile })
         }

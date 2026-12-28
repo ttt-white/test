@@ -188,6 +188,9 @@ func runAPIUI(t *testing.T, desktop any, origin, mode string) {
 	if mode == "trial" || mode == "trial-goal" {
 		allowed = append(allowed, "GeneratedScript", "ExportPlaywright", "ExportYAML", "VideoUsage", "SaveRunSettings")
 	}
+	if mode == "computer" {
+		allowed = append(allowed, "ComputerApps", "ComputerRead", "ComputerAct", "ComputerClose")
+	}
 	if mode == "quality" {
 		allowed = append(allowed, strings.Fields("SaveDataset DeleteDataset SaveSharedStep UpdateSharedStep UpdateCaseMetadata Screenshot VisualImage ApproveVisual VideoUsage SaveRunSettings")...)
 	}

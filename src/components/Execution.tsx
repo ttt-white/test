@@ -1,5 +1,5 @@
 import { browserLabel, dateText, duration, errorText, running, timeText } from '@/desktop'
-import { failedStep, separateCaseError } from '@/lib/evidence'
+import { canReadDraft, failedStep, separateCaseError } from '@/lib/evidence'
 import { useRunDetail } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import { Workbench, type CaseResult, type Finding, type ObservedCall, type Run, type Step } from '@/mygo'
@@ -486,9 +486,9 @@ function Execution({
                     本步骤关联 {calls.length} 条请求
                   </button>
                 )}
-                {item.generated && (
+                {canReadDraft(run, item) && (
                   <button className="inspect-link" onClick={() => setViewer({ kind: 'script', index })}>
-                    查看生成脚本
+                    {item.generated ? '查看生成脚本' : '从回放恢复脚本'}
                   </button>
                 )}
               </>

@@ -54,7 +54,7 @@ func (d *Desktop) CaptureActions(ctx context.Context, id, rawURL string) (string
 	}
 	var captured struct{ Script string }
 	if json.Unmarshal(out.Bytes(), &captured) != nil || captured.Script == "" {
-		return "", errors.New("未录到可用操作。仅记录入口站点主页面的操作")
+		return "", errors.New("未录到可用操作。请在入口站点主页面或有唯一 ID 或 data-testid 的同源一级内嵌页中点击、输入或滚动")
 	}
 	return captured.Script, nil
 }

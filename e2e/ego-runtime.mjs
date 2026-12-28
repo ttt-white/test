@@ -47,6 +47,58 @@ async function observeNetwork(page, url, sites) {
   return { consume, traffic: flow.traffic }
 }
 
+// Reuse the existing event pump. The random binding exists in an isolated
+// world of this task tab only. It never exposes IPC to the website.
+export async function observeEgoActions(page, captureTargets, send) {
+  const { installTargetRecorder, observationLog, scrollTitle } = await import('./record.ts')
+  const { installScrollRecorder, flushScrollEvents } = await import('./scroll.ts')
+  const log = observationLog((pos) => send({ scroll: scrollTitle(pos) }))
+  const name = 'workbench_' + randomUUID().replaceAll('-', '')
+  const source = [
+    'window.__workbenchScroll = async data => window.' + name + '(JSON.stringify({scroll:data}))',
+    '(' + installScrollRecorder + ')("")',
+    ...(captureTargets
+      ? [
+          'window.__workbenchTarget = async data => window.' + name + '(JSON.stringify({target:data}))',
+          '(' + installTargetRecorder + ')()',
+        ]
+      : []),
+  ].join(';\n')
+  await page.cdp('Page.enable')
+  await page.cdp('Runtime.enable')
+  await page.cdp('Runtime.addBinding', { name, executionContextName: name })
+  let identifier
+  const stop = async () => {
+    if (identifier) await page.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {})
+    await page.cdp('Runtime.removeBinding', { name }).catch(() => {})
+  }
+  try {
+    identifier = (await page.cdp('Page.addScriptToEvaluateOnNewDocument', { source, worldName: name, runImmediately: true }))
+      .identifier
+    if (!identifier) throw Error('无法注册滚动记录')
+  } catch (error) {
+    await stop()
+    throw error
+  }
+  function consume(method, params) {
+    if (
+      method !== 'Runtime.bindingCalled' ||
+      params.name !== name ||
+      typeof params.payload !== 'string' ||
+      params.payload.length > 4096
+    )
+      return
+    try {
+      const { target, scroll } = JSON.parse(params.payload)
+      if (scroll) log.scroll(scroll, !!scroll.frame)
+      if (captureTargets && target) log.target(target, !!target.frame)
+    } catch {
+      /* Discard incomplete events. */
+    }
+  }
+  return { consume, stop, events: log.events, search: log.search, flush: () => flushScrollEvents(page) }
+}
+
 async function capture(page, send, observe) {
   // page.screenshot() is for individual PNGs. CDP supplies frames between
   // actions, including scrolling, transitions and edits during long scripts.
@@ -137,6 +189,10 @@ async function perform(page, op, args) {
       const { loginToSite } = await import('./login.ts')
       return loginToSite(page, args)
     }
+    case 'reveal': {
+      const { revealInDocument } = await import('./menu-visibility.ts')
+      return page.evaluate(revealInDocument, args)
+    }
     case 'select': {
       const { findNativeChoice, isChoiceSelected } = await import('./native-select.ts')
       const option = await page.evaluate(findNativeChoice, args)
@@ -209,8 +265,12 @@ export async function serve(page, socketPath, parallel) {
   const messages = createInterface({ input: socket, crlfDelay: Infinity })
   let recording
   let network
-  const observe = (method, params) => network?.consume(method, params)
-  async function drainNetwork() {
+  let actions
+  const observe = (method, params) => {
+    network?.consume(method, params)
+    actions?.consume(method, params)
+  }
+  async function drainEvents() {
     if (recording) return recording.flush()
     for (const { method, params } of await page.events()) observe(method, params)
   }
@@ -232,8 +292,21 @@ export async function serve(page, socketPath, parallel) {
           send({ id, result: true })
           continue
         }
+        if (op === 'watchActions') {
+          actions = await observeEgoActions(page, args.captureTargets, send)
+          send({ id, result: true })
+          continue
+        }
+        if (op === 'finishActions') {
+          await actions.flush()
+          await drainEvents()
+          await actions.stop()
+          send({ id, result: actions.events })
+          actions = undefined
+          continue
+        }
         if (op === 'finishCalls') {
-          await drainNetwork()
+          await drainEvents()
           send({ id, result: network?.traffic })
           network = undefined
           await page.cdp('Network.disable').catch(() => {})
@@ -262,8 +335,16 @@ export async function serve(page, socketPath, parallel) {
           todoScript = (await page.cdp('Page.addScriptToEvaluateOnNewDocument', { source })).identifier
           if (!todoScript) throw Error('无法初始化独立的 TodoMVC 测试列表')
         }
-        const result = await perform(recording?.page ?? page, op, args)
-        if (network && !recording) await drainNetwork().catch(() => {})
+        const execute = () => perform(recording?.page ?? page, op, args)
+        const result =
+          actions && op === 'reveal'
+            ? await actions.search(async () => {
+                const moved = await execute()
+                await drainEvents().catch(() => {})
+                return moved
+              })
+            : await execute()
+        if ((network || actions) && !recording) await drainEvents().catch(() => {})
         if (scope && !(await page.evaluate((id) => window.__midsceneTodoScope === id, scope)))
           throw Error('TodoMVC 未启用独立待办列表，已停止本条用例以保护原有数据')
         send({ id, result })
@@ -273,6 +354,7 @@ export async function serve(page, socketPath, parallel) {
     }
   } finally {
     if (recording) await recording.stop().catch(() => {})
+    if (actions) await actions.stop().catch(() => {})
     if (network) await page.cdp('Network.disable').catch(() => {})
     if (todoScript) await page.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: todoScript }).catch(() => {})
     if (focusEmulated) await page.cdp('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => {})

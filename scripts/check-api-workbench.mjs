@@ -104,7 +104,7 @@ async function layout(name) {
   if (page.viewportSize().width <= 625 && !(await dialog.count())) {
     // The desktop-only collapse handle is hidden when the rail is a top bar.
     const controls = page.locator('.rail button:not(.wordmark button)')
-    await expect(controls).toHaveCount(21)
+    await expect(controls).toHaveCount(22)
     await expect(nav('质量概览')).toBeVisible()
     const hidden = await controls.evaluateAll((buttons) =>
       buttons
@@ -784,6 +784,7 @@ try {
   await server.listen()
   await page.goto(server.resolvedUrls.local[0])
   if (['trial', 'trial-goal'].includes(process.argv[3])) await checkTrial(process.argv[3] === 'trial-goal')
+  else if (process.argv[3] === 'computer') await checkComputer()
   else if (process.argv[3] === 'quality') await checkQuality()
   else if (process.argv[3] === 'sources') await checkSources()
   else if (process.argv[3] === 'flow') await checkFlow()
@@ -800,6 +801,18 @@ try {
 }
 
 async function checkTrial(goalOnly) {
+  // Old services sometimes omit the generated flag. Exercise a transient
+  // read failure and recovery without triggering a second business run.
+  if (goalOnly)
+    await page.evaluate(() => {
+      const call = window.desktopCall
+      window.desktopCall = async (name, args) => {
+        if (name === 'GeneratedScript' && !window.allowDraft) throw Error('读取中断')
+        const result = await call(name, args)
+        if (name === 'RunDetail' && result?.cases?.[0]) result.cases[0].generated = false
+        return result
+      }
+    })
   const instruction = '打开 ' + origin + '/test，' + (goalOnly ? '点击「Click me」按钮' : '点击按钮，验证页面显示「Done」')
   const rounds = field('每步重新规划轮数')
   if (!goalOnly) {
@@ -862,6 +875,18 @@ async function checkTrial(goalOnly) {
   await btn('开始运行').click()
   await expect(output.locator('.state-badge')).toHaveText('通过', { timeout: 30000 })
   await expect(output).toContainText('本次每步重新规划上限 · ' + (goalOnly ? '50 轮' : '不限轮次'))
+  if (goalOnly) {
+    await expect(output).toContainText('读取中断')
+    await expect(btn('复跑脚本')).toBeDisabled()
+    await expect(btn('手动补写')).toBeVisible()
+    await btn('Midscene YAML').click()
+    await expect(output.locator('.cm-content')).toContainText('aiAssert')
+    await btn('Playwright').click()
+    await page.evaluate(() => {
+      window.allowDraft = true
+    })
+    await btn('重新读取').click()
+  }
   await expect(output.locator('.cm-content')).toContainText('.click(')
   if (goalOnly) {
     await expect(btn('复跑脚本')).toBeDisabled()
@@ -904,5 +929,58 @@ async function checkTrial(goalOnly) {
   await btn('另存为新用例').click()
   await expect(nav('端到端测试')).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('#case-name')).toHaveValue('试跑生成')
+  assert.deepEqual(errors, [])
+}
+
+async function checkComputer() {
+  await nav('本机应用').click()
+  for (const height of [720, 768, 820, 900, 800]) {
+    await page.setViewportSize({ width: 1280, height })
+    await expect(nav('提示词试跑')).toBeInViewport({ ratio: 1 })
+    await expect(nav('Agent 接入')).toBeInViewport({ ratio: 1 })
+  }
+  await expect(btn('读取窗口')).toBeDisabled()
+  await btn('获取应用列表').click()
+  await select('正在运行的应用', '本机测试应用')
+  await btn('读取窗口').click()
+  await expect(page.getByRole('heading', { name: '工作台专用测试窗口' })).toBeVisible()
+  await expect(page.locator('.computer-controls')).not.toContainText(/NEVER_EXPOSE|PRIVATE_CONTENT|DO_NOT_READ/)
+  await btn('加入填写 · 测试名称').click()
+  const operations = field('操作步骤')
+  await expect(operations).toBeFocused()
+  await page.keyboard.insertText('样例')
+  await btn('加入向下滚动 · 纵向滚动条').click()
+  await btn('加入向右滚动 · 横向滚动条').click()
+  await btn('加入点击 · 提交测试').click()
+  await expect(operations).toHaveValue(
+    '在「测试名称」填写「样例」\n向下滚动「纵向滚动条」\n向右滚动「横向滚动条」\n点击「提交测试」',
+  )
+  await operations.fill((await operations.inputValue()) + '\n检查「操作通过」')
+  await layout('computer-window')
+  await btn('核对并运行').click()
+  await expect(page.getByRole('alertdialog')).toContainText('5 步')
+  const preview = page.getByRole('list', { name: '待执行的本机操作' })
+  await expect(preview.locator('li')).toHaveCount(5)
+  await expect(preview).toContainText('提交测试')
+  await expect(preview).not.toContainText('样例')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.locator('.computer-controls')).toContainText('等待提交')
+  await btn('核对并运行').click()
+  await btn('开始操作').click()
+  await expect(page.locator('.trial-progress')).toContainText('已通过 5/5', { timeout: 15000 })
+  await expect(page.locator('.trial-progress')).not.toContainText('样例')
+  await expect(page.locator('.computer-controls')).toContainText('操作通过')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 360, height: 600 })
+  await layout('computer-narrow-dark')
+  await operations.fill('检查「等待出现」\n点击「切换窗口」')
+  await btn('核对并运行').click()
+  await btn('开始操作').click()
+  await btn('停止').click()
+  await expect(page.locator('.trial-progress').getByLabel('已停止')).toHaveCount(2)
+  await btn('读取窗口').click()
+  await expect(page.getByRole('heading', { name: '工作台专用测试窗口' })).toBeVisible()
+  await nav('端到端测试').click()
   assert.deepEqual(errors, [])
 }

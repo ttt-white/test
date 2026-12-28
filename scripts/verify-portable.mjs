@@ -86,7 +86,7 @@ const server = createServer(async (req, res) => {
   if (req.url === '/clicked') clicks++
   if (req.url === '/record') {
     res.writeHead(200, { 'Content-Type': 'text/html' })
-    res.end('<input id="order"><button data-testid="submit">Submit</button>')
+    res.end('<!doctype html><input id="order"><div style="height:1800px"></div><button data-testid="submit">Submit</button>')
     return
   }
   if (req.url === '/start') {
@@ -180,7 +180,7 @@ try {
           mode: 'ai',
           name: 'AI fixture',
           steps: '点击按钮',
-          expected: 'Done',
+          expected: '页面显示「Done」',
           url: 'http://127.0.0.1:' + port + '/start',
         },
       ],
@@ -230,6 +230,7 @@ try {
     // context. Its resulting script must never contain the typed value.
     const recorder = `import { chromium } from 'playwright'
       import { recordActions } from './e2e/manual-recorder.mjs'
+      import { flushScrollEvents } from './e2e/scroll.ts'
       import assert from 'node:assert/strict'
       const stable=process.platform==='darwin'&&(await import('node:fs')).existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
       const browser=await chromium.launch({headless:true,...(stable?{channel:'chrome'}:{})})
@@ -240,8 +241,10 @@ try {
         await page.goto(origin+'/record')
         await page.locator('#order').fill('fixture-only')
         await page.getByTestId('submit').click()
-        await page.waitForTimeout(150)
-        assert(script().includes('fill(')&&script().includes('getByTestId("submit").click()'))
+        await page.evaluate(() => scrollTo(0, 135))
+        await flushScrollEvents(page)
+        assert.match(script(), /click\\(\\)[\\s\\S]+top: 135/)
+        assert.match(script(), /fill\\([\\s\\S]+scrollTo\\([\\s\\S]+getByTestId\\("submit"\\)\\.click\\(\\)/)
         assert(!script().includes('fixture-only'))
       }finally{await browser.close()}`
     await run(process.execPath, ['--import', './e2e/runtime-loader.mjs', '--input-type=module', '--eval', recorder], {
@@ -283,6 +286,10 @@ try {
     const ai = batches[4]
     assert(ai.replay && ai.cases[0].generated && ai.cases[0].capture.calls[0].path === '/clicked')
     assert(existsSync(join(runs, ai.id, 'timeline.json')))
+    const { script } = JSON.parse(readFileSync(join(runs, ai.id, 'playwright-0.json'), 'utf8'))
+    assert.equal(script.match(/\.click\(/g)?.length, 1)
+    assert.match(script, /getByTestId\("submit"\)\.click\(\)[\s\S]+Done.*toBeVisible/)
+    assert(!script.includes(fakeKey) && !script.includes('throw new'))
     assert(!JSON.stringify(batches).includes(fakeKey))
     assert(batches.slice(0, 3).every((b) => b.cases.every((c) => !c.capture)))
     const capture = batches[3].cases[0].capture
@@ -303,7 +310,7 @@ try {
     assert.deepEqual(ids, batches[2].cases.map((c) => c.id).reverse())
     assert.deepEqual(seen.sort(), ['/case-a?id=3&id=4', '/case-a?id=3&id=4', '/case-b?id=3&id=4', '/case-b?id=3&id=4'])
     console.log(
-      '通过独立包验收 · 从磁盘映像安装、应用签名、无 Node 启动和 HTTP、隔离安装、Chromium 自检、YAML 换序、脚本、本地模拟模型 AI 操作、回放索引、截图与调用动线',
+      '通过独立包验收 · 从磁盘映像安装、应用签名、无 Node 启动和 HTTP、隔离安装、Chromium 自检、YAML 换序、脚本、滚动录制、本地模拟模型 AI 操作、独立脚本草稿、回放索引、截图与调用动线',
     )
   })
 } finally {

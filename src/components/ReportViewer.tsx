@@ -1,5 +1,5 @@
 import { browserLabel, dateText, duration, errorText, timeText } from '@/desktop'
-import { evidenceOffset, failedStep, separateCaseError } from '@/lib/evidence'
+import { canReadDraft, evidenceOffset, failedStep, separateCaseError } from '@/lib/evidence'
 import { useTheme } from '@/lib/theme'
 import { Workbench, type Run } from '@/mygo'
 import '@/styles/report.css'
@@ -138,10 +138,10 @@ function Summary({ run, open }: { run: Run; open: (panel: Panel) => void }) {
                 回放此用例
               </Button>
             )}
-            {run.replay && (item.generated || (!item.mode && item.status === 'passed')) && (
+            {canReadDraft(run, item) && (
               <Button size="sm" variant="outline" onClick={() => open({ kind: 'script', index })}>
                 <CodeXml />
-                查看脚本
+                {item.generated ? '查看脚本' : '从回放恢复脚本'}
               </Button>
             )}
           </footer>
@@ -344,11 +344,13 @@ function Media({
 function Script({ run, index }: { run: Run; index: number }) {
   const [script, setScript] = useState('')
   const [copied, setCopied] = useState(false)
+  const [attempt, retry] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => {
     let disposed = false
     void Workbench.generatedScript(run.id, index)
       .then((data) => {
+        if (!data.trim()) throw Error('未找到可转换的操作记录')
         if (!disposed) setScript(data)
       })
       .catch((e) => {
@@ -357,12 +359,29 @@ function Script({ run, index }: { run: Run; index: number }) {
     return () => {
       disposed = true
     }
-  }, [run.id, index])
-  if (error) return <Message>{error}</Message>
+  }, [run.id, index, attempt])
+  if (error && !script)
+    return (
+      <div className="generated-view">
+        <Message>{error}</Message>
+        <p>重新读取只检查本次运行记录，不会再次操作网站。</p>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setError('')
+            retry(attempt + 1)
+          }}
+        >
+          重新读取
+        </Button>
+      </div>
+    )
   if (script)
     return (
       <div className="generated-view">
         <p>根据实际操作生成。可在用例详情中载入最近草稿，或复制此版本到脚本编辑区。</p>
+        {error && <Message onClose={() => setError('')}>{error}</Message>}
         <Suspense fallback={<Spinner />}>
           <ScriptEditor value={script} readOnly />
         </Suspense>

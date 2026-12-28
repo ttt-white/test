@@ -11,7 +11,7 @@ import { planningLimit } from './settings'
 // One private IPC endpoint per running case. A single native CLI round keeps
 // the Page reference and recorder alive until the case finishes. The asset
 // paths, including the script, are passed via stdin, never command arguments.
-export async function connectEgo(slot: number, base: string) {
+export async function connectEgo(slot: number, base: string, onScroll?: (title: string) => void) {
   const cli = process.env.WB_EGO_CLI!
   const spaces: { id: number; name: string }[] = JSON.parse(process.env.WB_EGO_SPACES ?? '[]')
   const space = spaces[slot]
@@ -66,6 +66,10 @@ export async function connectEgo(slot: number, base: string) {
   incoming.on('error', disconnected)
   incoming.on('line', (line) => {
     const event = JSON.parse(line)
+    if (typeof event.scroll === 'string') {
+      onScroll?.(event.scroll)
+      return
+    }
     if (event.frame) {
       recording?.push(event.frame, event.at)
       return
